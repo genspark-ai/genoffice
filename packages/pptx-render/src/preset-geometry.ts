@@ -594,10 +594,10 @@ export function presetPolygon(
   }
 }
 
-/** Raw adjust fraction (may be negative for directed offsets like callout tails), clamped to ±2. */
+/** Raw adjust fraction, unpinned: ECMA leaves callout tips free and each caller applies its own pin. */
 function adjRaw(adjust: Record<string, number> | undefined, name: string, dflt: number): number {
-  const v = (adjust?.[name] ?? dflt) / 100000
-  return Math.min(Math.max(v, -2), 2)
+  const v = adjust?.[name] ?? dflt
+  return (Number.isFinite(v) ? v : dflt) / 100000
 }
 
 /** Rectangular bubble + tail triangle (the tail attaches to the edge facing the tip). */

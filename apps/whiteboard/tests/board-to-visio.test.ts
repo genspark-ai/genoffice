@@ -107,6 +107,33 @@ describe('boardToVisio', () => {
     expect(JSON.stringify(line)).toContain('"underline":true')
   })
 
+  it('keeps the family text is set in, and names none where the board uses its own', async () => {
+    const [set, plain, line] = await roundTrip(
+      board([
+        node('a', 0, 0, { font: 'Georgia' }),
+        node('b', 300, 0),
+        {
+          id: 'l',
+          type: 'arrow',
+          x: 0,
+          y: 300,
+          width: 200,
+          height: 1,
+          color: '#334155',
+          points: [
+            { x: 0, y: 0 },
+            { x: 200, y: 0 },
+          ],
+          label: 'sends',
+          font: 'Microsoft YaHei',
+        },
+      ]),
+    )
+    expect(set).toMatchObject({ text: 'a', font: 'Georgia' })
+    expect(plain).not.toHaveProperty('font')
+    expect(JSON.stringify(line)).toContain('"font":"Microsoft YaHei"')
+  })
+
   it("keeps a page's line jumps as the Visio page's, and a line's own over them", async () => {
     const line = (id: string, x: number, y: number, dx: number, dy: number, extra = {}) => ({
       id,

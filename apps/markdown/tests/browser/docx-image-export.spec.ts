@@ -21,10 +21,11 @@ test('an SVG picture is rasterized into the docx instead of collapsing to alt te
   await expect(page.locator('body')).toHaveAttribute('data-docx', /.+/)
   const base64 = await page.locator('body').getAttribute('data-docx')
   const parsed = await parseDocx(new Uint8Array(Buffer.from(base64!, 'base64')))
-  const image = parsed.blocks.find((b) => b.type === 'image')
-  expect(image?.imageDataUrl).toMatch(/^data:image\/png;base64,/)
-  expect(image?.imageWidthPx).toBe(620)
-  expect(image?.imageHeightPx).toBe(155)
+  // the picture is a character of its paragraph
+  const image = parsed.blocks.flatMap((b) => b.runs ?? []).find((run) => run.image)?.image
+  expect(image?.dataUrl).toMatch(/^data:image\/png;base64,/)
+  expect(image?.widthPx).toBe(620)
+  expect(image?.heightPx).toBe(155)
   const texts = parsed.blocks.map((b) => (b.runs ?? []).map((r) => r.text).join(''))
   expect(texts).not.toContain('[demo]')
 })

@@ -113,7 +113,8 @@ const selectionMovedByRightPress = (page: Page) =>
 const cell = (page: Page, index: number) => page.locator('.doc-page .doc-table td').nth(index)
 const plain = (page: Page) =>
   page.locator('.doc-page p', { hasText: 'Plain paragraph here' }).first()
-const picture = (page: Page) => page.locator('.doc-page[contenteditable="true"] img').first()
+const picture = (page: Page) =>
+  page.locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)').first()
 
 const ASIAN = ['Format', 'Asian Layout']
 /** each item with whether Word has it live: caret in body, text selected, caret in a cell, cells selected, picture selected */

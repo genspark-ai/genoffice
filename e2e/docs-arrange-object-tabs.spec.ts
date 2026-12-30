@@ -61,7 +61,7 @@ const ready = (page: Page) =>
     { timeout: 30_000 },
   )
 
-const PICTURES = '.doc-page[contenteditable="true"] img'
+const PICTURES = '.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)'
 const ARRANGE = [
   'Position',
   'Wrap Text',
@@ -192,7 +192,13 @@ const OF_A_SHAPE = [
   'Rotate',
   'Selection Pane',
 ]
-const ROTATE = ['Rotate Right 90°', 'Rotate Left 90°', 'Flip Vertical', 'Flip Horizontal']
+const ROTATE = [
+  'Rotate Right 90°',
+  'Rotate Left 90°',
+  'Flip Vertical',
+  'Flip Horizontal',
+  'More Rotation Options…',
+]
 
 test('the Arrange group is on Picture Format and Shape Format for every kind of object, and what it does is saved', async () => {
   test.setTimeout(240_000)
@@ -251,18 +257,16 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
     // every wrap is under Wrap Text; choosing one makes the picture float
     expect(Object.keys(await menuOf(page, 'Wrap Text'))).toEqual([
       'In Line with Text',
-      'Square · picture left',
-      'Square · picture right',
-      'Tight · picture left',
-      'Tight · picture right',
-      'Through · picture left',
-      'Through · picture right',
+      'Square',
+      'Tight',
+      'Through',
       'Top and Bottom',
       'Behind Text',
       'In Front of Text',
+      'More Layout Options…',
     ])
     await page.keyboard.press('Escape')
-    await pick(page, 'Wrap Text', 'Square · picture left')
+    await pick(page, 'Wrap Text', 'Square')
     await expect.poll(async () => (await objects(page)).runs[0].wrap).toBe('square-left')
     await expect(tab).toHaveText('Picture Format')
     // floating among the text, it has a rank
@@ -298,6 +302,7 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
       'Rotate Left 90°': true,
       'Flip Vertical': true,
       'Flip Horizontal': true,
+      'More Rotation Options…': true,
     })
     await page.keyboard.press('Escape')
     await page.screenshot({ path: test.info().outputPath('shape.png') })

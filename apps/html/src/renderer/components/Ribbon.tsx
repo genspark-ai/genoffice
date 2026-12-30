@@ -23,6 +23,7 @@ import {
   IconAiTheme,
   IconRedo,
   IconSave,
+  IconSubmenu,
   IconUndo,
   RibbonCaret,
   type HtmlGlyphName,
@@ -291,7 +292,11 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                 <RibbonCaret />
               </button>
               {(pop === 'ai' || pop === 'theme') && (
-                <div className="rb-menu rb-ai-menu" role="menu">
+                <div
+                  className="rb-menu layout-menu rb-icon-menu rb-ai-menu"
+                  role="menu"
+                  aria-label="Genspark"
+                >
                   <button
                     type="button"
                     role="menuitem"
@@ -300,11 +305,11 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                     onClick={() => aiPreset(t('aiRestylePrompt'))}
                   >
                     <IconAiRestyle />
-                    {t('aiRestyleBtn')}
+                    <b>{t('aiRestyleBtn')}</b>
                   </button>
                   {/* Theme flies out its directions, like Docs' Chart family menu */}
                   <div
-                    className={`rb-menu-family${pop === 'theme' ? ' open' : ''}`}
+                    className={`chart-menu-family rb-menu-family${pop === 'theme' ? ' open' : ''}`}
                     role="menuitem"
                     aria-haspopup="menu"
                     aria-expanded={pop === 'theme'}
@@ -324,12 +329,14 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                     }}
                   >
                     <IconAiTheme />
-                    <span className="rb-menu-label">{t('aiThemeBtn')}</span>
-                    <span className="rb-menu-arrow" aria-hidden>
-                      ▶
-                    </span>
+                    <b className="chart-menu-label">{t('aiThemeBtn')}</b>
+                    <IconSubmenu />
                     {pop === 'theme' && (
-                      <div className="rb-submenu" role="menu">
+                      <div
+                        className="chart-submenu rb-submenu"
+                        role="menu"
+                        aria-label={t('aiThemeBtn')}
+                      >
                         {THEME_DIRECTIONS.map((key) => (
                           <button
                             key={key}
@@ -338,7 +345,7 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                             onMouseDown={keep}
                             onClick={() => aiPreset(t('aiThemePrompt', { direction: t(key) }))}
                           >
-                            {t(key)}
+                            <b>{t(key)}</b>
                           </button>
                         ))}
                       </div>
@@ -352,7 +359,7 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                     onClick={() => aiPreset(t('aiSummarizePrompt'))}
                   >
                     <IconAiSummarize />
-                    {t('aiSummarizeBtn')}
+                    <b>{t('aiSummarizeBtn')}</b>
                   </button>
                 </div>
               )}
@@ -442,6 +449,8 @@ export const Ribbon = memo(function Ribbon(p: Props) {
             {pop === 'imageUrl' && (
               <form
                 className="rb-menu rb-url-form"
+                role="dialog"
+                aria-label={t('insertImageUrl')}
                 onSubmit={(e) => {
                   e.preventDefault()
                   submitImageUrl()
@@ -451,6 +460,7 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                   type="url"
                   autoFocus
                   placeholder="https://"
+                  aria-label={t('insertImageUrl')}
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                 />
@@ -506,7 +516,11 @@ export const Ribbon = memo(function Ribbon(p: Props) {
               <span>{t('insertMore')}</span>
             </button>
             {pop === 'more' && (
-              <div className="rb-menu" role="menu">
+              <div
+                className="rb-menu layout-menu rb-icon-menu"
+                role="menu"
+                aria-label={t('insertMore')}
+              >
                 {MORE_KINDS.map(({ kind, glyph }) => (
                   <button
                     key={kind}
@@ -516,7 +530,7 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                     onClick={() => insert(kind)}
                   >
                     <Glyph name={glyph} />
-                    {t(INSERT_LABEL[kind])}
+                    <b>{t(INSERT_LABEL[kind])}</b>
                   </button>
                 ))}
                 <button
@@ -530,7 +544,7 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                   }}
                 >
                   <Glyph name="insertSkeleton" />
-                  {t('insertSkeleton')}
+                  <b>{t('insertSkeleton')}</b>
                 </button>
               </div>
             )}
@@ -584,7 +598,11 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                 <span>{t('modePresent')}</span>
               </button>
               {pop === 'present' && (
-                <div className="rb-menu" role="menu">
+                <div
+                  className="rb-menu layout-menu rb-icon-menu"
+                  role="menu"
+                  aria-label={t('modePresent')}
+                >
                   {PRESENT_ITEMS.map(({ kind, label, icon }) => (
                     <button
                       key={kind}
@@ -601,7 +619,7 @@ export const Ribbon = memo(function Ribbon(p: Props) {
                       ) : (
                         <Fl name={icon.fluent} size={FL_STACK} />
                       )}
-                      {t(label)}
+                      <b>{t(label)}</b>
                     </button>
                   ))}
                 </div>

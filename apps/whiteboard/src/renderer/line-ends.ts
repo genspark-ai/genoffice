@@ -2,7 +2,7 @@ import type { LineEnd, Point } from '../shared/board'
 
 /** What marks an end of a line, in the line's own colour. */
 export interface EndMark {
-  // how far short of its tip the line itself stops, where the mark is hollow there
+  // how far short of its tip the line itself stops, where the mark is hollow or a cross there
   inset: number
   polygon?: { points: Point[]; hollow: boolean }
   circle?: { x: number; y: number; r: number; hollow: boolean }
@@ -70,6 +70,23 @@ export function endMark(
     }
     case 'oval':
       return { inset: 0, circle: { ...at(size * 0.4), r: size * 0.4, hollow: false }, strokes: [] }
+    case 'hollowOval': {
+      const r = size * 0.4
+      return { inset: 2 * r, circle: { ...at(r), r, hollow: true }, strokes: [] }
+    }
+    case 'bar':
+      return { inset: 0, strokes: [bar(0)] }
+    case 'cross': {
+      // the line ends in the middle of the cross, whose far side is the tip
+      const reach = size * 0.45
+      return {
+        inset: reach,
+        strokes: [
+          [at(0, reach), at(2 * reach, -reach)],
+          [at(0, -reach), at(2 * reach, reach)],
+        ],
+      }
+    }
     case 'one':
       return { inset: 0, strokes: [bar(size * 0.7)] }
     case 'onlyOne':

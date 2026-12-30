@@ -95,7 +95,7 @@ export function arrangeStateOf(editor: Editor, sub: Editor | null): ArrangeState
       kind: 'runPicture',
       wrap: (run.attrs.wrap as string | null) ?? null,
       canWrap: true,
-      canPosition: target === editor && movesToBlock(target, run),
+      canPosition: target === editor && (movesToBlock(target, run) || inBodyParagraph(target, run)),
       canOrder: !!run.attrs.wrap,
       canRotate: single,
       canFlip: single,
@@ -201,6 +201,17 @@ export function flipSelectedObject(editor: Editor, sub: Editor | null, axis: 'h'
     .run()
 }
 
+/** the mode of a wrap, as Wrap Text lists it: which side the picture stands on is not part of it */
+export const wrapModeOf = <T extends string | null | undefined>(wrap: T): T =>
+  (typeof wrap === 'string' ? wrap.replace(/-(?:left|right)$/, '') : wrap) as T
+
+/** the wrap a mode picked in Wrap Text gives: the object stays on the side it is on, a new one goes left */
+export function wrapOnItsSide(mode: string, now: Pick<ArrangeState, 'wrap' | 'posH'>): string {
+  if (!/^(square|tight|through)$/.test(mode)) return mode
+  const side = /-(left|right)$/.exec(now.wrap ?? '')?.[1]
+  return `${mode}-${side ?? (now.posH === 'right' ? 'right' : 'left')}`
+}
+
 export const POSITIONS_H = ['left', 'center', 'right'] as const
 export const POSITIONS_V = ['top', 'center', 'bottom'] as const
 export type PositionH = (typeof POSITIONS_H)[number]
@@ -258,13 +269,42 @@ export function positionSelectedPicture(
       })
       .run()
   }
+  if (!movesToBlock(editor, run)) {
+    setRunPicture(editor, run.pos, { ...run.attrs, ...runPresetAttrs(run.attrs.wrap, h, v) })
+    return true
+  }
   editor.view.dispatch(runPictureToPresetTr(editor, run, h, v).scrollIntoView())
   editor.view.focus()
   return true
 }
 
-/** whether the selected picture among text can take a preset place by becoming a picture block */
+const inBodyParagraph = (editor: Editor, run: { pos: number }): boolean =>
+  editor.state.doc.resolve(run.pos).depth === 1
+
+/**
+ * A Position preset on the picture's own drawing: what a new picture block
+ * cannot write (a crop, an outline, a recolor) stays with it, and it takes the
+ * place as the floating picture of its paragraph.
+ */
+export const runPresetAttrs = (wrap: unknown, h: PositionH, v: PositionV) => ({
+  wrap: presetWrap(wrap, h),
+  posH: h,
+  posV: v,
+  relH: 'margin',
+  relV: 'margin',
+  offsetXEmu: null,
+  offsetYEmu: null,
+  lineCenterV: false,
+})
+
+/** whether the selected picture among text can take a preset place */
 export function runPictureTakesPreset(editor: Editor): boolean {
+  const run = runPictureOf(editor)
+  return !!run && (movesToBlock(editor, run) || inBodyParagraph(editor, run))
+}
+
+/** whether it takes the place by becoming a picture block; otherwise on its own drawing */
+export function runPictureMovesToBlock(editor: Editor): boolean {
   const run = runPictureOf(editor)
   return !!run && movesToBlock(editor, run)
 }

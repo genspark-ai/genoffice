@@ -1,6 +1,8 @@
 import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useRef, useState, type CSSProperties } from 'react'
 import { imageSizeOf } from '../editor/picture-bytes'
+import { storablePicture } from '../editor/picture-decode'
+import { showToast } from './toast-bus'
 import type { Editor, JSONContent } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
@@ -38,7 +40,8 @@ import {
 } from '../editor/multi-select'
 import { wordTableCell, wordTableModel } from '../editor/new-table'
 import { insertPageBreak } from '../editor/page-break'
-import { insertPictureAtSelection, settleCaretAfterPicture } from '../editor/insert-picture'
+import { getActiveSubEditor } from '../editor/active-editor'
+import { insertPictureAtSelection } from '../editor/insert-picture'
 import { isStraightLineKind } from '../editor/shape-svg'
 import { HIGHLIGHTER_ALPHA, isPenKind, type InkPenKind, type InkTool } from '../editor/ink'
 import {
@@ -48,6 +51,7 @@ import {
   widthsFor,
   type InkPreset,
 } from '../editor/ink-presets'
+import { textboxEditorsIn } from '../editor/active-editor'
 import { autoCaptionInserted } from '../editor/auto-caption'
 import { t, useI18n, type StringKey } from '../i18n/locale'
 import type { BalloonMode, RevisionDisplayMode } from '../editor/revision-view'
@@ -374,7 +378,8 @@ export interface TabProps {
 
 /* ================= Insert ================= */
 
-const MAX_IMAGE_WIDTH_PX = 620 // ~content width of a US Letter page at 96dpi
+// Word's widest picture (22in); the column it lands in fits it (insert-picture)
+const MAX_IMAGE_WIDTH_PX = 2112
 
 export { imageSizeOf }
 
@@ -459,26 +464,31 @@ export async function insertImageFromDataUrl(
   linkTarget?: string,
   /** the size to draw it at, when its pixels are denser than the page's (a 2× render) */
   displaySize?: { width: number; height: number },
+  /** leave the picture selected, as Insert > Picture does; a paste leaves the caret after it */
+  select = false,
 ): Promise<boolean> {
-  const m = /^data:([^;]+);base64,(.*)$/s.exec(dataUrl)
-  if (!m) return false
-  const mime = m[1]
-  if (!/^image\/(png|jpeg|gif)$/.test(mime)) return false
+  const stored = await storablePicture(dataUrl)
+  const m = stored && /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(stored.dataUrl)
   try {
-    const natural = displaySize ?? (await imageSizeOf(dataUrl))
+    if (!m) throw new Error('not a picture the document can hold')
+    const natural = displaySize ?? stored.shown ?? (await imageSizeOf(stored.dataUrl))
     const scale = Math.min(1, MAX_IMAGE_WIDTH_PX / natural.width)
-    insertPictureAtSelection(editor, {
-      dataUrl,
-      base64: m[2],
-      mime,
-      widthPx: Math.round(natural.width * scale),
-      heightPx: Math.round(natural.height * scale),
-      label,
-      ...(linkTarget ? { linkTarget } : {}),
-    })
-    settleCaretAfterPicture(editor)
-    return true
+    return insertPictureAtSelection(
+      editor,
+      {
+        dataUrl: stored.dataUrl,
+        ...(stored.vectorUrl ? { vectorUrl: stored.vectorUrl } : {}),
+        base64: m[2],
+        mime: m[1],
+        widthPx: Math.round(natural.width * scale),
+        heightPx: Math.round(natural.height * scale),
+        label,
+        ...(linkTarget ? { linkTarget } : {}),
+      },
+      select,
+    )
   } catch {
+    showToast(t('ribbonImageLoadFail'), 'error')
     return false
   }
 }
@@ -494,14 +504,22 @@ export async function insertImageViaDialog(
 ): Promise<void> {
   const picked = await window.desktop.pickImage()
   if (!picked) return
+  if (!picked.mime) return showToast(t('ribbonImageLoadFail'), 'error')
   const options = await askOptions(picked.name)
   if (!options) return
-  await insertImageFromDataUrl(
-    editor,
+  // the caret may be in a header, footer or text box: the editor that holds it takes the picture
+  const sub = getActiveSubEditor()
+  const inserted = await insertImageFromDataUrl(
+    sub ?? editor,
     `data:${picked.mime};base64,${picked.base64}`,
     t('ribbonPictureLabel', { name: picked.name }),
     options.link ? picked.url : undefined,
+    undefined,
+    true,
   )
+  // a text box hands its text to the document, so the picture is in the undo history at once
+  if (inserted && sub && !sub.schema.nodes.hfField)
+    window.dispatchEvent(new Event('ai-docs-commit-tables'))
 }
 
 /** 5 cm × 3 cm default textbox size in EMU (1 cm = 360000 EMU) */
@@ -564,8 +582,12 @@ export function focusTextboxEditorAt(editor: Editor, pos: number): void {
   const box = wrapper?.querySelector('.doc-textbox') as HTMLElement | null
   const sub = box?.querySelector('.doc-textbox-editor') as HTMLElement | null
   if (!box || !sub) return
+  // a caret already waiting in the selected box is let go, so that text mode starts clean
+  sub.blur()
   // a fresh box sits in object mode; the double-click path is what turns its editor on
   box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  // after what was typed while the box was being placed
+  textboxEditorsIn(box)[0]?.editor.commands.setTextSelection(Number.MAX_SAFE_INTEGER)
   sub.focus()
 }
 
@@ -676,6 +698,8 @@ function insertLineAt(
   // stroke color on borderColor, zero insets.
   const textbox: TextboxDisplay = {
     borderColor: '000000',
+    // the 1 pt buildLineParagraphXml writes
+    borderWidthPx: 1.33,
     widthPx: Math.round(widthEmu / 9525),
     heightPx: Math.round(heightEmu / 9525),
     prst: kind,
@@ -1403,11 +1427,13 @@ export function ReviewTab({
               <span>{t('ribbonCompare')}</span>
             </button>
             {dropdown === 'compare' && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
                 <button onClick={() => pickCommand('compare-documents')}>
+                  <WordIcon name="compareTwo" />
                   {t('ribbonCompareDocuments')}
                 </button>
                 <button onClick={() => pickCommand('tools-combine-documents')}>
+                  <WordIcon name="combineTwo" />
                   {t('ribbonCombineDocuments')}
                 </button>
               </div>

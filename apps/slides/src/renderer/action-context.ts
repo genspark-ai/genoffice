@@ -203,8 +203,9 @@ export interface ChartDataDialogInit {
 }
 
 /** App state bundle passed to every extracted action; refreshed each render. */
-/** Where the format pane opens: Size & Properties, Text Box, or a section of the shape's or the text's Effects */
-export type FormatSection = 'size' | 'textbox' | EffectPaneSection | `text-${EffectPaneSection}`
+/** Where the format pane opens: Size & Properties, Picture, Artistic Effects, Text Box, or a section of the shape's or the text's Effects */
+export type FormatSection =
+  'size' | 'picture' | 'artistic' | 'textbox' | EffectPaneSection | `text-${EffectPaneSection}`
 
 export interface ActionCtx {
   /** the context as it is now: what an action reads after it has waited for something */

@@ -7,9 +7,9 @@
  * --cr-* tokens).
  *
  * The strip never scrolls. Every tab's width is worked out in
- * src/shared/tab-strip-layout.ts and set inline: a tab is as wide as its name
- * (240px at most); short of room, long names shorten first, then all narrow
- * together — to two whole characters, then one — then a tab that cannot show
+ * src/shared/tab-strip-layout.ts and set inline: document tabs are all one
+ * width (160px), whatever their names; short of room they narrow together —
+ * to two whole characters, then one — then a tab that cannot show
  * one whole character is its icon alone, and what still does not fit is
  * collapsed into the tab list. */
 /* Interface scale (issue #1913).
@@ -105,24 +105,10 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 }
 
 /* a full strip leaves no blank of its own, so this band is the one place
-   that always drags the window */
+   that always drags the window (issue 2930). It stays blank: a grip here
+   read as a button that did nothing */
 .tab-bar-drag-gutter {
   flex: 0 0 48px;
-}
-
-.tab-bar-drag-gutter-grip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* two columns of three dots, the usual drag handle */
-.tab-bar-drag-gutter-grip::before {
-  content: '';
-  width: 10px;
-  height: 15px;
-  background-image: radial-gradient(circle, var(--text-tertiary) 1.2px, transparent 1.6px);
-  background-size: 5px 5px;
 }
 
 /* middle section; empty space stays part of the window drag region.
@@ -356,8 +342,8 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 /* Background tabs, macOS-style: the hidden × gives its slot back, so the
  * title runs to the tab's edge (8px, matching the left inset). On hover the
  * × overlays the right end and the title steps back to clear it — the tab
- * itself never changes width, only where the "…" falls. A tab at its full
- * width has that room already, so its name does not move. Only tabs wide
+ * itself never changes width, only where the "…" falls; a name short enough
+ * to clear the × does not move. Only tabs wide
  * enough for the icon, one whole character and the × (.tab-hover-close)
  * carry the button at all. (Home is never closable, so it is left out.) */
 .tab-item:not(.active):not(.tab-home) .tab-close {

@@ -4,6 +4,7 @@
  */
 import { SHAPE_GALLERY_GROUPS } from '@genoffice/ui'
 import { t, type StringKey } from './i18n/locale'
+import { orderShapeGroups } from './menu-orders'
 import { ACTION_BUTTONS } from '../shared/action-buttons'
 import type { SmartArtChoice } from '../../../../packages/pptx-engine/src/smartart-layout'
 
@@ -30,8 +31,10 @@ const shapeGroup = (key: StringKey, shapes: ShapeDef[]): { group: string; shapes
 })
 
 /** Built from the cross-app shared gallery so every app shows the same shapes. */
-export const SHAPE_GALLERY: Array<{ group: string; shapes: ShapeDef[] }> = [
-  ...SHAPE_GALLERY_GROUPS.map((g) =>
+const shapeGallery = (
+  groups: ReadonlyArray<(typeof SHAPE_GALLERY_GROUPS)[number]>,
+): Array<{ group: string; shapes: ShapeDef[] }> => [
+  ...groups.map((g) =>
     shapeGroup(
       g.groupKey as StringKey,
       g.shapes.map((sh) => shape(sh.prst, sh.labelKey as StringKey)),
@@ -43,6 +46,10 @@ export const SHAPE_GALLERY: Array<{ group: string; shapes: ShapeDef[] }> = [
     ACTION_BUTTONS.map((b) => shape(b.prst, `ribbonActionBtn${b.name}`)),
   ),
 ]
+
+export const SHAPE_GALLERY = shapeGallery(SHAPE_GALLERY_GROUPS)
+/** The same shapes in the order of the toolbar's galleries */
+export const TOOLBAR_SHAPE_GALLERY = shapeGallery(orderShapeGroups(SHAPE_GALLERY_GROUPS))
 
 // ── Icon gallery (24px stroke style, rasterized then inserted as PNG images) ──────────────
 

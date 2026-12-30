@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { applyImageWrap, parseDocx, patchImageParagraphXml } from '../src/index'
+import {
+  applyImageWrap,
+  parseDocx,
+  patchImageParagraphXml,
+  pictureCropOf,
+  runPictureAltOf,
+} from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 /** A minimal floating image paragraph with numeric posOffset */
 const ANCHOR_IMAGE_XML =
@@ -21,12 +28,11 @@ const ANCHOR_IMAGE_XML =
 describe('image metadata parsing', () => {
   it('exposes display size from wp:extent', async () => {
     const doc = await parseDocx(await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true }))
-    const img = doc.blocks[0]
-    expect(img.type).toBe('image')
+    const img = lonePictureOf(doc.blocks[0])!
     // 914400 EMU = 96 px
-    expect(img.imageWidthPx).toBe(96)
-    expect(img.imageHeightPx).toBe(96)
-    expect(img.imageAlign).toBeUndefined()
+    expect(img.widthPx).toBe(96)
+    expect(img.heightPx).toBe(96)
+    expect(doc.blocks[0].format?.align).toBeUndefined()
   })
 
   it('exposes centered alignment', async () => {
@@ -35,7 +41,8 @@ describe('image metadata parsing', () => {
       '<w:p><w:pPr><w:jc w:val="center"/></w:pPr>',
     )
     const doc = await parseDocx(await buildDocx({ bodyXml: centered, withImage: true }))
-    expect(doc.blocks[0].imageAlign).toBe('center')
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
+    expect(doc.blocks[0].format?.align).toBe('center')
   })
 })
 
@@ -48,9 +55,9 @@ describe('alternative text', () => {
 
   it('is read from the drawing', async () => {
     const plain = await parseDocx(await buildDocx({ bodyXml: PICTURE, withImage: true }))
-    expect(plain.blocks[0].imageAlt).toBeUndefined()
+    expect(runPictureAltOf(lonePictureOf(plain.blocks[0])!.xml)).toBe('')
     const doc = await parseDocx(await buildDocx({ bodyXml: described, withImage: true }))
-    expect(doc.blocks[0].imageAlt).toBe('A & B')
+    expect(runPictureAltOf(lonePictureOf(doc.blocks[0])!.xml)).toBe('A & B')
   })
 
   it('is written, replaced and removed on the drawing, and nowhere else', () => {
@@ -96,7 +103,12 @@ describe('source crop of unchanged bytes', () => {
       crop: { l: 0.25, t: 0.1, r: 0.125, b: 0.05 },
     })
     const doc = await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))
-    expect(doc.blocks[0].imageCrop).toEqual({ l: 0.25, t: 0.1, r: 0.125, b: 0.05 })
+    expect(pictureCropOf(lonePictureOf(doc.blocks[0])!.xml)).toEqual({
+      l: 0.25,
+      t: 0.1,
+      r: 0.125,
+      b: 0.05,
+    })
   })
 })
 
@@ -137,9 +149,8 @@ describe('patchImageParagraphXml', () => {
       align: 'center',
     })
     const doc = await parseDocx(await buildDocx({ bodyXml: patched, withImage: true }))
-    expect(doc.blocks[0].imageWidthPx).toBe(200)
-    expect(doc.blocks[0].imageHeightPx).toBe(150)
-    expect(doc.blocks[0].imageAlign).toBe('center')
+    expect(lonePictureOf(doc.blocks[0])).toMatchObject({ widthPx: 200, heightPx: 150 })
+    expect(doc.blocks[0].format?.align).toBe('center')
   })
 
   it('replaces single-quoted image transform attributes', () => {

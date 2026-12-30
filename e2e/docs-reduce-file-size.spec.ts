@@ -151,7 +151,11 @@ const ready = (page: Page) =>
 /** every picture on the first page, body and header: the size it is shown at and the pixels behind it */
 const pictures = (page: Page) =>
   page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLImageElement>('.doc-page img, .page-hf-header img'))
+    Array.from(
+      document.querySelectorAll<HTMLImageElement>(
+        '.doc-page img:not(.ProseMirror-separator), .page-hf-header img',
+      ),
+    )
       .filter((img) => img.complete && img.naturalWidth > 0)
       .map((img) => {
         const box = img.getBoundingClientRect()
@@ -328,9 +332,9 @@ test('a large picture served from the file on disk is resampled too', async () =
     await ready(page)
     const sources = () =>
       page.evaluate(() =>
-        Array.from(document.querySelectorAll<HTMLImageElement>('.doc-page img')).map(
-          (img) => img.src.split(':')[0],
-        ),
+        Array.from(
+          document.querySelectorAll<HTMLImageElement>('.doc-page img:not(.ProseMirror-separator)'),
+        ).map((img) => img.src.split(':')[0]),
       )
     await expect
       .poll(sources, { timeout: 30_000 })
@@ -380,18 +384,22 @@ const croppedPicture = (rId: string, id: number, w: number, h: number) =>
 /** the pixels of what the page shows for a picture, as a small grid of colours */
 const shownColours = (page: Page, index: number) =>
   page.evaluate(async (index) => {
-    const img = document.querySelectorAll<HTMLImageElement>('.doc-page img')[index]
-    const frame = (img.closest('.doc-protected') ?? img).getBoundingClientRect()
-    const box = img.getBoundingClientRect()
+    const img = document.querySelectorAll<HTMLImageElement>(
+      '.doc-page img:not(.ProseMirror-separator)',
+    )[index]
+    // a picture in the line shows a window of its bitmap, top right bottom left as a margin is written
+    const inset = /inset\(([^)]*)\)/.exec(getComputedStyle(img).getPropertyValue('object-view-box'))
+    const [t, r = t, b = t, l = r] = (inset?.[1].split(/\s+/) ?? ['0']).map(
+      (v) => parseFloat(v) / 100,
+    )
+    const sx = l * img.naturalWidth
+    const sy = t * img.naturalHeight
+    const sw = (1 - l - r) * img.naturalWidth
+    const sh = (1 - t - b) * img.naturalHeight
     const canvas = document.createElement('canvas')
     canvas.width = 20
     canvas.height = 15
     const ctx = canvas.getContext('2d')!
-    // the part of the bitmap that falls inside the frame the page gives the picture
-    const sx = ((frame.left - box.left) / box.width) * img.naturalWidth
-    const sy = ((frame.top - box.top) / box.height) * img.naturalHeight
-    const sw = (frame.width / box.width) * img.naturalWidth
-    const sh = (frame.height / box.height) * img.naturalHeight
     ctx.drawImage(await createImageBitmap(img), sx, sy, sw, sh, 0, 0, 20, 15)
     return Array.from(ctx.getImageData(0, 0, 20, 15).data)
   }, index)
@@ -456,7 +464,7 @@ test('the cropped areas of the selected picture are deleted, then of every pictu
     await dialog.getByRole('button', { name: 'Close' }).click()
 
     // the first picture selected: only its cropped area goes, at the resolution it has
-    await page.locator('.doc-page img').first().click()
+    await page.locator('.doc-page img:not(.ProseMirror-separator)').first().click()
     await clickMenu(app, ['File', 'Reduce File Size…'])
     await dialog.getByLabel('Keep current resolution').check()
     await dialog.getByLabel('Delete cropped areas of pictures').check()

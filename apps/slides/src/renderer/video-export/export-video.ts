@@ -4,7 +4,7 @@
  * frames into an MP4 next to the deck. Progress and cancellation flow through the dialog.
  */
 import type { RenderSlide } from '@genoffice/pptx-render'
-import { buildSteps, computeNodeStates } from '../animation-play'
+import { buildSteps, computeNodeStates, type NodeAnimState } from '../animation-play'
 import type { FrameRenderer } from './frames'
 import { AUDIO_SAMPLE_RATE, EncoderUnsupportedError, Mp4Writer } from './encoder'
 import {
@@ -15,7 +15,14 @@ import {
   type SlideInput,
   type SlideSegment,
 } from './timeline'
+import { musicBed, type VideoMusic } from './music'
 import { drawTransition, WHOLE_PAGE } from './transitions'
+import {
+  deckColour,
+  drawNarrationOverlay,
+  narrationCues,
+  type NarrationPointer,
+} from './narration-overlay'
 
 export const VIDEO_FPS = 30
 
@@ -24,6 +31,12 @@ export interface VideoExportOptions {
   height: 1080 | 720
   defaultSlideMs: number
   useTimings: boolean
+  /** The sentence being said, under the slide; only slides with a voiced script have any */
+  subtitles?: boolean
+  /** How the object a sentence is about is pointed at */
+  pointer?: NarrationPointer
+  /** Music under the whole video */
+  music?: VideoMusic
 }
 
 export type VideoExportResult =
@@ -108,7 +121,11 @@ export async function exportVideo(
           opts.useTimings && timing.narrationIds.length
             ? await loadNarration(i, timing.narrationIds)
             : null
-        return { transition, anims, timing, keys, narration }
+        const view =
+          narration && (opts.subtitles || (opts.pointer ?? 'none') !== 'none')
+            ? await window.slidesApi.getNarration(i).catch(() => null)
+            : null
+        return { transition, anims, timing, keys, narration, view }
       }),
     )
     if (signal.aborted) return cancelled()
@@ -119,6 +136,7 @@ export async function exportVideo(
         ? { ...slide, nodes: slide.nodes.filter((n) => !hide.has(n.sourceId)) }
         : slide
     })
+    const cues = shown.map((slide, k) => narrationCues(slide, prefetch[k]!.view))
     const inputs: SlideInput[] = visible.map((_, k) => {
       const p = prefetch[k]!
       return {
@@ -133,7 +151,8 @@ export async function exportVideo(
     const segments = buildTimeline(inputs, opts)
     const totalMs = totalDurationMs(segments)
     const totalFrames = Math.max(1, Math.round((totalMs / 1000) * VIDEO_FPS))
-    const hasAudio = prefetch.some((p) => p.narration)
+    const bed = musicBed(opts.music ?? 'none', Math.round((totalMs / 1000) * AUDIO_SAMPLE_RATE))
+    const hasAudio = !!bed || prefetch.some((p) => p.narration)
 
     const first = shown[0]!
     const size = outputSize(first, opts.height)
@@ -156,6 +175,36 @@ export async function exportVideo(
     black.width = size.width
     black.height = size.height
     black.getContext('2d')!.fillRect(0, 0, size.width, size.height)
+    // resting frames are cached, so what the narration adds is drawn on a copy
+    const over = document.createElement('canvas')
+    over.width = size.width
+    over.height = size.height
+    const octx = over.getContext('2d')!
+    const pointer = opts.pointer ?? 'none'
+    const overlay = {
+      subtitles: !!opts.subtitles,
+      pointer,
+      colour:
+        pointer === 'box' && cues.some((c) => c.some((cue) => cue.rects.length))
+          ? deckColour(
+              shown.map((slide) => {
+                // a small copy is enough to tell which colour the deck leans on
+                const small = document.createElement('canvas')
+                small.width = 240
+                small.height = Math.round((240 * size.height) / size.width)
+                const sctx = small.getContext('2d')!
+                sctx.drawImage(
+                  renderer.slideFrame(slide, new Map()),
+                  0,
+                  0,
+                  small.width,
+                  small.height,
+                )
+                return sctx.getImageData(0, 0, small.width, small.height)
+              }),
+            )
+          : null,
+    }
 
     /** Resting frames of each slide by animation cursor, so a static hold renders once. */
     const restCache = new Map<string, HTMLCanvasElement>()
@@ -202,11 +251,10 @@ export async function exportVideo(
       const have = Math.round(mp4.audioSeconds * AUDIO_SAMPLE_RATE)
       const buf = new Float32Array(Math.max(0, want - have))
       const narration = prefetch[seg.index]!.narration
-      if (narration) {
-        const offset = Math.round((seg.transitionMs / 1000) * AUDIO_SAMPLE_RATE)
-        const n = Math.min(narration.samples.length, Math.max(0, buf.length - offset))
-        buf.set(narration.samples.subarray(0, n), offset)
-      }
+      const offset = Math.round((seg.transitionMs / 1000) * AUDIO_SAMPLE_RATE)
+      const n = narration ? Math.min(narration.samples.length, Math.max(0, buf.length - offset)) : 0
+      if (narration) buf.set(narration.samples.subarray(0, n), offset)
+      bed?.add(buf, have, offset, offset + n)
       await mp4.addAudio(buf)
     }
 
@@ -265,19 +313,34 @@ export async function exportVideo(
         }
       } else {
         const cursor = animCursorAt(seg, tRel)
+        const states = (): Map<string, NodeAnimState> =>
+          computeNodeStates(
+            seg.steps,
+            cursor.played,
+            cursor.activeMs,
+            first.heightPx,
+            first.widthPx,
+          )
+        const mine = cues[seg.index]!
+        const tSaid = tRel - seg.transitionMs
         frame =
           cursor.activeMs == null
             ? restFrame(seg, cursor.played)
-            : renderer.slideFrame(
-                shown[seg.index]!,
-                computeNodeStates(
-                  seg.steps,
-                  cursor.played,
-                  cursor.activeMs,
-                  first.heightPx,
-                  first.widthPx,
-                ),
-              )
+            : renderer.slideFrame(shown[seg.index]!, states())
+        if (mine.length) {
+          octx.drawImage(frame, 0, 0)
+          frame = over
+        }
+        if (mine.length)
+          drawNarrationOverlay(
+            octx,
+            size.width,
+            size.height,
+            size.width / first.widthPx,
+            mine,
+            tSaid,
+            overlay,
+          )
       }
       await mp4.addFrame(frame)
       if (f % 5 === 0) {

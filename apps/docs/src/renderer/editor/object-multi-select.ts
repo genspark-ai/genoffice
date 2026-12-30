@@ -376,7 +376,10 @@ function objectsSlice(state: EditorState, positions: number[]): Slice {
 function copyObjects(view: EditorView, event: ClipboardEvent, cut: boolean): boolean {
   // text being edited inside one of the objects is what the user is copying, not the objects
   const nested = (event.target as Element | null)?.closest?.(NESTED_EDITORS)
-  if (nested && nested !== view.dom) return false
+  // a selected shape's text holds the caret ready for typing: until it is in text mode the shape is meant
+  const waiting =
+    !!nested?.matches('.doc-textbox-editor') && !nested.closest('.doc-content-editing')
+  if (nested && nested !== view.dom && !waiting) return false
   const units = selectedObjectUnits(view.state)
   if (units.length < 2 || !event.clipboardData) return false
   const positions = wholeNodesOf(view.state.doc, units)

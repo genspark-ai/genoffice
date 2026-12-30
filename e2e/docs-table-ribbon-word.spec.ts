@@ -142,9 +142,12 @@ test.describe('docs table ribbon (Word layout)', () => {
         'Inside Borders',
         'Inside Horizontal Border',
         'Inside Vertical Border',
-        // the two diagonals close the gallery, in Word's order (#691)
+        // the two diagonals close the borders (#691)
         'Diagonal Down Border',
         'Diagonal Up Border',
+        'Horizontal Line',
+        'View Gridlines',
+        'Borders and Shading…',
       ])
       await page.keyboard.press('Escape')
 

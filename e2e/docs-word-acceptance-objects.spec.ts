@@ -316,7 +316,9 @@ test('Insert > Pictures places a picture that takes a wrapping and a drag; Inser
       .poll(() => page.evaluate(() => !!document.activeElement?.closest('.doc-textbox-editor')))
       .toBe(true)
     await page.keyboard.type('boxed words')
-    await expect(boxes.nth(1)).toContainText('boxed words')
+    // which of the two comes first in the document depends on where the drag met the text
+    await expect(boxes.filter({ hasText: 'boxed words' })).toHaveCount(1)
+    await expect(boxes).toHaveCount(2)
     await page.locator('.doc-page p', { hasText: 'sixth' }).click()
 
     await caretAtEnd(page, 'sixth')

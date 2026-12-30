@@ -567,7 +567,12 @@ export function fillLineBoxes(
     // anchor marker / leading spaces form is not a page-break point (cutting
     // there left a sliver strip of a page-crossing photo behind). Over-page
     // images still fall through for the oversize-clip flag.
-    if (!clipMarked && block.el.classList.contains('doc-protected-image') && block.height <= capH)
+    if (
+      !clipMarked &&
+      (block.el.classList.contains('doc-protected-image') ||
+        block.el.classList.contains('doc-p-pic-one')) &&
+      block.height <= capH
+    )
       continue
 
     // line boxes tile only the text area (block height includes the merged-in

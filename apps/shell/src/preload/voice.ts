@@ -36,6 +36,7 @@ const api: VoiceWindowApi = {
   confirm: (id, yes) => ipcRenderer.send(VOICE_CHANNELS.confirm, id, yes),
   stop: () => ipcRenderer.send(VOICE_CHANNELS.stop),
   clear: () => ipcRenderer.send(VOICE_CHANNELS.clear),
+  openSettings: () => ipcRenderer.send(VOICE_CHANNELS.openSettings),
   speech: (id, text) => ipcRenderer.send(VOICE_CHANNELS.speech, id, text),
   spoke: (report) => ipcRenderer.send(VOICE_CHANNELS.spoke, report),
   onEvent(handler) {

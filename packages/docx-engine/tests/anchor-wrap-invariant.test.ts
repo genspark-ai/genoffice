@@ -5,6 +5,7 @@ import {
   applyImageWrap,
   parseDocx,
   swapAnchorWrap,
+  type Block,
   type ImageWrap,
   type Run,
 } from '../src/index'
@@ -42,8 +43,10 @@ async function parsed(drawings: string[], kind: 'block' | 'run') {
   const bodyXml = drawings.map(kind === 'block' ? asBlock : asRun).join('')
   const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
   if (kind === 'block') {
-    const blocks = doc.blocks.filter((b) => b.type === 'image')
-    return { wraps: blocks.map((b) => b.imageWrap), blocks }
+    // a picture alone in its line is the one run of its paragraph, a floating one a picture block
+    const lone = (b: Block) => (b.runs?.length === 1 ? b.runs[0].image : undefined)
+    const blocks = doc.blocks.filter((b) => b.type === 'image' || lone(b))
+    return { wraps: blocks.map((b) => (b.type === 'image' ? b.imageWrap : lone(b)!.wrap)), blocks }
   }
   const runs = doc.blocks.flatMap((block) => ('runs' in block ? (block.runs ?? []) : []))
   return {

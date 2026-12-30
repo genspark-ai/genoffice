@@ -27,16 +27,19 @@ describe('voice preferences', () => {
       shortcut: VOICE_SUMMON_SHORTCUT,
       pace: 'normal',
       notes: '',
+      ownVoice: true,
     })
     expect(sanitizeVoicePrefs({ shortcut: 'A', pace: 'fast', notes: 7 })).toEqual({
       shortcut: VOICE_SUMMON_SHORTCUT,
       pace: 'normal',
       notes: '',
+      ownVoice: true,
     })
     expect(sanitizeVoicePrefs({ shortcut: 'Alt+Space', pace: 'slow', notes: ' a\r\nb ' })).toEqual({
       shortcut: 'Alt+Space',
       pace: 'slow',
       notes: 'a\nb',
+      ownVoice: true,
     })
     expect(sanitizeVoicePrefs({ notes: 'x'.repeat(NOTES_MAX + 50) }).notes).toHaveLength(NOTES_MAX)
   })

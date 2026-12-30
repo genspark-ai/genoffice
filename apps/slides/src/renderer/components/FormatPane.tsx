@@ -48,6 +48,8 @@ import {
   useDismissablePopover,
   useEscapeLayer,
   type StepDirection,
+  PaneResizer,
+  usePaneWidth,
 } from '@genoffice/ui'
 import {
   DECIMALS,
@@ -61,9 +63,10 @@ import {
 import { useI18n } from '../i18n/locale'
 import { unitSuffixes as localUnitSuffixes, useMeasurementUnit } from '../measurement-unit'
 import { pathGradientCanvas } from '../konva-adapter'
+import { PANE_WIDTH_KEY, useKept, type ShapeTab, type TextTab } from '../format-pane-memory'
 import { ColorWell } from './ColorWell'
 import { ValueField } from './ValueField'
-import { IconSidebarCollapse } from './icons'
+import { Sg, type SlidesGlyphName } from './ribbon-glyphs'
 
 /** PPT "Offset: Bottom Right" style defaults for a freshly enabled shadow (60% transparency, 4pt blur, 3pt dist). */
 const DEFAULT_SHADOW = { color: '#00000066', blurRad: 50800, dist: 38100, dirDeg: 45 }
@@ -739,6 +742,7 @@ export function FormatPane({
 }: Props) {
   const { t } = useI18n()
   const unit = useMeasurementUnit()
+  const [paneWidth, setPaneWidth] = usePaneWidth(PANE_WIDTH_KEY)
   // The color picker fires change repeatedly while dragging; debounce before IPC
   const fillTimer = useRef<number | null>(null)
   const debouncedFill = (sourceId: string, value: string | SchemeFillSpec) => {
@@ -756,27 +760,35 @@ export function FormatPane({
   const [gradFrom, setGradFrom] = useState('#4472C4')
   const [gradTo, setGradTo] = useState('#FFFFFF')
   // PPT-style "Shape Options" / "Text Options" tabs; text tab only exists for text-bearing shapes
-  const [paneTab, setPaneTab] = useState<'shape' | 'text'>('shape')
+  const [paneTab, setPaneTab] = useKept('paneTab')
   // PPT-style second-level tabs: shape → fill&line / effects / size&props, text → fill&outline / effects / text box
-  const [shapeSubPicked, setShapeSub] = useState<'fill' | 'effects' | 'size'>('fill')
-  const [textSub, setTextSub] = useState<'fill' | 'effects' | 'textbox'>('textbox')
-  const [eff3dOpen, setEff3dOpen] = useState(true)
-  const [effRotOpen, setEffRotOpen] = useState(true)
+  const [shapeSubPicked, setShapeSub] = useKept('shapeSub')
+  const [textSub, setTextSub] = useKept('textSub')
+  // the effect sections start closed; a request for one opens it
+  const [eff3dOpen, setEff3dOpen] = useKept('bevel')
+  const [effRotOpen, setEffRotOpen] = useKept('rotation')
   useEffect(() => {
     const section = sectionRequest?.section
     if (!section) return
     if (section === 'size') {
       setPaneTab('shape')
       setShapeSub('size')
+    } else if (section === 'picture') {
+      setPaneTab('shape')
+      setShapeSub('picture')
+      setPicOpen(true)
+    } else if (section === 'artistic') {
+      setPaneTab('shape')
+      setShapeSub('effects')
+      setEffArtOpen(true)
     } else if (section === 'textbox') {
       setPaneTab('text')
       setTextSub('textbox')
-    } else if (section.startsWith('text-')) {
-      setPaneTab('text')
-      setTextSub('effects')
     } else {
-      setPaneTab('shape')
-      setShapeSub('effects')
+      const onText = section.startsWith('text-')
+      setPaneTab(onText ? 'text' : 'shape')
+      if (onText) setTextSub('effects')
+      else setShapeSub('effects')
       const open = (
         {
           shadow: setEffShadowOpen,
@@ -786,27 +798,28 @@ export function FormatPane({
           bevel: setEff3dOpen,
           rotation: setEffRotOpen,
         } as const
-      )[section as EffectPaneSection]
+      )[section.replace(/^text-/, '') as EffectPaneSection]
       open(true)
     }
     onSectionRequestDone?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sectionRequest?.nonce])
   // PPT-style collapsible fill / line sections
-  const [fillOpen, setFillOpen] = useState(true)
-  const [lineOpen, setLineOpen] = useState(true)
-  const [sizeOpen, setSizeOpen] = useState(true)
-  const [seriesOptOpen, setSeriesOptOpen] = useState(true)
-  const [posOpen, setPosOpen] = useState(true)
+  const [fillOpen, setFillOpen] = useKept('fill')
+  const [lineOpen, setLineOpen] = useKept('line')
+  const [sizeOpen, setSizeOpen] = useKept('size')
+  const [seriesOptOpen, setSeriesOptOpen] = useKept('seriesOptions')
+  const [posOpen, setPosOpen] = useKept('position')
   // Position "From:" reference per axis (PPT: top-left corner / center of the slide)
   const [posFromH, setPosFromH] = useState<'tl' | 'center'>('tl')
   const [posFromV, setPosFromV] = useState<'tl' | 'center'>('tl')
-  const [picOpen, setPicOpen] = useState(true)
-  const [txtOpen, setTxtOpen] = useState(true)
-  const [effShadowOpen, setEffShadowOpen] = useState(true)
-  const [effReflOpen, setEffReflOpen] = useState(true)
-  const [effGlowOpen, setEffGlowOpen] = useState(true)
-  const [effSoftOpen, setEffSoftOpen] = useState(true)
+  const [picOpen, setPicOpen] = useKept('picture')
+  const [txtOpen, setTxtOpen] = useKept('textBox')
+  const [effShadowOpen, setEffShadowOpen] = useKept('shadow')
+  const [effReflOpen, setEffReflOpen] = useKept('reflection')
+  const [effGlowOpen, setEffGlowOpen] = useKept('glow')
+  const [effSoftOpen, setEffSoftOpen] = useKept('softEdges')
+  const [effArtOpen, setEffArtOpen] = useKept('artistic')
   // Width-limit balloon (shown while a keystroke tries to exceed MAX_LINE_PT)
   const [widthLimitTip, setWidthLimitTip] = useState(false)
   const widthTipTimer = useRef<number | null>(null)
@@ -1187,10 +1200,18 @@ export function FormatPane({
     })
   }
 
-  /** PPT-style collapsible section header (chevron + label over a divider) */
+  /** PPT-style collapsible section header: a full-width bar */
   const secHeader = (label: string, open: boolean, toggle: () => void) => (
     <button type="button" className="fp-sec" aria-expanded={open} onClick={toggle}>
-      <span className="fp-sec-caret">{open ? '▾' : '▸'}</span>
+      <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
+        <path
+          d={open ? 'M1 2.5l3 3 3-3' : 'M2.5 1l3 3-3 3'}
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
       {label}
     </button>
   )
@@ -1528,28 +1549,64 @@ export function FormatPane({
 
   const hasTextTab = !!(shape?.text && onTextAnchor)
   const effTab = hasTextTab && !effectsOnly ? paneTab : 'shape'
-  const shapeSub = effectsOnly ? 'effects' : shapeSubPicked
+  // the Picture tab is there for pictures only
+  const shapeSub: ShapeTab = effectsOnly
+    ? 'effects'
+    : shapeSubPicked === 'picture' && !pic
+      ? 'fill'
+      : shapeSubPicked
   const sub = effTab === 'shape' ? shapeSub : textSub
   // The fill&line sub-tab has content only for fill/stroke/chart-color bearing nodes (not e.g. groups)
   const fillHasContent =
     !!shape || !!pic || !!(node?.type === 'chart' && chartData && onChartPointColor)
 
+  const subTabs: ReadonlyArray<{ id: ShapeTab | TextTab; label: string; icon: SlidesGlyphName }> =
+    effTab === 'shape'
+      ? [
+          { id: 'fill', label: t('paneSubFillLine'), icon: 'paneFill' },
+          { id: 'effects', label: t('paneSubEffects'), icon: 'paneEffects' },
+          { id: 'size', label: t('paneSubSizeProps'), icon: 'paneLayout' },
+          ...(pic
+            ? [{ id: 'picture', label: t('paneFormatPicture'), icon: 'panePicture' } as const]
+            : []),
+        ]
+      : [
+          { id: 'fill', label: t('paneSubTextFill'), icon: 'paneTextFill' },
+          { id: 'effects', label: t('paneSubEffects'), icon: 'paneTextEffects' },
+          { id: 'textbox', label: t('paneFormatTextBox'), icon: 'paneTextBox' },
+        ]
+  const pickSub = (id: ShapeTab | TextTab) =>
+    effTab === 'shape' ? setShapeSub(id as ShapeTab) : setTextSub(id as TextTab)
+  const onSubTabKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const from = subTabs.findIndex((tab) => tab.id === sub)
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl'
+    const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key]
+    if (step === undefined) return
+    const to = subTabs[(from + step + subTabs.length) % subTabs.length]!
+    e.preventDefault()
+    pickSub(to.id)
+    e.currentTarget.querySelector<HTMLElement>(`[data-tab="${to.id}"]`)?.focus()
+  }
+
   return (
-    <aside className="format-pane gs-controls gs-controls-side">
-      <div className="ai-panel-header">
-        <span className="ai-panel-title">
+    <aside className="format-pane gs-controls gs-controls-side" style={{ width: paneWidth }}>
+      <PaneResizer width={paneWidth} onWidth={setPaneWidth} />
+      <div className="fp-head">
+        <span className="fp-title">
           {typeName ? t('paneFormatTitleTyped', { type: typeName }) : t('paneFormatTitle')}
         </span>
-        <div className="ai-panel-header-actions">
-          <button
-            className="ai-header-btn"
-            onClick={onCollapse}
-            data-tip={t('paneFormatClose')}
-            aria-label={t('paneFormatClose')}
-          >
-            <IconSidebarCollapse size={15} />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="fp-close"
+          onClick={onCollapse}
+          data-tip={t('paneFormatClose')}
+          aria-label={t('paneFormatClose')}
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="7" cy="7" r="7" />
+            <path d="M4.7 4.7l4.6 4.6M9.3 4.7l-4.6 4.6" />
+          </svg>
+        </button>
       </div>
 
       {node && hasTextTab && !effectsOnly && (
@@ -1572,30 +1629,21 @@ export function FormatPane({
       )}
 
       {node && !effectsOnly && (
-        <div className="fp-subtabs">
-          {(effTab === 'shape'
-            ? ([
-                ['fill', t('paneSubFillLine')],
-                ['effects', t('paneSubEffects')],
-                ['size', t('paneSubSizeProps')],
-              ] as const)
-            : ([
-                ['fill', t('paneSubTextFill')],
-                ['effects', t('paneSubEffects')],
-                ['textbox', t('paneFormatTextBox')],
-              ] as const)
-          ).map(([k, label]) => (
+        <div className="fp-subtabs" role="tablist" onKeyDown={onSubTabKey}>
+          {subTabs.map(({ id, label, icon }) => (
             <button
-              key={k}
+              key={id}
               type="button"
-              className={`fp-subtab ${sub === k ? 'active' : ''}`}
-              onClick={() =>
-                effTab === 'shape'
-                  ? setShapeSub(k as 'fill' | 'effects' | 'size')
-                  : setTextSub(k as 'fill' | 'effects' | 'textbox')
-              }
+              role="tab"
+              data-tab={id}
+              className={`fp-subtab ${sub === id ? 'active' : ''}`}
+              aria-selected={sub === id}
+              tabIndex={sub === id ? 0 : -1}
+              aria-label={label}
+              data-tip={label}
+              onClick={() => pickSub(id)}
             >
-              {label}
+              <Sg name={icon} size={22} />
             </button>
           ))}
         </div>
@@ -1726,7 +1774,7 @@ export function FormatPane({
             </>
           )}
 
-          {effTab === 'shape' && shapeSub === 'size' && node.type === 'picture' && (
+          {effTab === 'shape' && shapeSub === 'picture' && (
             <>
               {secHeader(t('paneFormatPicture'), picOpen, () => setPicOpen((v) => !v))}
               {picOpen && pictureAdjust && pic && (
@@ -1761,40 +1809,6 @@ export function FormatPane({
                       onChange={(v) => pictureAdjust.onEffects({ colorTemp: Math.round(v) })}
                     />
                   </div>
-                  <div className="fp-prow">
-                    <span>{t('panePicArtistic')}</span>
-                    <Dropdown<ArtisticName | ''>
-                      typeToPick
-                      value={(pic.imgEffects?.artistic?.name as ArtisticName | undefined) ?? ''}
-                      ariaLabel={t('panePicArtistic')}
-                      options={ARTISTIC_PRESETS.map((p) => ({
-                        value: p.name ?? '',
-                        label: t(p.label),
-                      }))}
-                      onPick={(name) =>
-                        pictureAdjust.onEffects({ artistic: name ? { name } : null })
-                      }
-                    />
-                  </div>
-                  {pic.imgEffects?.artistic && (
-                    <div className="fp-prow">
-                      <span>{t('panePicTransparencyLabel')}</span>
-                      <SliderControl
-                        value={Math.round((pic.imgEffects.artistic.trans ?? 0) * 100)}
-                        min={0}
-                        max={100}
-                        unit="%"
-                        onChange={(v) =>
-                          pictureAdjust.onEffects({
-                            artistic: {
-                              name: pic.imgEffects!.artistic!.name as ArtisticName,
-                              ...(v > 0 ? { trans: v / 100 } : {}),
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                  )}
                   <div className="fp-prow fp-prow-end">
                     <button
                       className="gs-btn"
@@ -2760,6 +2774,50 @@ export function FormatPane({
                         onPick={(v) =>
                           onEffects(node.sourceId, {
                             softEdge: v === 'none' ? null : ptToEmu(parseFloat(v)),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {effTab === 'shape' && shapeSub === 'effects' && !effectsOnly && pictureAdjust && pic && (
+            <>
+              {secHeader(t('panePicArtistic'), effArtOpen, () => setEffArtOpen((v) => !v))}
+              {effArtOpen && (
+                <>
+                  <div className="fp-prow">
+                    <span>{t('paneEffPreset')}</span>
+                    <Dropdown<ArtisticName | ''>
+                      typeToPick
+                      value={(pic.imgEffects?.artistic?.name as ArtisticName | undefined) ?? ''}
+                      ariaLabel={t('panePicArtistic')}
+                      options={ARTISTIC_PRESETS.map((p) => ({
+                        value: p.name ?? '',
+                        label: t(p.label),
+                      }))}
+                      onPick={(name) =>
+                        pictureAdjust.onEffects({ artistic: name ? { name } : null })
+                      }
+                    />
+                  </div>
+                  {pic.imgEffects?.artistic && (
+                    <div className="fp-prow">
+                      <span>{t('panePicTransparencyLabel')}</span>
+                      <SliderControl
+                        value={Math.round((pic.imgEffects.artistic.trans ?? 0) * 100)}
+                        min={0}
+                        max={100}
+                        unit="%"
+                        onChange={(v) =>
+                          pictureAdjust.onEffects({
+                            artistic: {
+                              name: pic.imgEffects!.artistic!.name as ArtisticName,
+                              ...(v > 0 ? { trans: v / 100 } : {}),
+                            },
                           })
                         }
                       />

@@ -1,0 +1,164 @@
+/* The dropdown menus of the ribbon's controls, one look for every editor:
+ * .layout-menu is the panel, .rb-icon-menu adds the 16px glyph column,
+ * .layout-menu-head names a block, .rb-menu-sep parts two, and
+ * .chart-menu-family > .chart-submenu is a row that flies out. The control's
+ * wrapper supplies the anchor (--rb-drop-wrap). Chrome tokens only. */
+
+.layout-menu {
+  position: fixed;
+  position-anchor: --rb-drop-wrap;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 60;
+  min-width: 200px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
+  padding: 5px;
+}
+
+.layout-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 7px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* every row reads at one weight, with or without a line of explanation */
+.layout-menu b {
+  font-weight: 400;
+}
+
+.layout-menu button span {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.layout-menu button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.layout-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.layout-menu button.active {
+  background: var(--active-bg);
+}
+
+/* a menu whose rows open with a 16px glyph: the glyph stands beside the name
+   and, where a row has one, the line of explanation under it */
+.rb-icon-menu > button {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 9px;
+  row-gap: 1px;
+  padding: 6px 12px 6px 9px;
+  text-align: left;
+}
+
+.rb-icon-menu > button > .wd-icon {
+  grid-row: 1 / span 2;
+}
+
+.rb-icon-menu > button > .rb-menu-check {
+  grid-row: 1 / span 2;
+  color: var(--text);
+  text-align: center;
+}
+
+/* drawn, not written: the mark is no part of the item's name */
+.rb-icon-menu > button[aria-checked='true'] > .rb-menu-check::before {
+  content: '\2713';
+}
+
+.chart-menu-family {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: default;
+  outline: none;
+}
+
+.chart-menu-family:hover,
+.chart-menu-family:focus-within {
+  background: var(--hover);
+}
+
+.chart-menu-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.chart-menu-arrow {
+  font-size: 9px;
+  color: var(--text-dim);
+}
+
+.chart-submenu {
+  position: absolute;
+  top: -6px;
+  left: calc(100% + 4px);
+  display: none;
+  min-width: 140px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
+}
+
+/* a bridge over the 4px gap so the pointer can cross into the fly-out */
+.chart-submenu::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  width: 6px;
+}
+
+.chart-menu-family:hover > .chart-submenu,
+.chart-menu-family:focus-within > .chart-submenu {
+  display: block;
+}
+
+.layout-menu-head {
+  padding: 6px 12px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.layout-menu-head + button {
+  margin-top: 0;
+}
+
+.layout-menu.layout-menu-scroll {
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+
+.layout-menu .rb-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}

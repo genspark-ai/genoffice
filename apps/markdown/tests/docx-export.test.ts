@@ -30,6 +30,14 @@ function createEditor(md: string): Editor {
 }
 
 const noImages = () => Promise.resolve(null)
+const PNG = {
+  base64:
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  mime: 'image/png' as const,
+  widthPx: 20,
+  heightPx: 10,
+}
+const onePicture = () => Promise.resolve(PNG)
 
 /** md → .docx bytes → parseDocx: the exported file must be a valid Word document */
 async function exportAndParse(md: string) {
@@ -91,13 +99,22 @@ describe('docx export', () => {
     expect(texts.join('\n')).toContain('$$\\notacommand{x}$$')
   })
 
-  it('inline math keeps its LaTeX in the run text', async () => {
-    const editor = createEditor('value $x_{1}$ end')
+  it('inline math becomes a native equation inside its line', async () => {
+    const parsed = await exportAndParse('value $x_{1}$ end\n\n| a |\n| --- |\n| $y^2$ |')
+    const runs = parsed.blocks.find((b) => b.type === 'paragraph')?.runs ?? []
+    expect(runs.map((r) => (r.math ? 'math' : r.text))).toEqual(['value ', 'math', ' end'])
+    expect(runs[1]?.math?.omml).toContain('<m:sSub>')
+    const cell = parsed.blocks.find((b) => b.type === 'table')?.table?.rows[1]?.[0]
+    expect(cell?.richParas?.[0]?.runs.some((r) => r.math?.omml.includes('<m:sSup>'))).toBe(true)
+  })
+
+  it('inline math outside the OMML subset keeps its LaTeX source visible', async () => {
+    const editor = createEditor('value $\\notacommand{x}$ end')
     const mapping = await mapDocToSaveBlocks(editor.getJSON(), noImages)
     const texts = mapping.blocks.map((b) =>
       b.kind === 'generated' ? (b.block.runs ?? []).map((r) => r.text).join('') : '',
     )
-    expect(texts.join('\n')).toContain('$x_{1}$')
+    expect(texts.join('\n')).toContain('$\\notacommand{x}$')
   })
 
   it('task lists render checkbox glyphs', async () => {
@@ -171,23 +188,82 @@ describe('docx export', () => {
     expect(texts.some((t) => t.includes('architecture diagram'))).toBe(true)
   })
 
-  it('an image between text splits the block: text, picture, text', async () => {
-    const png = { base64: 'iVBORw0KGgo=', mime: 'image/png' as const, widthPx: 20, heightPx: 10 }
+  it('a picture between text stays in its line', async () => {
     const editor = createEditor('# Title ![badge](b.svg) tail\n\nBefore ![pic](p.png) after.')
-    const mapping = await mapDocToSaveBlocks(editor.getJSON(), () => Promise.resolve(png))
-    const shape = mapping.blocks.map((b) =>
-      b.kind === 'generated'
-        ? `${b.block.type}:${b.block.runs.map((r) => r.text).join('')}`
-        : b.kind,
-    )
-    expect(shape).toEqual([
-      'heading:Title ',
-      'image',
-      'heading: tail',
-      'paragraph:Before ',
-      'image',
-      'paragraph: after.',
+    const parsed = await parseDocx(await exportDocxBytes(editor.getJSON(), onePicture))
+    const shape = parsed.blocks
+      .slice(0, 2)
+      .map((b) => `${b.type}:${(b.runs ?? []).map((r) => (r.image ? '<pic>' : r.text)).join('')}`)
+    expect(shape).toEqual(['heading:Title <pic> tail', 'paragraph:Before <pic> after.'])
+  })
+
+  it('a picture in a list item or a table cell is embedded, not written as its alt text', async () => {
+    const md = '- ![icon](i.png)\n- item ![icon](i.png) tail\n\n| a |\n| --- |\n| ![cell](c.png) |'
+    const doc = createEditor(md).getJSON()
+    const lone = (await mapDocToSaveBlocks(doc, onePicture)).blocks[0]
+    expect(lone?.kind === 'generated' && lone.block.type).toBe('listItem')
+    expect(lone?.kind === 'generated' && lone.block.runs[0]?.image?.xml).toContain('<w:drawing>')
+    const parsed = await parseDocx(await exportDocxBytes(doc, onePicture))
+    // the picture alone in its item is a character of that item
+    expect(parsed.blocks[0]?.type).toBe('listItem')
+    expect(parsed.blocks[0]?.runs?.[0]?.image?.dataUrl).toMatch(/^data:image\/png/)
+    const item = parsed.blocks[1]
+    expect(item?.type).toBe('listItem')
+    expect(item?.runs?.map((r) => (r.image ? '<pic>' : r.text)).join('')).toBe('item <pic> tail')
+    const cell = parsed.blocks.find((b) => b.type === 'table')?.table?.rows[1]?.[0]
+    const picture = cell?.richParas?.[0]?.runs.find((r) => r.image)?.image
+    expect(picture?.dataUrl).toMatch(/^data:image\/png/)
+    expect(picture?.xml).toContain('descr="cell"')
+  })
+
+  it('a picture repeated in the document is loaded once', async () => {
+    const loaded: string[] = []
+    const md = '![a](p.png)\n\n- ![b](p.png)\n\n![c](q.png)'
+    await mapDocToSaveBlocks(createEditor(md).getJSON(), (src) => {
+      loaded.push(src)
+      return onePicture()
+    })
+    expect(loaded).toEqual(['p.png', 'q.png'])
+  })
+
+  it('the loader is told the widest size a picture is authored at', async () => {
+    const asked: Array<[string, number | undefined]> = []
+    const md =
+      '<img src="a.svg" width="100">\n\n<img src="a.svg" width="600">\n\n![plain](b.svg)\n\n' +
+      '<img src="c.svg" width="5000">\n\n<img src="d.svg" height="40">'
+    await mapDocToSaveBlocks(createEditor(md).getJSON(), (src, displayWidthPx) => {
+      asked.push([src, displayWidthPx])
+      return onePicture()
+    })
+    expect(asked).toEqual([
+      ['a.svg', 600],
+      ['b.svg', undefined],
+      ['c.svg', 620],
+      ['d.svg', 620],
     ])
+  })
+
+  it('a picture takes its authored size and never overflows its column', async () => {
+    const md =
+      '<img src="p.png" width="100">\n\n<img src="p.png" width="100" height="80">\n\n' +
+      '<img src="p.png" width="5000">\n\n| a | b | c | d |\n| --- | --- | --- | --- |\n| ![w](p.png) | | | |'
+    const wide = () => Promise.resolve({ ...PNG, widthPx: 400, heightPx: 200 })
+    const parsed = await parseDocx(await exportDocxBytes(createEditor(md).getJSON(), wide))
+    const cell = parsed.blocks[3]?.table?.rows[1]?.[0]?.richParas?.[0]?.runs[0]?.image
+    const sizes = [
+      ...parsed.blocks
+        .slice(0, 3)
+        .map((b) => b.runs?.[0]?.image)
+        .map((picture) => `${picture?.widthPx}x${picture?.heightPx}`),
+      `${cell?.widthPx}x${cell?.heightPx}`,
+    ]
+    expect(sizes).toEqual(['100x50', '100x80', '620x310', '139x70'])
+  })
+
+  it('a linked picture keeps its link', async () => {
+    const editor = createEditor('[![badge](b.png)](https://example.com/)')
+    const parsed = await parseDocx(await exportDocxBytes(editor.getJSON(), onePicture))
+    expect(parsed.blocks[0]?.runs?.[0]?.image?.hyperlink?.href).toBe('https://example.com/')
   })
 
   it('empty paragraphs still export as blank paragraphs', async () => {

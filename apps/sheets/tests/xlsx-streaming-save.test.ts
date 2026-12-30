@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -72,6 +72,34 @@ describe('saveWorkbookViaSidecar', () => {
       expect(savedBytes?.equals(sourceBytes ?? Buffer.of())).toBe(true)
     }
   })
+
+  // Windows has no folder mode to refuse a new file with, and root is refused nothing.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'saves into a workbook whose folder takes no new file',
+    async () => {
+      const folder = await mkdtemp(join(directory, 'no-new-files-'))
+      const path = join(folder, 'book.xlsx')
+      await writeFile(path, await buildEditFixture())
+      await chmod(folder, 0o555)
+      try {
+        await saveWorkbookViaSidecar({
+          client,
+          sourcePath: path,
+          targetPath: path,
+          edits: [
+            { sheetName: 'Data', row: 0, column: 0, writeValue: true, cell: { value: 'World' } },
+          ],
+        })
+      } finally {
+        await chmod(folder, 0o755)
+      }
+      expect(await readdir(folder)).toEqual(['book.xlsx'])
+      const saved = await JSZip.loadAsync(await readFile(path))
+      const strings = await saved.file('xl/sharedStrings.xml')?.async('text')
+      const sheet = await saved.file('xl/worksheets/sheet1.xml')?.async('text')
+      expect(`${strings}${sheet}`).toContain('World')
+    },
+  )
 
   it('reopens its own output: a second edit chains on the saved file', async () => {
     const firstPath = join(directory, 'chain-1.xlsx')

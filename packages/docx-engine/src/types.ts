@@ -549,6 +549,13 @@ export interface Run {
     effects?: ImageEffects
     /** fill placement (a:stretch/a:fillRect) as fractions of the box; negative = bleed (display-only) */
     fillRect?: { l: number; t: number; r: number; b: number }
+    /** in-line picture: what wp:effectExtent adds above and below the picture's line (px) */
+    effectTopPx?: number
+    effectBottomPx?: number
+    /** in-line picture: the face and size that size the extra under its line */
+    lineFont?: string
+    lineFontEastAsia?: string
+    lineSizeHalfPoints?: number
     /** the embedded part is an EMF / WMF: dataUrl is its raster */
     metafile?: boolean
     /** stacking rank of a floating picture (wp:anchor relativeHeight above Word's base); absent is the base */
@@ -1434,6 +1441,8 @@ export interface HeaderFooter {
    * set). Absent = legacy single centered line.
    */
   paras?: HfParagraph[]
+  /** a built-in design took the strip: nothing the part held is kept but its watermark */
+  replaces?: true
   /** set by an edit: `paras` save by source even when none kept one */
   sourcePlaces?: true
   /** editor-side: bytes of pictures inserted into the part, keyed by the
@@ -2705,6 +2714,8 @@ export interface TextboxListMarker {
   szHalfPoints?: number
   /** szHalfPoints above the paragraph text size: the marker grows the line by its natural height */
   oversized?: boolean
+  /** w:suff other than the default tab */
+  suff?: 'space' | 'nothing'
 }
 
 /** one paragraph inside an anchored textbox */
@@ -2912,6 +2923,15 @@ export interface TextboxDisplay {
   borderWidthPx?: number
   /** dashed/dotted border (a:prstDash) */
   borderDash?: 'dashed' | 'dotted'
+  /** the a:prstDash value itself (sysDot, lgDashDot...), beside the plain look of borderDash */
+  borderDashStyle?: string
+  /** a:gradFill of the shape; `fill` then holds the one colour it comes closest to */
+  fillGradient?: Extract<TextFill, { kind: 'gradient' }>
+  /** a picture fill put on in the editor: the placeholder its bytes are saved under */
+  fillImageToken?: string
+  /** a straight line with its only arrow at the start: drawn as the reversed line, so
+   *  flipH / flipV are turned over from what the file says */
+  lineHeadOnly?: boolean
   /** pattern-filled line (a:ln a:pattFill): preset name and background hex; borderColor is the foreground */
   borderPattern?: { prst: string; bg?: string }
   /** picture fill (a:blipFill in the shape properties, or a pic:pic photo
@@ -3404,6 +3424,8 @@ export interface EmbeddedFont {
   italic: boolean
   data: Uint8Array
   lineMetrics?: EmbeddedFontLineMetrics
+  /** inclusive code point ranges the face has glyphs for */
+  codePoints?: Array<[number, number]>
 }
 
 /** Color scheme values (hex without '#') from a:clrScheme. */

@@ -38,6 +38,13 @@ const anchored =
   '<wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"/><wp:cNvGraphicFramePr/>' +
   `${graphic}</wp:anchor></w:drawing>`
 
+/** a crop is what a picture block made anew does not write */
+const cropped = inline.replace('<a:stretch>', '<a:srcRect l="10000" r="5000"/><a:stretch>')
+const linked = inline.replace(
+  '<pic:cNvPr id="0" name="Picture 1"/>',
+  '<pic:cNvPr id="0" name="Picture 1"><a:hlinkClick r:id="rId10"/></pic:cNvPr>',
+)
+
 const text = (t: string) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`
 const amongText = (drawing: string) =>
   `<w:p>${text('Before ')}<w:r>${drawing}</w:r>${text(' after.')}</w:p>`
@@ -129,34 +136,24 @@ describe('what Arrange can do per kind of object', () => {
     editor.destroy()
   })
 
-  it('offers no place to a picture among text that a picture block cannot be written from', async () => {
+  it('offers no place to a picture inside a table cell', async () => {
     const cell = (body: string) =>
       `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl><w:p/>`
-    const inCell = await open(cell(amongText(inline)))
-    expect(inCell.editor.state.selection).toBeInstanceOf(NodeSelection)
-    expect(can(inCell.editor)).toMatchObject({ kind: 'runPicture', canPosition: false })
-    inCell.editor.destroy()
-
-    const cropped = inline.replace('<a:stretch>', '<a:srcRect l="10000"/><a:stretch>')
-    for (const drawing of [
-      cropped,
-      inline.replace(
-        '<pic:cNvPr id="0" name="Picture 1"/>',
-        '<pic:cNvPr id="0" name="Picture 1"><a:hlinkClick r:id="rId10"/></pic:cNvPr>',
-      ),
-    ]) {
-      const { editor } = await open(amongText(drawing))
+    for (const drawing of [inline, cropped]) {
+      const { editor } = await open(cell(amongText(drawing)))
+      expect(editor.state.selection).toBeInstanceOf(NodeSelection)
       expect(can(editor)).toMatchObject({ kind: 'runPicture', canPosition: false })
+      const before = editor.state.doc
       commandRunner(editor)('picture-position', 'left,top')
-      expect(editor.state.doc.firstChild?.type.name).toBe('docParagraph')
+      expect(editor.state.doc.eq(before)).toBe(true)
       editor.destroy()
     }
   })
 
-  it('does everything but restack with a picture block in line, and restacks it once it floats', async () => {
+  it('does everything but restack with a picture alone in its paragraph, and restacks it once it floats', async () => {
     const { editor } = await open(alone(inline))
     expect(can(editor)).toEqual({
-      kind: 'blockPicture',
+      kind: 'runPicture',
       canWrap: true,
       canPosition: true,
       canOrder: false,
@@ -166,7 +163,24 @@ describe('what Arrange can do per kind of object', () => {
     commandRunner(editor)('picture-wrap', 'front')
     expect(arrangeStateOf(editor, null)).toMatchObject({ wrap: 'front', canOrder: true })
     commandRunner(editor)('picture-position', 'right,bottom')
-    expect(arrangeStateOf(editor, null)).toMatchObject({ posH: 'right', posV: 'bottom' })
+    expect(arrangeStateOf(editor, null)).toMatchObject({
+      kind: 'blockPicture',
+      posH: 'right',
+      posV: 'bottom',
+    })
+    editor.destroy()
+  })
+
+  it('does all of it with a floating picture block', async () => {
+    const { editor } = await open(alone(anchored))
+    expect(can(editor)).toEqual({
+      kind: 'blockPicture',
+      canWrap: true,
+      canPosition: true,
+      canOrder: true,
+      canRotate: true,
+      canFlip: true,
+    })
     editor.destroy()
   })
 
@@ -343,7 +357,8 @@ describe('Rotate and Flip through the one pair of commands', () => {
   })
 
   it('still turns and mirrors a picture block', async () => {
-    const { editor, pos } = await open(alone(inline))
+    const { editor, pos } = await open(alone(anchored))
+    expect(editor.state.doc.nodeAt(pos)?.type.name).toBe('docProtected')
     const run = commandRunner(editor)
     run('picture-rotate', '90')
     run('picture-flip', 'v')
@@ -609,6 +624,114 @@ describe('Position on a picture in a line of text', () => {
     editor.setEditable(false)
     commandRunner(editor)('picture-position', 'left,top')
     expect(blocksOf(editor)).toEqual(['Before  after.'])
+    editor.destroy()
+  })
+})
+
+describe('Position on a picture whose drawing holds what a picture block does not write', () => {
+  const picture = (editor: Editor) => {
+    const { selection } = editor.state
+    expect(selection).toBeInstanceOf(NodeSelection)
+    return (selection as NodeSelection).node
+  }
+  const placed = (h: string, v: string, wrap = `square-${h === 'right' ? 'right' : 'left'}`) => ({
+    wrap,
+    posH: h,
+    posV: v,
+    relH: 'margin',
+    relV: 'margin',
+    offsetXEmu: null,
+    offsetYEmu: null,
+  })
+  const documentXml = async (bytes: Uint8Array) =>
+    (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+  const pair = (xml: string, axis: 'H' | 'V') =>
+    new RegExp(
+      `<wp:position${axis} relativeFrom="(\\w+)"><wp:align>(\\w+)</wp:align></wp:position${axis}>`,
+    )
+      .exec(xml)
+      ?.slice(1)
+
+  it('places a cropped picture alone in its paragraph on its own drawing, and saves one anchor with the crop', async () => {
+    const { editor, parsed, pos } = await open(alone(cropped))
+    expect(can(editor)).toMatchObject({ kind: 'runPicture', canPosition: true, canOrder: false })
+    const blocks = editor.state.doc.childCount
+    commandRunner(editor)('picture-position', 'center,bottom')
+    // it stays the picture of its paragraph: no picture block takes its place
+    expect(editor.state.doc.childCount).toBe(blocks)
+    expect(editor.state.selection.from).toBe(pos)
+    expect(picture(editor).type.name).toBe('docInlineImage')
+    expect(picture(editor).attrs).toMatchObject(placed('center', 'bottom'))
+    expect(JSON.stringify(editor.getJSON())).not.toContain('"blockType":"image"')
+    expect(can(editor)).toMatchObject({ kind: 'runPicture', canPosition: true, canOrder: true })
+
+    const { bytes } = await savedPicture(editor, parsed)
+    const xml = await documentXml(bytes)
+    expect(xml.match(/<wp:anchor\b/g)).toHaveLength(1)
+    expect(xml).not.toContain('<wp:inline')
+    expect(xml).not.toContain('<wp:posOffset>')
+    expect(pair(xml, 'H')).toEqual(['margin', 'center'])
+    expect(pair(xml, 'V')).toEqual(['margin', 'bottom'])
+    expect(xml).toContain('<a:srcRect l="10000" r="5000"/>')
+    expect(xml).toMatch(/<wp:anchor\b[\s\S]*<wp:wrapSquare\b/)
+    const [block] = (await parseDocx(bytes)).blocks
+    expect(block).toMatchObject({
+      type: 'image',
+      imageWrap: 'square-left',
+      imagePosH: 'center',
+      imagePosV: 'bottom',
+      imageRelH: 'margin',
+      imageRelV: 'margin',
+    })
+    expect(block.imageCrop).toMatchObject({ l: 0.1, r: 0.05 })
+    editor.destroy()
+  })
+
+  it('goes back in one undo step, and takes another preset where it floats', async () => {
+    const { editor, parsed } = await open(alone(cropped))
+    const before = editor.getJSON()
+    commandRunner(editor)('picture-position', 'left,top')
+    editor.commands.undo()
+    expect(editor.getJSON()).toEqual(before)
+    editor.commands.redo()
+    expect(picture(editor).attrs).toMatchObject(placed('left', 'top'))
+    commandRunner(editor)('picture-position', 'right,center')
+    expect(picture(editor).attrs).toMatchObject(placed('right', 'center'))
+    const xml = await documentXml((await savedPicture(editor, parsed)).bytes)
+    expect(xml.match(/<wp:anchor\b/g)).toHaveLength(1)
+    expect(pair(xml, 'H')).toEqual(['margin', 'right'])
+    expect(pair(xml, 'V')).toEqual(['margin', 'center'])
+    editor.destroy()
+  })
+
+  it('does the same beside text, for a crop and for a link on the drawing', async () => {
+    for (const drawing of [cropped, linked]) {
+      const { editor, parsed } = await open(amongText(drawing))
+      expect(can(editor)).toMatchObject({ kind: 'runPicture', canPosition: true })
+      commandRunner(editor)('picture-position', 'left,top')
+      expect(editor.state.doc.childCount).toBe(1)
+      expect(editor.state.doc.firstChild?.textContent).toBe('Before  after.')
+      expect(picture(editor).type.name).toBe('docInlineImage')
+      expect(picture(editor).attrs).toMatchObject(placed('left', 'top'))
+      const xml = await documentXml((await savedPicture(editor, parsed)).bytes)
+      expect(xml.match(/<wp:anchor\b/g)).toHaveLength(1)
+      expect(pair(xml, 'H')).toEqual(['margin', 'left'])
+      expect(pair(xml, 'V')).toEqual(['margin', 'top'])
+      expect(xml).toContain(drawing === cropped ? '<a:srcRect ' : '<a:hlinkClick ')
+      expect(xml).toContain('Before ')
+      editor.destroy()
+    }
+  })
+
+  it('still makes a picture block of one with nothing to lose', async () => {
+    const { editor } = await open(alone(inline))
+    commandRunner(editor)('picture-position', 'center,bottom')
+    expect(picture(editor).type.name).toBe('docProtected')
+    expect(picture(editor).attrs).toMatchObject({
+      blockType: 'image',
+      imagePosH: 'center',
+      imagePosV: 'bottom',
+    })
     editor.destroy()
   })
 })

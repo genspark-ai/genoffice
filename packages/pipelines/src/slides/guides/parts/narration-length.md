@@ -1,0 +1,2 @@
+- timed: These slides together take about {{duration}} to say, which is {{words}} English words or {{chars}} CJK characters in all, and no more: count what is spoken for each slide (a sentence's `say` when it has one, since a figure takes several words to say) and keep the sum inside it. Give the slides that carry the substance more of it; a cover or closing slide takes a sentence or two.
+- free: Keep it brisk: most slides take two to six short sentences, about 40 English words or 70 CJK characters in all; a cover or closing slide takes one or two sentences.

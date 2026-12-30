@@ -63,6 +63,17 @@ export function fitDocxWidth(
   return { widthPx: maxWidthPx, heightPx: Math.max(1, Math.round((height * maxWidthPx) / width)) }
 }
 
+/** The size a picture is drawn for: an `<img width>` wider than its own size, within the column */
+export function shownDocSize(
+  doc: { widthPx: number; heightPx: number },
+  displayWidthPx: number | undefined,
+  maxWidthPx: number,
+): { widthPx: number; heightPx: number } {
+  const widthPx = Math.min(Math.round(displayWidthPx ?? 0), maxWidthPx)
+  if (!(widthPx > doc.widthPx)) return doc
+  return { widthPx, heightPx: Math.max(1, Math.round((doc.heightPx * widthPx) / doc.widthPx)) }
+}
+
 /** Backing bitmap size: vectors draw at HiDPI scale, bitmaps at most at their own size */
 export function rasterSize(
   doc: { widthPx: number; heightPx: number },
@@ -128,12 +139,15 @@ function sizedSvgDataUrl(base64: string): { dataUrl: string; viewBox: ImageSize 
  * Picture bytes for the DOCX: PNG/JPEG/GIF land as they are, every other
  * displayable format (SVG, WebP, BMP, AVIF) is drawn onto a canvas and
  * re-encoded as PNG, since that is all the docx-engine save path accepts.
+ * A vector is drawn for `displayWidthPx` when the document shows it larger
+ * than its own size, so it is not a small bitmap stretched.
  * Null when the bytes cannot be decoded; the caller falls back to alt text.
  */
 export async function toDocxImage(
   data: ImageData,
   maxWidthPx: number,
   decode: ImageDecoder = decodeWithImage,
+  displayWidthPx?: number,
 ): Promise<NewImage | null> {
   if (NATIVE_MIMES.has(data.mime)) {
     const size = (await decode(`data:${data.mime};base64,${data.base64}`)) ?? FALLBACK_IMAGE_SIZE
@@ -153,7 +167,7 @@ export async function toDocxImage(
   if (!decoded) return null
   const intrinsic: ImageSize = vector && viewBox ? viewBox : decoded
   const doc = fitDocxWidth(intrinsic, maxWidthPx)
-  const raster = rasterSize(doc, intrinsic, vector)
+  const raster = rasterSize(shownDocSize(doc, displayWidthPx, maxWidthPx), intrinsic, vector)
   const canvas = document.createElement('canvas')
   canvas.width = raster.width
   canvas.height = raster.height

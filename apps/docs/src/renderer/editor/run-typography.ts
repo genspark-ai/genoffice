@@ -1,26 +1,59 @@
 import type { RunOpenType } from '@genoffice/docx-engine'
 
 /** the underline styles the Font dialog offers; a file's other w:u values still draw and save */
-export const UNDERLINE_STYLES = ['single', 'double', 'thick', 'dotted', 'dash', 'wave'] as const
+export const UNDERLINE_STYLES = [
+  'single',
+  'double',
+  'thick',
+  'dotted',
+  'dash',
+  'dotDash',
+  'dotDotDash',
+  'wave',
+] as const
 
 const LINE_CSS: Array<[RegExp, string]> = [
   [/^wav/, 'wavy'],
   [/double/i, 'double'],
   [/^dotted/, 'dotted'],
-  // CSS has one dash pattern: long dashes and dot-dash mixes draw as dashes
+  // CSS has one dash pattern: long dashes draw as dashes
   [/^(dash|dot)/, 'dashed'],
 ]
+
+/**
+ * CSS has no dash-dot decoration, so the line is a repeating background along
+ * the foot of the text, in the place and colour the decoration would have.
+ */
+function dashDotDecls(dots: 1 | 2, heavy: boolean, color: string | null): string[] {
+  const ink = color ? `#${color}` : 'currentColor'
+  const stops = [`${ink} 0 .32em`, 'transparent 0 .42em', `${ink} 0 .5em`]
+  if (dots === 2) stops.push('transparent 0 .6em', `${ink} 0 .68em`)
+  stops.push('transparent 0')
+  return [
+    'text-decoration-line:none',
+    `background-image:linear-gradient(90deg,${stops.join(',')})`,
+    `background-size:${dots === 2 ? '.78em' : '.6em'} ${heavy ? 'max(2px,.12em)' : 'max(1px,.06em)'}`,
+    'background-position:0 calc(100% - .14em)',
+    'background-repeat:repeat-x',
+  ]
+}
 
 /** text-decoration declarations that draw a w:u style and colour; none for a plain single line */
 export function underlineDecls(
   style: string | null | undefined,
   color: string | null | undefined,
 ): string[] {
+  const hex = color && /^[0-9A-Fa-f]{6}$/.test(color) ? color : null
+  const heavy = !!style && /thick|heavy/i.test(style)
+  // dotDash, dashDotHeavy; dotDotDash, dashDotDotHeavy
+  if (style && /^(dotdash|dashdot)/i.test(style) && !/dotdot/i.test(style))
+    return dashDotDecls(1, heavy, hex)
+  if (style && /dotdot/i.test(style)) return dashDotDecls(2, heavy, hex)
   const decls: string[] = []
   const line = style ? LINE_CSS.find(([re]) => re.test(style))?.[1] : undefined
   if (line) decls.push(`text-decoration-style:${line}`)
-  if (style && /thick|heavy/i.test(style)) decls.push('text-decoration-thickness:0.12em')
-  if (color && /^[0-9A-Fa-f]{6}$/.test(color)) decls.push(`text-decoration-color:#${color}`)
+  if (heavy) decls.push('text-decoration-thickness:0.12em')
+  if (hex) decls.push(`text-decoration-color:#${hex}`)
   return decls
 }
 

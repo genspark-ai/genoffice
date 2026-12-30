@@ -53,7 +53,7 @@ function anchorParagraph(
 }
 
 describe('textless preset shapes render as display boxes', () => {
-  it('a star5 with wps:style colors becomes a floating readOnly box', async () => {
+  it('a star5 with wps:style colors becomes a floating box that takes text', async () => {
     const doc = await parseDocx(
       await buildDocx({
         bodyXml: anchorParagraph(wsp({ prst: 'star5', cx: 952500, cy: 857250 }), {
@@ -65,7 +65,7 @@ describe('textless preset shapes render as display boxes', () => {
     const box = doc.blocks[0].textboxes?.[0]
     expect(box).toBeTruthy()
     expect(box!.prst).toBe('star5')
-    expect(box!.readOnly).toBe(true)
+    expect(box!.readOnly).toBeUndefined()
     expect(box!.floating).toBe(true)
     expect(box!.fill).toBe('2E6E9E')
     expect(box!.borderColor).toBe('123A5B')

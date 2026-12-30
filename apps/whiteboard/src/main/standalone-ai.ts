@@ -19,8 +19,18 @@ import { AI_CHANNELS as ai } from '../shared/api'
 
 const turn = z.object({
   requestId: z.string().uuid(),
-  system: z.string().max(8000),
-  messages: z.tuple([z.object({ role: z.literal('user'), text: z.string().max(32000) })]),
+  system: z.string().max(12000),
+  messages: z.tuple([
+    z.object({
+      role: z.literal('user'),
+      // the board, and in front of it the text of the skills attached to the message
+      text: z.string().max(400000),
+      images: z
+        .array(z.object({ base64: z.string().max(16_000_000), mime: z.literal('image/png') }))
+        .max(1)
+        .optional(),
+    }),
+  ]),
 })
 
 /** Standalone dev has no shell AI handlers. It uses the same Genspark login and default model. */

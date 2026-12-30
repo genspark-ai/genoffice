@@ -2,9 +2,12 @@ import { Dropdown } from '@genoffice/ui'
 import type { ReactNode } from 'react'
 import { ARROW_HEADS, type LineEnd, type Shape } from '../shared/board'
 import { FL_STACK, Icon, type IconName } from './icons'
+import { colorName } from './color-names'
 import { useI18n } from './i18n/locale'
 import { linePicture, type LinePictures } from './line-pictures'
+import { fontOf } from './ShapeView'
 import { styleOf, styleScope, type StylePatch, type StyleScope } from './style'
+import { fontChoices, useSystemFonts } from './system-fonts'
 
 const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64]
 const WIDTHS = [0.5, 1, 2, 3, 4, 6, 8, 12]
@@ -19,6 +22,9 @@ const LINE_ENDS: Record<LineEnd, string> = {
   diamond: '◆',
   hollowTriangle: '▷',
   hollowDiamond: '◇',
+  hollowOval: '○',
+  bar: '┤',
+  cross: '✕',
   one: '┼',
   onlyOne: '╫',
   many: '⋲',
@@ -40,7 +46,8 @@ export function StylePanel({
   colors: readonly string[]
   apply(patch: StylePatch): void
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const system = useSystemFonts()
   const open = shapes.filter((shape) => !shape.locked)
   const scopes = open.map(styleScope)
   const first = (part: keyof StyleScope) => {
@@ -56,6 +63,7 @@ export function StylePanel({
   const dash = first('dash')
   const fill = first('fill')
   const arrow = first('arrow')
+  const avoid = first('avoid')
 
   const toggle = (icon: IconName, label: string, pressed: boolean, patch: StylePatch) => (
     <button
@@ -85,8 +93,8 @@ export function StylePanel({
             type="button"
             key={color}
             style={{ backgroundColor: color }}
-            title={color}
-            aria-label={`${label} ${color}`}
+            title={colorName(t, color)}
+            aria-label={`${label} ${colorName(t, color)}`}
             aria-pressed={now.toLowerCase() === color}
             onClick={() => apply(pick(color))}
           />
@@ -129,6 +137,25 @@ export function StylePanel({
 
   return (
     <>
+      {text && (
+        <label className="setting-row">
+          {t('fontFamily')}
+          <Dropdown
+            ariaLabel={t('fontFamily')}
+            searchPlaceholder={t('fontSearch')}
+            value={text.font}
+            options={[
+              { value: '', label: t('fontDefault') },
+              ...fontChoices(lang, system, text.font).map((font) => ({
+                value: font,
+                label: font,
+                render: <span style={{ fontFamily: fontOf(font) }}>{font}</span>,
+              })),
+            ]}
+            onPick={(font) => apply({ font })}
+          />
+        </label>
+      )}
       {size && choice(t('fontSize'), size.fontSize, SIZES, number, (fontSize) => ({ fontSize }))}
       {text && (
         <div className="style-row">
@@ -221,6 +248,16 @@ export function StylePanel({
           (jump) => ({ jump }),
           'jump',
         )}
+      {avoid && (
+        <label className="setting-row">
+          {t('avoidObjects')}
+          <input
+            type="checkbox"
+            checked={avoid.avoid}
+            onChange={(event) => apply({ avoid: event.target.checked })}
+          />
+        </label>
+      )}
       {fill && (
         <label className="setting-row">
           {t('noFill')}
@@ -240,6 +277,51 @@ export function StylePanel({
           (value) => `${Math.round(value * 100)}%`,
           (fillOpacity) => ({ fillOpacity }),
         )}
+    </>
+  )
+}
+
+/** The text size and Bold, on the selection bar itself; nothing for objects without text. */
+export function QuickText({
+  shapes,
+  apply,
+}: {
+  shapes: readonly Shape[]
+  apply(patch: StylePatch): void
+}) {
+  const { t } = useI18n()
+  const open = shapes.filter((shape) => !shape.locked)
+  const text = open.find((shape) => styleScope(shape).text)
+  const sized = open.find((shape) => styleScope(shape).size)
+  if (!text) return null
+  const size = sized && Math.round(styleOf(sized).fontSize * 10) / 10
+  const { bold } = styleOf(text)
+  return (
+    <>
+      <span className="divider" />
+      {size !== undefined && (
+        <Dropdown
+          className="quick-size"
+          ariaLabel={t('fontSize')}
+          tip={t('fontSize')}
+          value={String(size)}
+          options={[...(SIZES.includes(size) ? [] : [size]), ...SIZES].map((value) => ({
+            value: String(value),
+            label: String(value),
+          }))}
+          onPick={(picked) => apply({ fontSize: Number(picked) })}
+        />
+      )}
+      <button
+        className="icon-button"
+        type="button"
+        data-tip={t('bold')}
+        aria-label={t('bold')}
+        aria-pressed={bold}
+        onClick={() => apply({ bold: !bold })}
+      >
+        <Icon name="bold" size={FL_STACK} />
+      </button>
     </>
   )
 }

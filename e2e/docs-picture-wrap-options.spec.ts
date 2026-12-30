@@ -12,7 +12,7 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 import { docxWith, para, pictureRun, saveFromMenu } from './docs-objects-fixture'
 
 const EMU = 9525
-const PICTURE = '.doc-page[contenteditable="true"] img'
+const PICTURE = '.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)'
 const FILLER = 'Text that runs beside the picture and on below it. '.repeat(8)
 
 const ready = (page: Page) =>
@@ -75,11 +75,13 @@ test('a picture is wrapped tight, kept clear of the text and measured from the p
     await img.click()
     await expect(page.locator('.ribbon-tab.active')).toHaveText('Picture Format')
     await control(page, 'Wrap Text').click()
-    await expect(panel(page).locator('button.active')).toHaveText('Square · picture left')
-    await panel(page).locator('button', { hasText: 'Tight · picture left' }).click()
+    await expect(panel(page).locator('button.active')).toHaveText('Square')
+    await panel(page)
+      .locator('button', { hasText: /^Tight$/ })
+      .click()
     await expect.poll(() => wrapOf(page)).toBe('tight-left')
     await control(page, 'Wrap Text').click()
-    await expect(panel(page).locator('button.active')).toHaveText('Tight · picture left')
+    await expect(panel(page).locator('button.active')).toHaveText('Tight')
     await page.keyboard.press('Escape')
 
     await img.click({ button: 'right' })

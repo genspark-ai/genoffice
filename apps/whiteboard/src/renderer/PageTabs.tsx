@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDismissablePopover } from '@genoffice/ui'
 import type { Page } from '../shared/board'
 import type { TFunc } from './i18n/locale'
@@ -34,6 +34,7 @@ export function PageTabs({
   const [menu, setMenu] = useState<{ id: string; start: number }>()
   const [renaming, setRenaming] = useState<string>()
   const [dragged, setDragged] = useState<string>()
+  const [more, setMore] = useState({ back: false, on: false })
   const strip = useRef<HTMLDivElement>(null)
   const popup = useRef<HTMLDivElement>(null)
   const dropped = useRef(false)
@@ -45,6 +46,30 @@ export function PageTabs({
   useEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [shown, pages.length])
+
+  // which way there are tabs out of sight; scrollLeft runs negative right to left
+  const measure = useCallback(() => {
+    const row = strip.current
+    if (!row) return
+    const gone = Math.abs(row.scrollLeft)
+    const back = gone > 1
+    const on = gone + row.clientWidth < row.scrollWidth - 1
+    setMore((was) => (was.back === back && was.on === on ? was : { back, on }))
+  }, [])
+  useEffect(() => {
+    measure()
+    const row = strip.current
+    if (!row) return
+    const watch = new ResizeObserver(measure)
+    watch.observe(row)
+    return () => watch.disconnect()
+  }, [measure, pages, renaming])
+  const scroll = (way: 1 | -1) => {
+    const row = strip.current
+    if (!row) return
+    const rtl = getComputedStyle(row).direction === 'rtl'
+    row.scrollBy({ left: (rtl ? -way : way) * 100, behavior: 'smooth' })
+  }
 
   const openMenu = (id: string, tab: HTMLElement) => {
     const bar = strip.current?.parentElement
@@ -65,18 +90,20 @@ export function PageTabs({
 
   return (
     <nav className="page-tabs chrome" aria-label={t('panelPages')}>
-      <button
-        className="icon-button page-add"
-        type="button"
-        data-tip={t('pageAdd')}
-        aria-label={t('pageAdd')}
-        onClick={onAdd}
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="M6 1.5v9M1.5 6h9" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        </svg>
-      </button>
-      <div className="page-tab-strip" role="tablist" ref={strip}>
+      {/* for the mouse alone: the keyboard reaches every tab, and a tab in focus scrolls into view */}
+      <div className="page-scroll" aria-hidden="true">
+        <button type="button" tabIndex={-1} disabled={!more.back} onClick={() => scroll(-1)}>
+          <svg width="12" height="12" viewBox="0 0 12 12">
+            <path d="M7.25 3 4.5 6l2.75 3" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          </svg>
+        </button>
+        <button type="button" tabIndex={-1} disabled={!more.on} onClick={() => scroll(1)}>
+          <svg width="12" height="12" viewBox="0 0 12 12">
+            <path d="M4.75 3 7.5 6 4.75 9" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          </svg>
+        </button>
+      </div>
+      <div className="page-tab-strip" role="tablist" ref={strip} onScroll={measure}>
         {pages.map((page) =>
           renaming === page.id ? (
             <input
@@ -138,6 +165,17 @@ export function PageTabs({
           ),
         )}
       </div>
+      <button
+        className="icon-button page-add"
+        type="button"
+        data-tip={t('pageAdd')}
+        aria-label={t('pageAdd')}
+        onClick={onAdd}
+      >
+        <svg width="16" height="16" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M6 1.5v9M1.5 6h9" fill="none" stroke="currentColor" strokeWidth="0.88" />
+        </svg>
+      </button>
       {menu && at >= 0 && (
         <div
           className="panel context-menu page-menu"

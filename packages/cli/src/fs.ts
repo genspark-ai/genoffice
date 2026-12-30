@@ -1,8 +1,12 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
+  mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -10,6 +14,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import {
   basename,
   delimiter,
@@ -111,6 +116,7 @@ const RENAME_RETRIES = 4
  * failing that, overwritten in place so a finished edit is never dropped.
  */
 export function writeOutput(abs: string, bytes: Uint8Array | string): void {
+  if (onlyTheFileTakesWrites(abs)) return writeInPlaceFromAway(abs, bytes)
   const tmp = join(dirname(abs), `${basename(abs)}.${randomBytes(6).toString('hex')}.tmp`)
   const mode = existsSync(abs) ? statSync(abs).mode & 0o7777 : undefined
   try {
@@ -141,6 +147,83 @@ export function writeOutput(abs: string, bytes: Uint8Array | string): void {
     rmSync(tmp, { force: true })
     throw err
   }
+}
+
+/**
+ * A folder that takes no new file around a file that still takes a write: no
+ * temp can be created beside it, yet the edit can go into it. Windows reports
+ * every folder as writable here, so nothing changes there.
+ */
+function onlyTheFileTakesWrites(abs: string): boolean {
+  if (process.platform === 'win32') return false
+  try {
+    accessSync(dirname(abs), constants.W_OK)
+    return false
+  } catch {
+    // the folder refuses; the file decides
+  }
+  try {
+    accessSync(abs, constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** One prefix per file, so a later attempt finds what an earlier one left. */
+const stagedAwayPrefix = (abs: string) =>
+  `genoffice-cli-save-${createHash('sha256').update(abs).digest('hex').slice(0, 12)}-`
+
+function stagedAway(abs: string, except?: string): string[] {
+  const prefix = stagedAwayPrefix(abs)
+  return readdirSync(tmpdir()).filter((name) => name.startsWith(prefix) && name !== except)
+}
+
+function dropStagedAway(abs: string, keep?: string): void {
+  for (const name of stagedAway(abs, keep))
+    rmSync(join(tmpdir(), name), { recursive: true, force: true })
+}
+
+/**
+ * The new bytes are complete in the system temp folder before the file is
+ * opened. A write that fails may have left the file half-written, so what it
+ * held is put back. Where that fails too, the staged copy stays and the error
+ * says where; it replaces the one an earlier failed attempt left.
+ */
+function writeInPlaceFromAway(abs: string, bytes: Uint8Array | string): void {
+  const dir = mkdtempSync(join(tmpdir(), stagedAwayPrefix(abs)))
+  const staged = join(dir, basename(abs))
+  try {
+    writeFileSync(staged, bytes)
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true })
+    throw err
+  }
+  let before: Buffer | undefined
+  try {
+    // a copy an earlier attempt left says the file may already be half-written
+    if (stagedAway(abs, basename(dir)).length === 0 && statSync(abs).isFile())
+      before = readFileSync(abs)
+  } catch {
+    // nothing to put back
+  }
+  try {
+    writeFileSync(abs, bytes)
+  } catch (err) {
+    let putBack = false
+    try {
+      if (before) writeFileSync(abs, before)
+      putBack = before !== undefined
+    } catch {
+      // the staged copy is what is left
+    }
+    if (putBack) rmSync(dir, { recursive: true, force: true })
+    else dropStagedAway(abs, basename(dir))
+    if (!putBack && err instanceof Error)
+      err.message += ` (the finished file was kept at ${staged})`
+    throw err
+  }
+  dropStagedAway(abs)
 }
 
 export interface OutputOptions {

@@ -3,6 +3,7 @@
  * small layout components, and the RibbonTabCtx bundle handed to the
  * extracted tab components.
  */
+import type { NarrationState } from '../narration/use-narration'
 import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react'
 import type {
@@ -51,6 +52,7 @@ import { useI18n } from '../i18n/locale'
 import type { TextFmtState } from '../text-fmt-state'
 import { layoutLabel } from '../layout-names'
 import { TEXT_DIRECTIONS } from '../text-direction'
+import { MenuPreview, Mg } from './menu-glyphs'
 
 export type InsertDropKey =
   | 'shapes'
@@ -76,6 +78,7 @@ export type InsertDropKey =
   | 'saColors'
   | 'saStyles'
   | 'saConvert'
+  | 'narrSettings'
   | 'transEffect'
   | 'transMore'
   | 'animMore-entr'
@@ -231,12 +234,13 @@ export function NewSlideMore({ onRun }: { onRun: (cmd: CommandId) => void }) {
       <div className="rb-menu-sep" />
       {(
         [
-          ['duplicate-slide', 'appCtxDuplicateSlide'],
-          ['import-outline', 'ribbonOutlineMenu'],
-          ['reuse-slides', 'ribbonReuseSlidesMenu'],
+          ['duplicate-slide', 'appCtxDuplicateSlide', 'duplicateSlide'],
+          ['import-outline', 'ribbonOutlineMenu', 'outline'],
+          ['reuse-slides', 'ribbonReuseSlidesMenu', 'reuseSlides'],
         ] as const
-      ).map(([cmd, labelKey]) => (
+      ).map(([cmd, labelKey, glyph]) => (
         <button key={cmd} onClick={() => onRun(cmd)}>
+          <Mg name={glyph} />
           {t(labelKey)}
         </button>
       ))}
@@ -590,6 +594,14 @@ export interface Props {
   onRecord: (fromStart: boolean) => void
   /** Clear the recorded narration of all slides (true) or of the current one */
   onClearNarration: (all: boolean) => void
+  /** Narrate tab: the choices, the voices and what is running */
+  narration: NarrationState
+  narrPaneOpen: boolean
+  onToggleNarrPane: () => void
+  /** Open the Generate dialog; `video` goes on to the export once the narration is voiced */
+  onNarrGenerate: () => void
+  /** Open the short film dialog */
+  onFilm: () => void
   /** Whether the current page is hidden (hide-slide button display) */
   currentHidden: boolean
   /** Hide/unhide the current page */
@@ -682,6 +694,8 @@ export interface Props {
   onModel3dView?: (rot: Model3dRotation) => void
   /** Double-click on the canvas asks for the object's tools tab */
   tabRequest?: ContextTabRequest | null
+  /** Counts up when a narration has been generated: the Video tab holds what comes next */
+  videoTabRequest?: number
   /** Currently selected element sourceId (for contextual tab operation callbacks) */
   contextElementId?: string
   /** Current page index (for contextual tab operations) */
@@ -691,6 +705,8 @@ export interface Props {
   contextChartStyle?: ChartStyleInfo | null
   /** Theme-derived chart color schemes (falls back to the fixed palette when missing) */
   chartColorSchemes?: Array<{ key: string; label: string; colors: string[] }> | null
+  /** Key of the colour scheme the selected chart is in, null for none of them */
+  chartScheme?: string | null
   /** Whether the selected picture supports background removal (audio/video poster frames etc. don't) */
   contextPictureCanCutout?: boolean
   /** Crop ▾: crop mode, Auto Crop, Crop to Shape, Aspect Ratio, Fill, Fit, Reset */
@@ -698,7 +714,7 @@ export interface Props {
   /** Color > Set Transparent Color: the next click on the picture names the colour */
   onPictureTransparentColor?: () => void
   /** the Format pane on the picture's colour, transparency and artistic effect */
-  onPictureOptions?: () => void
+  onPictureOptions?: (section: 'picture' | 'artistic') => void
   /** Picture Quality ▾ > Compress Pictures…: the dialog */
   onPictureCompress?: () => void
   /** a selected shape is filled with a picture: Picture Format is offered beside Shape Format */
@@ -721,6 +737,10 @@ export interface Props {
   contextPicture?: {
     url?: string
     lum?: { bright: number; contrast: number }
+    duotone?: [string, string]
+    biLevel?: number
+    /** key of the picture style it has, null for none of them */
+    styleKey: string | null
     /** 1 = opaque */
     opacity?: number
     cropped?: boolean
@@ -809,6 +829,8 @@ export interface Props {
     vert: TextVert | null
     anchor: 'top' | 'middle' | 'bottom' | null
   }
+  /** Line Spacing and Columns of the selected text, null where it differs */
+  textMarks?: { lineSpacingPct: number | null; columns: number | null }
   /** Convert to SmartArt has one text shape to take */
   canConvertSmartArt?: boolean
   /** slide px per 96-dpi px, for lengths shown in the app-wide unit */
@@ -852,6 +874,7 @@ export interface RibbonTabCtx extends Pick<
   | 'curTextFmt'
   | 'onTextFmtChanged'
   | 'textBody'
+  | 'textMarks'
   | 'canConvertSmartArt'
   | 'curFontFamily'
   | 'curFontSizeMixed'
@@ -870,6 +893,8 @@ export interface RibbonTabCtx extends Pick<
   | 'onAddSlide'
   | 'onAddSlideWithLayout'
   | 'onAiPreset'
+  | 'onNarrGenerate'
+  | 'onFilm'
   | 'onAlign'
   | 'onDirection'
   | 'onArrange'
@@ -1007,10 +1032,11 @@ export function TextDirectionMenu({
           key={v}
           role="menuitemradio"
           aria-checked={vert === v}
-          className={vert === v ? 'active' : ''}
+          className={`rb-preview-row${vert === v ? ' active' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(v)}
         >
+          <MenuPreview name={v} />
           {t(TEXT_DIRECTION_LABELS[v])}
         </button>
       ))}
@@ -1020,6 +1046,7 @@ export function TextDirectionMenu({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onPick('options')}
       >
+        <Mg name="moreDirection" />
         {t('ribbonTextDirMore')}
       </button>
     </div>
@@ -1048,10 +1075,11 @@ export function AlignTextMenu({
           key={v}
           role="menuitemradio"
           aria-checked={anchor === v}
-          className={anchor === v ? 'active' : ''}
+          className={`rb-preview-row${anchor === v ? ' active' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(v)}
         >
+          <MenuPreview name={v} />
           {t(label)}
         </button>
       ))}
@@ -1061,6 +1089,7 @@ export function AlignTextMenu({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onPick('options')}
       >
+        <Mg name="moreAlign" />
         {t('ribbonAlignTextOptions')}
       </button>
     </div>

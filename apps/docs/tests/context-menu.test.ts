@@ -641,10 +641,10 @@ describe('EditorContextMenu picture items', () => {
     text.unmount()
 
     // a picture in a format that is neither written as it is nor drawn again as PNG does not count
-    const other = await open(['image/svg+xml'])
+    const other = await open(['image/heic'])
     expect(other.items[2].disabled).toBe(true)
     other.unmount()
-    for (const redrawn of ['image/webp', 'image/bmp', 'image/tiff']) {
+    for (const redrawn of ['image/webp', 'image/bmp', 'image/tiff', 'image/svg+xml']) {
       const offered = await open([redrawn])
       expect(offered.items[2].disabled).toBe(false)
       offered.unmount()

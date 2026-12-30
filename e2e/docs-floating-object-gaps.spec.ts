@@ -72,7 +72,7 @@ const ready = (page: Page) =>
     { timeout: 30_000 },
   )
 
-const PICTURES = '.doc-page[contenteditable="true"] img'
+const PICTURES = '.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)'
 
 /** opens the right-click menu of the nth picture and runs one of its items */
 async function pictureItem(page: Page, nth: number, label: RegExp) {
@@ -417,9 +417,7 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
       .locator('.ctx-menu .ctx-item', { hasText: /^Paste/ })
       .first()
       .click()
-    await expect
-      .poll(() => page.locator('.doc-page[contenteditable="true"] img').count())
-      .toBeGreaterThanOrEqual(2)
+    await expect.poll(() => page.locator(PICTURES).count()).toBeGreaterThanOrEqual(2)
   } finally {
     await closeAndSaveVideo(launched, 'docs-floating-object-gaps')
     rmSync(dir, { recursive: true, force: true })

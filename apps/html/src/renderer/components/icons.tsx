@@ -229,6 +229,26 @@ export function IconAiRestyle() {
   )
 }
 
+/** the chevron of a menu row that flies out */
+export function IconSubmenu() {
+  return (
+    <svg
+      className="chart-menu-arrow rb-menu-arrow"
+      viewBox="0 0 24 24"
+      width="11"
+      height="11"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9 5.5 15.5 12 9 18.5" />
+    </svg>
+  )
+}
+
 /** Theme: a palette with four colour wells */
 export function IconAiTheme() {
   return (

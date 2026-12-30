@@ -24,6 +24,8 @@ export interface VsdxDrawLine {
 
 export interface VsdxDrawText {
   value: string
+  /** the family; the document's own when absent */
+  font?: string
   /** px */
   size: number
   color: string
@@ -270,6 +272,7 @@ function textCells(text: VsdxDrawText, block: VisioBox, origin: VisioPoint): Cel
 
 function textSections(text: VsdxDrawText): string {
   const character: Cells = [
+    ...(text.font ? ([['Font', text.font]] as Cells) : []),
     ['Color', color(text.color) ?? '#000000'],
     ['Style', (text.bold ? 1 : 0) | (text.italic ? 2 : 0) | (text.underline ? 4 : 0)],
     ['Size', inches(Math.max(1, text.size))],

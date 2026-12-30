@@ -65,7 +65,7 @@ test('Insert > Caption numbers a figure and Insert > Cross-reference points at i
   )
   try {
     const { app, page, docPath } = s
-    const picture = page.locator('.doc-page img').first()
+    const picture = page.locator('.doc-page img:not(.ProseMirror-separator)').first()
     await expect(picture).toBeVisible({ timeout: 30_000 })
 
     await picture.click()

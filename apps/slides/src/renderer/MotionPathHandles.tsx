@@ -1,9 +1,10 @@
 /**
- * The motion path of the effect picked on the Animations tab, drawn on the slide: a
- * dashed line from a green start to a red end. Dragging it moves the whole path; in
- * Edit Points its points and their curve handles are dragged, a double-click on the
- * line adds a point, Delete takes the picked point away, and a right-click opens
- * PowerPoint's point menu. Every change is one commit on release.
+ * A motion path drawn on the slide: a dashed line from a green start to a red end. A click
+ * on it picks its effect. The path of the effect the Animations tab is on is the active
+ * one: dragging its line moves the whole path, dragging its start or end marker turns and
+ * stretches it about the other end; in Edit Points its points and their curve handles are
+ * dragged, a double-click on the line adds a point, Delete takes the picked point away,
+ * and a right-click opens PowerPoint's point menu. Every change is one commit on release.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Group, Line, Path, Rect, RegularPolygon } from 'react-konva'
@@ -32,11 +33,13 @@ import {
   moveMotionPathControl,
   openMotionPath,
   setMotionPathPointKind,
+  stretchMotionPath,
   type PathPointKind,
   type PathPointMenuRow,
 } from './motion-path-edit'
 
 const POINT_SIZE = 7
+const PASSIVE_OPACITY = 0.45
 
 export function MotionPathHandles({
   path,
@@ -45,7 +48,9 @@ export function MotionPathHandles({
   slideH,
   zoom,
   chromeScale,
+  active,
   editing,
+  onPick,
   onChange,
   onMenu,
 }: {
@@ -56,8 +61,12 @@ export function MotionPathHandles({
   slideH: number
   zoom: number
   chromeScale: number
+  /** the path of the effect the Animations tab is on: the one that is dragged */
+  active: boolean
   /** Edit Points: the path shows its points */
   editing: boolean
+  /** a click on the path: its effect becomes the selection */
+  onPick: () => void
   onChange: (path: string) => void
   /** Edit Points: a right-click on a point or on the line (client px) */
   onMenu?: (rows: PathPointMenuRow[], x: number, y: number) => void
@@ -103,7 +112,10 @@ export function MotionPathHandles({
     setLive(next)
     onChange(motionPathFromPx(next, frame))
   }
-  const dragHandlers = (apply: (cmds: PathCmd[], dx: number, dy: number) => PathCmd[]) => ({
+  const dragHandlers = (
+    apply: (cmds: PathCmd[], dx: number, dy: number) => PathCmd[],
+    settle?: (node: Konva.Node, next: PathCmd[]) => void,
+  ) => ({
     draggable: true,
     onDragStart: (e: Konva.KonvaEventObject<DragEvent>) => {
       dragRef.current = { cmds, sx: e.target.x(), sy: e.target.y() }
@@ -116,7 +128,9 @@ export function MotionPathHandles({
       const d = dragRef.current
       if (!d) return
       dragRef.current = null
-      commit(apply(d.cmds, e.target.x() - d.sx, e.target.y() - d.sy))
+      const next = apply(d.cmds, e.target.x() - d.sx, e.target.y() - d.sy)
+      settle?.(e.target, next)
+      commit(next)
     },
   })
   const square = (p: { x: number; y: number }, fill: string, stroke: string) => ({
@@ -194,8 +208,38 @@ export function MotionPathHandles({
   const verts = editing ? vertices(cmds) : []
   const sel = selected != null ? verts[selected] : undefined
   const deg = (rad: number) => (rad * 180) / Math.PI + 90
+  const cursor =
+    (kind: string) =>
+    (e: Konva.KonvaEventObject<MouseEvent>): void => {
+      const el = e.target.getStage()?.container()
+      if (el) el.style.cursor = kind
+    }
+  const marker = (which: 'start' | 'end') => ({
+    name: `motion-path-${which}`,
+    x: ends![which].x,
+    y: ends![which].y,
+    sides: 3,
+    radius: 6 * k,
+    rotation: deg(ends![which].angle),
+    fill: colors[which],
+    ...(active && !editing
+      ? {
+          hitStrokeWidth: 8 * k,
+          onMouseEnter: cursor('crosshair'),
+          onMouseLeave: cursor(''),
+          ...dragHandlers(
+            (c, dx, dy) => {
+              const from = motionPathEnds(c)![which]
+              return stretchMotionPath(c, which, { x: from.x + dx, y: from.y + dy })
+            },
+            // a drop the path did not follow leaves the marker where the path ends
+            (node, next) => node.position(motionPathEnds(next)![which]),
+          ),
+        }
+      : { listening: false }),
+  })
   return (
-    <Group name="motion-path">
+    <Group name="motion-path" opacity={active ? 1 : PASSIVE_OPACITY}>
       <Path
         data={data}
         stroke={colors.line}
@@ -203,29 +247,7 @@ export function MotionPathHandles({
         dash={[6 * k, 4 * k]}
         listening={false}
       />
-      {ends && (
-        <>
-          <RegularPolygon
-            x={ends.start.x}
-            y={ends.start.y}
-            sides={3}
-            radius={6 * k}
-            rotation={deg(ends.start.angle)}
-            fill={colors.start}
-            listening={false}
-          />
-          <RegularPolygon
-            x={ends.end.x}
-            y={ends.end.y}
-            sides={3}
-            radius={6 * k}
-            rotation={deg(ends.end.angle)}
-            fill={colors.end}
-            listening={false}
-          />
-        </>
-      )}
-      {/* the grip: the whole path is dragged by it, or a point added in Edit Points */}
+      {/* the grip: a click picks the path, a drag moves the whole of it, or a point is added in Edit Points */}
       <Path
         name="motion-path-grip"
         data={data}
@@ -245,34 +267,37 @@ export function MotionPathHandles({
               },
               onContextMenu: (e: Konva.KonvaEventObject<PointerEvent>) => openMenu(e, null),
             }
-          : {
-              draggable: true,
-              onMouseEnter: (e: Konva.KonvaEventObject<MouseEvent>) => {
-                const el = e.target.getStage()?.container()
-                if (el) el.style.cursor = 'move'
-              },
-              onMouseLeave: (e: Konva.KonvaEventObject<MouseEvent>) => {
-                const el = e.target.getStage()?.container()
-                if (el) el.style.cursor = ''
-              },
-              onDragStart: () => {
-                dragRef.current = { cmds, sx: 0, sy: 0 }
-              },
-              // the grip itself is carried by the drag; the path drawn follows it and it is put back on release
-              onDragMove: (e: Konva.KonvaEventObject<DragEvent>) => {
-                const d = dragRef.current
-                if (d) setLive(moveMotionPath(d.cmds, e.target.x(), e.target.y()))
-              },
-              onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
-                const d = dragRef.current
-                if (!d) return
-                dragRef.current = null
-                const { x, y } = e.target.position()
-                e.target.position({ x: 0, y: 0 })
-                if (x || y) commit(moveMotionPath(d.cmds, x, y))
-              },
-            })}
+          : !active
+            ? { onClick: onPick, onMouseEnter: cursor('pointer'), onMouseLeave: cursor('') }
+            : {
+                draggable: true,
+                onClick: onPick,
+                onMouseEnter: cursor('move'),
+                onMouseLeave: cursor(''),
+                onDragStart: () => {
+                  dragRef.current = { cmds, sx: 0, sy: 0 }
+                },
+                // the grip itself is carried by the drag; the path drawn follows it and it is put back on release
+                onDragMove: (e: Konva.KonvaEventObject<DragEvent>) => {
+                  const d = dragRef.current
+                  if (d) setLive(moveMotionPath(d.cmds, e.target.x(), e.target.y()))
+                },
+                onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
+                  const d = dragRef.current
+                  if (!d) return
+                  dragRef.current = null
+                  const { x, y } = e.target.position()
+                  e.target.position({ x: 0, y: 0 })
+                  if (x || y) commit(moveMotionPath(d.cmds, x, y))
+                },
+              })}
       />
+      {ends && (
+        <>
+          <RegularPolygon {...marker('start')} />
+          <RegularPolygon {...marker('end')} />
+        </>
+      )}
       {sel &&
         (['in', 'out'] as const).map((which) => {
           const h = which === 'in' ? sel.cIn : sel.cOut

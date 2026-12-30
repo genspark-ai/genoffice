@@ -13,7 +13,10 @@
 Word, Excel, PowerPoint, PDF 파일을 당신과 당신의 AI가 함께 편집하고, 실제 포맷 그대로 저장합니다.</p>
 
 <p align="center"><b>새 기능:</b> <a href="#voice-control"><b>음성 제어 — OpenAI Skydive와 비슷하지만 오픈소스</b></a>.<br>
-명령을 말하면 Mac, Windows, Linux에서 실제 파일을 편집합니다. 실험적 기능이며 기본적으로 꺼져 있습니다.</p>
+명령을 말하면 Mac, Windows, Linux에서 실제 파일을 편집합니다. 기본적으로 꺼져 있습니다.</p>
+
+<p align="center"><b>새 기능:</b> <a href="#narrated-video"><b>스스로 발표하는 슬라이드 — 내레이션 영상과 쇼트 필름</b></a>.<br>
+덱이 기본 제공 음성이나 내 목소리로 내용을 짚어 가며 설명해 주는 영상이 됩니다. 문장은 하나하나 계속 고칠 수 있습니다.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="라이선스: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Word, Excel, PowerPoint, PDF 파일을 당신과 당신의 AI가 함께 편집�
 <p align="center">
   <a href="#download"><b>다운로드</b></a> ·
   <a href="#voice-control"><b>음성 제어</b></a> ·
+  <a href="#narrated-video"><b>내레이션 영상</b></a> ·
   <a href="#skills"><b>스킬</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -77,7 +81,8 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud는 물론 OpenAI 호환 엔드포인트(로컬 서버 포함)까지 직접
   가져올 수 있습니다.
-- **말로 시키세요.** OpenAI Skydive와 같은 발상의 오픈소스 실험적 음성 제어입니다. "make a three-slide deck from this"나 "undo that"이라고 말하면 GenOffice가 열려 있는 파일을 편집합니다. 기본적으로 꺼져 있습니다 — [음성 제어](#voice-control)를 참고하세요.
+- **말로 시키세요.** OpenAI Skydive와 같은 발상의 오픈소스 음성 제어입니다. "make a three-slide deck from this"나 "undo that"이라고 말하면 GenOffice가 열려 있는 파일을 편집합니다. 기본적으로 꺼져 있습니다 — [음성 제어](#voice-control)를 참고하세요.
+- **슬라이드만이 아니라 발표까지 보내세요.** Slides가 슬라이드마다 대본을 쓰고 음성을 입힌 뒤, 자막과 함께 지금 말하는 부분을 짚어 주는 포인터가 들어간 영상으로 내보냅니다 — 또는 덱을 쇼트 필름으로 재구성합니다. [스스로 발표하는 슬라이드](#narrated-video)를 참고하세요.
 - **스크립트로 다룰 수 있고, 에이전트가 바로 쓸 수 있습니다.** 앱에는
   `genoffice` 명령줄과 Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot,
   OpenCode, Windsurf용 스킬이 함께 제공되어, 코딩 에이전트가 창 하나 열지
@@ -109,7 +114,22 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
 | 이용 방법 | 무료 앱. Genspark로 로그인하거나 직접 모델을 연결                      | ChatGPT Pro 및 Business Premium |
 | 작업 대상 | GenOffice에 열려 있는 문서, 그리고 macOS와 Windows의 다른 애플리케이션 | Mac의 애플리케이션              |
 
-**실험적 기능이며 기본적으로 꺼져 있습니다.** **Settings › General › Experimental › Voice control**에서 켜면 탭 표시줄에 마이크 버튼이 나타납니다. 말하거나, 같은 명령을 음성 창에 입력하세요. Genspark에 로그인한 상태에서는 음성과 명령이 Genspark로 전송되어 인식되고 수행됩니다. 그렇지 않다면 **Settings › General › Voice control models**에서 직접 모델을 지정하세요. 각 명령을 어떻게 수행할지는 모델이 정하므로 같은 문장이라도 항상 같은 경로로 처리되지는 않습니다 — 원하던 단계가 아니면 "undo that"이라고 말하세요. 다른 애플리케이션을 조작하려면 시스템의 손쉬운 사용 및 화면 기록 권한이 필요하며, macOS와 Windows에서 사용할 수 있습니다.
+**기본적으로 꺼져 있습니다.** **Settings › Voice**에서 켜면 탭 표시줄에 마이크 버튼이 나타납니다. 말하거나, 같은 명령을 음성 창에 입력하세요. Genspark에 로그인한 상태에서는 음성과 명령이 Genspark로 전송되어 인식되고 수행됩니다. 그렇지 않다면 **Settings › Voice › Voice control models**에서 직접 모델을 지정하세요. 각 명령을 어떻게 수행할지는 모델이 정하므로 같은 문장이라도 항상 같은 경로로 처리되지는 않습니다 — 원하던 단계가 아니면 "undo that"이라고 말하세요. 다른 애플리케이션을 조작하려면 시스템의 손쉬운 사용 및 화면 기록 권한이 필요하며, macOS와 Windows에서 사용할 수 있습니다.
+
+## <a id="narrated-video"></a>스스로 발표하는 슬라이드 — 내레이션 영상과 쇼트 필름
+
+**보낸 덱은 당신 없이 도착합니다. 이제 발표도 함께 보낼 수 있습니다.** Slides가 발표자가 각 슬라이드에서 할 말을 쓰고, 문장 단위로 음성을 입힌 다음, 덱을 발표하는 `.mp4`로 내보냅니다. 슬라이드 아래에는 자막이 나오고, 각 문장이 다루는 차트나 숫자, 줄에는 포인터가 표시됩니다. 통화 전에 고객에게 보내거나, 회의에 빠진 동료에게 보내거나, 그대로 게시하세요 — 누구도 자리에 앉아 녹음할 필요가 없습니다.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="소리 없이 반복 재생되는, GenOffice Slides가 Brio One이라는 가상의 에스프레소 머신을 소개하는 여덟 장짜리 출시 덱으로 내레이션 영상을 만드는 영상: 내레이션 설정에서 기본 제공 음성과 커서 포인터, 잔잔한 음악을 고르고, 한 슬라이드의 대본에서 문장 하나를 다시 입력하자 그 문장만 다시 음성이 입혀지고, 영상을 내보내고, 완성된 영상에서는 문장이 자막으로 뜬 채 커서가 각 문장이 다루는 곳으로 움직이고, 같은 덱으로 만든 쇼트 필름이 핵심 수치를 보여 준다" width="100%">
+
+영상에 나오는 것은 모두 앱을 녹화한 것입니다. 대기 시간은 빠르게 돌렸고, 영상에는 소리가 없습니다.
+
+- **블랙박스가 아니라 대본입니다.** 각 슬라이드의 대본은 바로 옆 Script 창에 있습니다. 문장을 다시 쓰거나, 문장을 추가하거나, 다른 요소를 가리키게 하거나, AI에게 슬라이드 하나를 다시 쓰게 하세요 — 바뀐 문장만 다시 음성이 입혀집니다.
+- **기본 제공 음성, 또는 내 목소리.** 여러 언어로 준비된 기본 제공 음성 중 하나를 고르거나, **Settings › Voice**에서 녹음한 내 목소리를 쓰세요. 속도, 영상이 가리키는 방식(커서, 강조 상자, 스포트라이트), 자막 표시 여부, 배경 음악도 고를 수 있습니다.
+- **덱 하나로 두 가지 영상.** **내레이션 영상**은 직접 발표하듯 슬라이드를 차례로 짚어 가며, 내용이 중요할 때 씁니다. **쇼트 필름**은 덱 전체를 사운드트랙이 깔린 20~40초 분량의 모션으로 재구성하며, 덱이 먼저 시선을 끌어야 할 때 씁니다.
+- **여전히 덱입니다.** 대본과 내레이션은 `.pptx`에 저장되므로, 파일은 그대로 슬라이드로 열고 편집하고 발표할 수 있습니다.
+
+두 가지 모두 Slides의 **Video** 탭에 있습니다. **Create Narrated Video**를 누른 다음 **Export Video**를 누르거나, **Generate short film**을 누르세요. 음성을 쓰려면 Genspark 로그인이 필요하고, 쇼트 필름은 AI 패널에 설정된 모델이 작성합니다. 터미널이나 에이전트에서는 `genoffice slides narrate deck.pptx`가 같은 방식으로 덱에 음성을 입힙니다 — [명령줄과 에이전트 스킬](#command-line-and-agent-skill)을 참고하세요.
 
 ## <a id="demo"></a>데모
 
@@ -161,7 +181,8 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
 
 **Slide Show → Record**는 덱의 내레이션을 슬라이드마다 녹음하며, 일시정지했다가
 이어서 할 수 있습니다. 녹음된 내레이션과 함께 측정된 자동 진행 시간도 `.pptx`에
-저장되고, PowerPoint에서도 같은 방식으로 재생됩니다.
+저장되고, PowerPoint에서도 같은 방식으로 재생됩니다. 직접 녹음하는 대신 덱에
+내레이션을 입히게 하려면 [스스로 발표하는 슬라이드](#narrated-video)를 참고하세요.
 
 ### 4 · PDF — PDF 텍스트를 그 자리에서 편집하고, 기기 내에서 Word로 변환합니다
 

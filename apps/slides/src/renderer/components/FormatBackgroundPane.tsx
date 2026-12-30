@@ -10,6 +10,8 @@ import { useRef, useState } from 'react'
 import type { RenderSlide } from '@genoffice/pptx-render'
 import { useI18n } from '../i18n/locale'
 import { ColorWell } from './ColorWell'
+import { PaneResizer, usePaneWidth } from '@genoffice/ui'
+import { PANE_WIDTH_KEY } from '../format-pane-memory'
 import { IconSidebarCollapse } from './icons'
 
 /** Background op without the fields App fills in (slideIndex / sourceSlideIndex / fitWidthPx). */
@@ -38,6 +40,7 @@ const GRADIENT_DIRECTIONS = [
 
 export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
   const { t } = useI18n()
+  const [paneWidth, setPaneWidth] = usePaneWidth(PANE_WIDTH_KEY)
   const bg = slide?.background
   const currentMode: FillMode =
     bg?.kind === 'gradient' ? 'gradient' : bg?.kind === 'image' ? 'image' : 'solid'
@@ -98,7 +101,8 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
   )
 
   return (
-    <aside className="format-pane gs-controls gs-controls-side">
+    <aside className="format-pane gs-controls gs-controls-side" style={{ width: paneWidth }}>
+      <PaneResizer width={paneWidth} onWidth={setPaneWidth} />
       <div className="ai-panel-header">
         <span className="ai-panel-title">{t('paneBgTitle')}</span>
         <div className="ai-panel-header-actions">

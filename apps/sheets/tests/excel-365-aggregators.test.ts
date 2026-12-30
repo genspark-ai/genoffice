@@ -204,6 +204,7 @@ describe('GROUPBY and PIVOTBY', () => {
     const fields = 'HSTACK(B2:B6,A2:A6),C2:C6,SUM'
     const pivot = 'A2:A6,B2:B6,C2:C6,SUM'
     const noNumber = 'A2:A6,IF(C2:C6=30,"x",C2:C6),AVERAGE'
+    const someText = 'A2:A6,IF(C2:C6=30,NA(),"x"),CONCAT'
     expect(
       await spill([
         `GROUPBY(${rows},,,-2)`,
@@ -221,6 +222,11 @@ describe('GROUPBY and PIVOTBY', () => {
         // a total that is an error comes last either way
         `INDEX(GROUPBY(${noNumber},,0,-2),{1;5},1)`,
         `INDEX(GROUPBY(${noNumber},,0,2),{1;5},1)`,
+        // after text totals too
+        `INDEX(GROUPBY(${someText},,0,-2),{1;5},1)`,
+        `INDEX(GROUPBY(${someText},,0,2),{1;5},1)`,
+        // an outer total reads its rows in sheet order: X is 123, not 132
+        'GROUPBY(HSTACK({"Y";"X";"X";"X"},{"c";"a";"b";"a"}),{127;1;2;3},CONCAT,,0,3)',
         // PIVOTBY sorts each axis by its own totals
         `PIVOTBY(${pivot},0,1,-2)`,
         `INDEX(PIVOTBY(${pivot},0,1,1,1,-2),1,0)`,
@@ -238,6 +244,9 @@ describe('GROUPBY and PIVOTBY', () => {
       'Veg|Durian|5|Veg|Carrot|30|Fruit|Ambrosia|7|Fruit|Apple|10|Fruit|Banana|20',
       'Banana|Carrot',
       'Durian|Carrot',
+      'Apple|Carrot',
+      'Apple|Carrot',
+      'X|a|13|X|b|2|Y|c|127',
       '|Fruit|Veg|Total|Carrot||30|30|Banana|20||20|Apple|10||10|Ambrosia|7||7|Durian||5|5|Total|37|35|72',
       '|Fruit|Veg|Total',
       '|Veg|Fruit|Total',
@@ -276,7 +285,7 @@ describe('GROUPBY and PIVOTBY', () => {
         `PIVOTBY(${quarters},,,,,,{TRUE;FALSE;FALSE;TRUE;FALSE;FALSE})`,
         // a combination without rows stays blank
         `PIVOTBY(${gap},,,,,,,1)`,
-        // the sort goes by size also where every total is 1
+        // every column total is 100% of itself: the columns keep their order
         `INDEX(PIVOTBY(${gap},,,,,-2,,0),1,0)`,
         `INDEX(PIVOTBY(${gap},,,,,2,,0),1,0)`,
         'PIVOTBY({"a";"b"},{"Q1";"Q1"},{1;3},PERCENTOF,,,-2,,,,1)',
@@ -304,8 +313,8 @@ describe('GROUPBY and PIVOTBY', () => {
       '|Q1|Total|N|0.75|0.75|S|0.25|0.25|Total|1|1',
       '|Q1|Q2|Total|N|1||1|S|0.5|0.5|1|Total|0.75|0.25|1',
       '|Q1|Q2|Total',
-      '|Q2|Q1|Total',
-      '|Q1|Total|b|1|1|a|1|1|Total|1|1',
+      '|Q1|Q2|Total',
+      '|Q1|Total|a|1|1|b|1|1|Total|1|1',
       ...Array(5).fill('error'),
       '|Q1|Q2|Total|N|4||4|S||2|2|Total|4|2|6',
       'East|150|West|50|Total|200',

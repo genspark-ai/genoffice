@@ -34,6 +34,7 @@ import {
   runLatinFactorFaces,
   SPACE_ONLY_RE,
   spaceBeforeProp,
+  styleLiteralSpacing,
   textHasCjk,
   textHasComplexScript,
   textHasHangul,
@@ -1229,16 +1230,21 @@ export function lineBoxSpec(
   // explicit 0 must still emit (w:after="0" overrides the style/docDefaults margin)
   // autospacing replaces the literal with Word's HTML auto value (14pt, measured);
   // the sp-auto-* classes let CSS collapse it to 0 between two list items (Word)
+  // auto turned off without a literal: the style's literal, not its 14pt
   if (fmt.spaceBeforeAuto) {
     styles.push(`${spaceBeforeProp()}:${cssGridSpacingPt(autoSpacingPt())}`)
     classes.push('sp-auto-b')
   } else if (fmt.spaceBefore != null)
     styles.push(`${spaceBeforeProp()}:${cssGridSpacingPt(fmt.spaceBefore / 20)}`)
+  else if (fmt.spaceBeforeAuto === false)
+    styles.push(`${spaceBeforeProp()}:${styleLiteralSpacing('before')}`)
   if (fmt.spaceAfterAuto) {
     styles.push(`margin-bottom:${cssGridSpacingPt(autoSpacingPt())}`)
     classes.push('sp-auto-a')
   } else if (fmt.spaceAfter != null)
     styles.push(`margin-bottom:${cssGridSpacingPt(fmt.spaceAfter / 20)}`)
+  else if (fmt.spaceAfterAuto === false)
+    styles.push(`margin-bottom:${styleLiteralSpacing('after')}`)
   // direct w:contextualSpacing: same-style adjacency suppression / explicit opt-out
   // (the style-level rules live in doc-style-css and honor these classes; they
   // target body p/.doc-li only)
@@ -1382,9 +1388,11 @@ export function fromRuns(
       spaceBefore: fmt?.spaceBefore ?? tableStyle('spaceBefore') ?? null,
       spaceAfter: fmt?.spaceAfter ?? tableStyle('spaceAfter') ?? null,
       spaceBeforeAuto:
-        fmt?.spaceBeforeAuto ?? (fmt?.spaceBefore != null && !!fmt?.effective?.spacing.beforeAuto),
+        fmt?.spaceBeforeAuto ??
+        (fmt?.spaceBefore != null && fmt?.effective?.spacing.beforeAuto ? true : null),
       spaceAfterAuto:
-        fmt?.spaceAfterAuto ?? (fmt?.spaceAfter != null && !!fmt?.effective?.spacing.afterAuto),
+        fmt?.spaceAfterAuto ??
+        (fmt?.spaceAfter != null && fmt?.effective?.spacing.afterAuto ? true : null),
       contextualSpacing: fmt?.contextualSpacing ?? null,
       suppressAutoHyphens: fmt?.suppressAutoHyphens ?? null,
       mirrorIndents: fmt?.mirrorIndents ?? null,
@@ -1573,6 +1581,7 @@ export function fromPmNode(
   // tcMar 40 cell makes a 23.52pt row; a text run beside it adds its descent)
   const picOnly = !node.textContent && (node.childCount ?? 0) > 0 && isPictureOnlyContent(node)
   if (picOnly) classes.push('doc-p-pic')
+  if (picOnly && node.childCount === 1) classes.push('doc-p-pic-one')
   // the picture's containing block is already inset by the start indent, which
   // a column-relative X subtracts again (--anchor-ind / --anchor-pad)
   const anchorHost = hostsColumnAnchoredPicture(node)
@@ -1614,8 +1623,10 @@ export function fromPmNode(
       indentFirstLineChars: numOrNull(node.attrs.indentFirstLineChars),
       spaceBefore: numOrNull(node.attrs.spaceBefore ?? tbl?.spaceBefore),
       spaceAfter: numOrNull(node.attrs.spaceAfter ?? tbl?.spaceAfter),
-      spaceBeforeAuto: !!(node.attrs.spaceBeforeAuto ?? node.attrs.styleSpaceBeforeAuto),
-      spaceAfterAuto: !!(node.attrs.spaceAfterAuto ?? node.attrs.styleSpaceAfterAuto),
+      spaceBeforeAuto: (node.attrs.spaceBeforeAuto ?? node.attrs.styleSpaceBeforeAuto) as
+        boolean | null,
+      spaceAfterAuto: (node.attrs.spaceAfterAuto ?? node.attrs.styleSpaceAfterAuto) as
+        boolean | null,
       contextualSpacing: node.attrs.contextualSpacing as boolean | null,
       suppressAutoHyphens: node.attrs.suppressAutoHyphens as boolean | null,
       mirrorIndents: node.attrs.mirrorIndents as boolean | null,
@@ -1629,6 +1640,23 @@ export function fromPmNode(
   )
   classes.push(...box.classes)
   const styles = box.styles
+  // effectExtent (shadow / glow room) is part of the picture's line in Word
+  if (picOnly && node.childCount === 1) {
+    const picture = node.firstChild!.attrs
+    if (picture.effectTopPx) styles.push(`--doc-pic-effect-t:${Number(picture.effectTopPx)}px`)
+    if (picture.effectBottomPx)
+      styles.push(`--doc-pic-effect-b:${Number(picture.effectBottomPx)}px`)
+    const factor = pictureMarkLineFactor(
+      picture.lineFont ? String(picture.lineFont) : null,
+      picture.lineFontEastAsia ? String(picture.lineFontEastAsia) : null,
+    )
+    if (factor) styles.push(`--doc-line-factor:${factor}`)
+    if (picture.lineSizeHalfPoints)
+      styles.push(`font-size:${Number(picture.lineSizeHalfPoints) / 2}pt`)
+    // a direct multiple also unpins a style-level exact / atLeast (styles.css --doc-pic-mult)
+    if (styles.some((decl) => decl.startsWith('--doc-line-mult:')))
+      styles.push('--doc-line-fixed:0')
+  }
   if (classes.length > 0) attrs['class'] = classes.join(' ')
   const hatch = paraHatchCss(node.attrs.shadingPattern)
   const shdBg = hatch
@@ -1690,6 +1718,14 @@ export function fromPmNode(
         }),
       )
   }
+  // a border's padding and the picture line's own room (styles.css .doc-p-pic) are one property
+  if (picOnly)
+    for (const [i, decl] of styles.entries()) {
+      const m = /^padding-(top|bottom):(.+)$/.exec(decl)
+      if (!m) continue
+      const own = m[2] === '0' ? '0px' : m[2]
+      styles[i] = `padding-${m[1]}:calc(${own} + var(--doc-pic-room-${m[1] === 'top' ? 't' : 'b'}))`
+    }
   // last, so a border standing out from the indent has already moved it
   for (let i = styles.length - 1; i >= 0; i--) {
     if (!styles[i].startsWith(END_INDENT)) continue

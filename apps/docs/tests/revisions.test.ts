@@ -873,8 +873,10 @@ describe('live structural revisions', () => {
     expect(imagePlan.saveBlocks[0].revision?.kind).toBe('del')
     const reopenedImage = await parseDocx(await saveDocx(imageDoc.parsed, imagePlan.saveBlocks))
     expect(reopenedImage.internal.documentXml).toContain('<w:del ')
-    const revisedImage = reopenedImage.blocks.find((block) => block.type === 'image')
-    expect(revisedImage?.blockRevision?.kind).toBe('del')
+    expect(reopenedImage.blocks.some((block) => block.type === 'image')).toBe(false)
+    const revisedImage = reopenedImage.blocks[0]
+    expect(revisedImage.runs?.filter((run) => run.image)).toHaveLength(1)
+    expect(revisedImage.blockRevision?.kind).toBe('del')
     const reopenedImageEditor = new Editor({
       extensions: editorExtensions,
       content: blocksToPmDoc(reopenedImage.blocks),
@@ -888,6 +890,10 @@ describe('live structural revisions', () => {
       await saveDocx(reopenedImage, acceptedImagePlan.saveBlocks),
     )
     expect(acceptedImage.blocks.some((block) => block.type === 'image')).toBe(false)
+    expect(acceptedImage.blocks.flatMap((block) => block.runs ?? []).some((run) => run.image)).toBe(
+      false,
+    )
+    expect(acceptedImage.internal.documentXml).not.toContain('<w:drawing')
 
     const inserted = await trackedDoc('<w:p><w:r><w:t>base</w:t></w:r></w:p>')
     const end = inserted.editor.state.doc.content.size

@@ -29,10 +29,10 @@ export function shiftIndentLevel(root: HTMLElement, range: Range | null, delta: 
     const next = Math.max(0, Math.min(MAX_LEVEL, cur + delta))
     if (next) {
       blk.dataset.level = String(next)
-      blk.style.marginLeft = `${next * 24}px`
+      blk.style.marginInlineStart = `${next * 24}px`
     } else {
       delete blk.dataset.level
-      blk.style.marginLeft = ''
+      blk.style.marginInlineStart = ''
     }
   }
 }

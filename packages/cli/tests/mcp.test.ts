@@ -278,8 +278,10 @@ describe('mcp server', () => {
     // 108 KB: the slides catalog grew with the chart, show, table, format and diagram ops,
     // then the three whiteboard tools came in, then their look and arrangement ops, then deck_images,
     // then a page correction as changes, then the slides_read comments and sheet_read notes flags,
-    // then the whiteboard page option and page ops, then the marks a line takes at each end
-    expect(bytes).toBeLessThanOrEqual(111 * 1024)
+    // then the whiteboard page option and page ops, then the marks a line takes at each end,
+    // then the narration script op, then the whiteboard diagram, sequence and mind map ops,
+    // then its copy, link, reshape, picture, swimlane and table ops
+    expect(bytes).toBeLessThanOrEqual(120 * 1024)
     expect(bytes).toBeGreaterThan(60 * 1024)
   })
 
@@ -318,6 +320,50 @@ describe('mcp server', () => {
     expect(typo.isError).toBe(true)
     expect(typo.json().detail.failures[0]).toMatchObject({ index: 0, reason: 'unknown_op' })
     expect((await call('guide', { domain: 'whiteboard' })).text).toContain('connect {from, to')
+  })
+
+  it('draws a mind map in one op and grows it through the tools', async () => {
+    const file = join(dir, 'map.board')
+    const created = await call('create_whiteboard', {
+      ops: [
+        {
+          op: 'diagram',
+          layout: 'mindmap',
+          nodes: ['Plan', 'Build', 'Ship'].map((id) => ({ id, text: id, shape: 'rounded' })),
+          edges: [
+            { from: 'Plan', to: 'Build' },
+            { from: 'Plan', to: 'Ship' },
+          ],
+        },
+        { op: 'topic', under: 'Build', text: 'Tests', id: 'tests' },
+        { op: 'mark', id: 'tests', markers: ['task-done'] },
+        { op: 'label', id: 'Ship', labels: ['q3'] },
+        { op: 'summary', id: ['Build'], title: 'This week' },
+        { op: 'structure', id: 'Plan', structure: 'right' },
+      ],
+      out: file,
+    })
+    expect(created.isError).toBe(false)
+    type Seen = { id: string; type: string; text?: string } & Record<string, unknown>
+    const objects = (await call('whiteboard_read', { file })).json().detail.objects as Seen[]
+    const named = (text: string) => objects.find((o) => o.text === text)!
+    expect(named('Plan')).toMatchObject({ mindMap: 'right' })
+    expect(named('Tests')).toMatchObject({ parent: named('Build').id, markers: ['task-done'] })
+    expect(named('Ship')).toMatchObject({ labels: ['q3'] })
+    expect(named('This week')).toMatchObject({ type: 'frame', summary: 'right' })
+    expect(objects.filter((o) => o.branch)).toHaveLength(3)
+
+    const folded = await call('whiteboard_apply', {
+      file,
+      ops: [{ op: 'fold', id: named('Build').id }],
+    })
+    expect(folded.isError).toBe(false)
+    const after = (await call('whiteboard_read', { file })).json().detail.objects as Seen[]
+    expect(after.some((o) => o.text === 'Tests')).toBe(false)
+    expect(after.find((o) => o.text === 'Build')!.folded).toBeGreaterThan(0)
+    const guide = (await call('guide', { domain: 'whiteboard' })).text
+    expect(guide).toContain('diagram {nodes')
+    expect(guide).toContain('priority-1|2')
   })
 
   it('leaves op validation to the CLI: a typo or a wrong field type gets the structured op error', async () => {
@@ -395,7 +441,8 @@ describe('mcp server', () => {
       >
       expect(props.ops!.anyOf!.map((v) => v.type)).toEqual(['array', 'object'])
       expect(props.ops!.items).toBeUndefined()
-      expect(JSON.stringify(tools).length).toBeLessThan(44 * 1024)
+      // 46 KB: the whiteboard tools say what a mind map reads as, and convert names the drawings it takes
+      expect(JSON.stringify(tools).length).toBeLessThan(46 * 1024)
     } finally {
       await client2.close()
       disposeContext(ctx2)

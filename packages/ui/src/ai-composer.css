@@ -112,45 +112,18 @@
   margin-left: auto;
 }
 
-.ai-reply-style {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-caption);
-}
-
-.ai-reply-style select {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  padding: 2px 0;
-  outline: none;
-}
-
-.ai-reply-style select:hover {
-  color: var(--color-text-primary);
-}
-
-.ai-reply-style select option {
-  color: var(--color-text-primary);
-  background: var(--color-bg-page);
-}
-
-/* when the row runs out of room the model name gives way first */
+/* When the row runs out of room the model name gives way first. The pill can
+ * shrink to its mark, so whatever the language or the model, the send button
+ * stays inside the card. */
 .ai-input-footer .ai-model-picker {
   flex-shrink: 20;
 }
 
-/* Not enough room for the names: a pill keeps its mark and drops its label,
+/* Not enough room for the name: the pill keeps its mark and drops its label,
  * as the Genspark composer does in a narrow column - but only when the name
- * really does not fit. "+" and the send button with their gaps take 88px and
- * a typical model pill 138, so the row needs about 240px (a longer name
- * ellipsizes before that). An app with more pills in the row sets its own,
- * wider threshold and drops all its labels together. A pill without a mark
+ * really does not fit. "+" and the send button with their gaps take 88px, a
+ * typical model pill 138 (a longer name ellipsizes before that). An app with
+ * more pills in the row sets its own, wider threshold. A pill without a mark
  * keeps its name. */
 @container ai-input-footer (max-width: 240px) {
   .ai-model-chip:has(.gs-provider-logo) {
@@ -211,4 +184,96 @@
   color: var(--color-text-tertiary);
   cursor: default;
   opacity: 1;
+}
+
+/* Pictures pasted into the box: a row of thumbnails over the text, each with a round
+ * remove button on its corner. */
+.ai-pictures {
+  display: flex;
+  gap: 8px;
+  /* the 4px scrollbar lane is always there and is the space under the row, so a row
+   * that starts to scroll does not move */
+  overflow-x: scroll;
+  /* room for the remove buttons, which stand out over the corners */
+  padding: 13px 0 0;
+  /* borders, not padding: scrolled pictures stop at them */
+  border-inline: 12px solid transparent;
+  margin-bottom: -4px;
+}
+
+.ai-pictures::-webkit-scrollbar {
+  height: 4px;
+}
+
+.ai-pictures::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: transparent;
+}
+
+.ai-pictures:hover::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+
+.ai-picture {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ai-picture img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+/* a file still being read */
+.ai-picture-reading {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--hover);
+}
+
+.ai-picture-remove {
+  position: absolute;
+  top: -9px;
+  right: -1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--text-primary);
+  color: var(--surface);
+  cursor: pointer;
+}
+
+.ai-picture-remove:hover {
+  background: var(--text-dim);
+}
+
+.ai-pictures-notice {
+  margin-bottom: 7px;
+  color: var(--ai-error);
+  font-size: 11.5px;
+}
+
+/* on the sent message, smaller */
+.ai-pictures-sent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.ai-pictures-sent img {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 8px;
 }

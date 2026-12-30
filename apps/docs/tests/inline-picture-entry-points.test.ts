@@ -30,6 +30,18 @@ const drawing = (docPr: string, srcRect = '') =>
   '</a:graphicData></a:graphic></wp:inline></w:drawing>'
 
 const PLAIN = '<wp:docPr id="1" name="Picture 1"/>'
+/** the same picture floating over the text, which is a picture block */
+const floating = drawing(PLAIN)
+  .replace(
+    '<wp:inline distT="0" distB="0" distL="0" distR="0">',
+    '<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" ' +
+      'relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+      '<wp:simplePos x="0" y="0"/>' +
+      '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+      '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>',
+  )
+  .replace(PLAIN, `<wp:wrapTopAndBottom/>${PLAIN}`)
+  .replace('</wp:inline>', '</wp:anchor>')
 const text = (t: string) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`
 const amongText = (picture: string) =>
   `<w:p>${text('Before ')}<w:r>${picture}</w:r>${text(' after.')}</w:p>`
@@ -175,7 +187,7 @@ describe('the alignment commands on a selected picture', () => {
   })
 
   it('set the picture block its own alignment, as its buttons did', async () => {
-    const { editor, select } = await open(alone(drawing(PLAIN)))
+    const { editor, select } = await open(alone(floating))
     const pos = select('docProtected')
     const { run } = hostOf(editor)
     run('align-right')
@@ -250,7 +262,7 @@ describe('Size and Position on a picture in a line of text', () => {
     expect(editor.state.doc.child(0).child(1).attrs).toMatchObject({ widthPx: 100, rotDeg: null })
   })
 
-  it('offers no preset place to a recolored picture, which a new picture block would not write', async () => {
+  it('places a recolored picture, which a new picture block would not write, on its own drawing', async () => {
     const { editor, select } = await open(amongText(drawing(PLAIN)))
     const pos = select('docInlineImage')
     const attrs = editor.state.doc.nodeAt(pos)!.attrs
@@ -259,7 +271,79 @@ describe('Size and Position on a picture in a line of text', () => {
       effects: { grayscale: true },
     })
     editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
-    expect(selectedPictureGeometry(editor)).toMatchObject({ canPreset: false })
+    const current = selectedPictureGeometry(editor)!
+    expect(current).toMatchObject({ canPreset: true, preset: null })
+    applyPictureGeometry(editor, { ...current, widthPx: 200, preset: { h: 'right', v: 'top' } })
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(editor.state.selection.from).toBe(pos)
+    expect(editor.state.doc.nodeAt(pos)!.attrs).toMatchObject({
+      effects: { grayscale: true },
+      widthPx: 200,
+      wrap: 'square-right',
+      posH: 'right',
+      posV: 'top',
+      relH: 'margin',
+      relV: 'margin',
+      offsetXEmu: null,
+      offsetYEmu: null,
+    })
+  })
+
+  it('places a cropped picture alone in its paragraph where it is, with the new size, and saves the crop', async () => {
+    const { editor, parsed, select } = await open(
+      alone(drawing(PLAIN, '<a:srcRect t="20000" b="10000"/>')),
+    )
+    const pos = select('docInlineImage')
+    const before = editor.getJSON()
+    const current = selectedPictureGeometry(editor)!
+    expect(current).toMatchObject({ canPreset: true, preset: null, floating: false })
+    applyPictureGeometry(editor, {
+      ...current,
+      widthPx: 200,
+      heightPx: 100,
+      preset: { h: 'center', v: 'bottom' },
+    })
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+    expect(editor.state.selection.from).toBe(pos)
+    const node = editor.state.doc.nodeAt(pos)!
+    expect(node.type.name).toBe('docInlineImage')
+    expect(node.attrs).toMatchObject({
+      widthPx: 200,
+      heightPx: 100,
+      wrap: 'square-left',
+      posH: 'center',
+      posV: 'bottom',
+      relH: 'margin',
+      relV: 'margin',
+      offsetXEmu: null,
+      offsetYEmu: null,
+    })
+    expect(selectedPictureGeometry(editor)).toMatchObject({ floating: true })
+
+    const { reparsed } = await saved(editor, parsed)
+    const [block] = reparsed.blocks
+    expect(block).toMatchObject({
+      type: 'image',
+      imageWrap: 'square-left',
+      imagePosH: 'center',
+      imagePosV: 'bottom',
+      imageRelH: 'margin',
+      imageRelV: 'margin',
+      imageWidthPx: 200,
+      imageHeightPx: 100,
+    })
+    const xml = block.originalXml ?? ''
+    expect(xml.match(/<wp:anchor\b/g)).toHaveLength(1)
+    expect(xml).toContain('<a:srcRect t="20000" b="10000"/>')
+    expect(xml).toContain(
+      '<wp:positionH relativeFrom="margin"><wp:align>center</wp:align></wp:positionH>',
+    )
+    expect(xml).toContain(
+      '<wp:positionV relativeFrom="margin"><wp:align>bottom</wp:align></wp:positionV>',
+    )
+    editor.commands.undo()
+    expect(editor.getJSON()).toEqual(before)
   })
 
   it('offers no preset place inside a table cell', async () => {
@@ -318,7 +402,7 @@ describe('a Position preset on a picture in a line of text', () => {
 
 describe('the AI picture tools on pictures in a line of text', () => {
   const body =
-    alone(drawing(PLAIN)) +
+    alone(floating) +
     `<w:p>${text('Logo ')}<w:r>${drawing(PLAIN)}</w:r>${text(' and seal ')}<w:r>${drawing(PLAIN)}</w:r></w:p>`
 
   // 0 picture block | 1 Text | 2 two pictures in text | 3 picture alone, as a paragraph

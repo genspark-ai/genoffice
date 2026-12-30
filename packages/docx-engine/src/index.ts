@@ -6,6 +6,7 @@ export {
   isSfnt,
   parseFontTable,
   readEmbeddedFonts,
+  sfntCodePoints,
   sfntLineMetrics,
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
@@ -533,6 +534,7 @@ export {
   resolveCtxOf,
   resolveParagraphPropsXml,
   resolveRunProps,
+  unstatedParaSpacing,
   shadowCompare,
   type EffectivePPr,
   type EffectiveRPr,

@@ -13,7 +13,10 @@
 Soubory Word, Excel, PowerPoint a PDF, upravované vámi a vaší AI, ukládané zpět ve skutečných formátech.</p>
 
 <p align="center"><b>Novinka:</b> <a href="#voice-control"><b>hlasové ovládání — jako OpenAI Skydive, ale open source</b></a>.<br>
-Vyslovte příkaz a upraví skutečný soubor — na Macu, Windows i Linuxu. Experimentální a ve výchozím stavu vypnuté.</p>
+Vyslovte příkaz a upraví skutečný soubor — na Macu, Windows i Linuxu. Ve výchozím stavu vypnuté.</p>
+
+<p align="center"><b>Novinka:</b> <a href="#narrated-video"><b>snímky, které se prezentují samy — namluvené video a krátký film</b></a>.<br>
+Z prezentace se stane video, které jí diváka provede — přednastaveným hlasem, nebo vaším vlastním. Každou větu lze dál upravovat.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Licence: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Vyslovte příkaz a upraví skutečný soubor — na Macu, Windows i Linuxu. Exp
 <p align="center">
   <a href="#download"><b>Stažení</b></a> ·
   <a href="#voice-control"><b>Hlasové ovládání</b></a> ·
+  <a href="#narrated-video"><b>Namluvené video</b></a> ·
   <a href="#skills"><b>Skilly</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -77,10 +81,14 @@ nikdy zdrojový formát.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud nebo jakýkoli OpenAI kompatibilní endpoint, včetně
   lokálních serverů.
-- **Mluvte na něj.** Experimentální hlasové ovládání v duchu OpenAI Skydive,
+- **Mluvte na něj.** Hlasové ovládání v duchu OpenAI Skydive,
   a to open source: řekněte "make a three-slide deck from this" nebo
   "undo that" a GenOffice upraví otevřený soubor. Ve výchozím stavu vypnuté —
   viz [Hlasové ovládání](#voice-control).
+- **Pošlete i výklad, nejen snímky.** Slides ke každému snímku napíše scénář,
+  namluví ho a vyexportuje video s titulky a ukazatelem na tom, o čem se právě
+  mluví — nebo z prezentace složí krátký film. Viz [Snímky, které se prezentují
+  samy](#narrated-video).
 - **Skriptovatelný a připravený pro agenty.** Aplikace obsahuje příkazový
   řádek `genoffice` a skill pro Claude Code, Codex, Cursor, Gemini CLI,
   GitHub Copilot, OpenCode a Windsurf, takže kódovací agent může na vašem
@@ -123,16 +131,51 @@ Vše ve videu je záznam aplikace, která provádí příkaz uvedený v titulku;
 | Přístup       | Aplikace zdarma; přihlaste se přes Genspark, nebo použijte vlastní modely | ChatGPT Pro a Business Premium |
 | S čím pracuje | Dokument otevřený v GenOffice a další aplikace na macOS a Windows         | Aplikace na vašem Macu         |
 
-**Experimentální a ve výchozím stavu vypnuté.** Zapněte ho v
-**Settings › General › Experimental › Voice control**; na panelu karet se
+**Ve výchozím stavu vypnuté.** Zapněte ho v
+**Settings › Voice**; na panelu karet se
 objeví tlačítko mikrofonu. Mluvte, nebo stejný příkaz napište do hlasového okna.
 Když jste přihlášeni ke Gensparku, vaše řeč a příkaz se posílají do Gensparku,
 kde se rozpoznají a provedou; jinak vyplňte vlastní modely v
-**Settings › General › Voice control models**. O tom, jak každý příkaz
+**Settings › Voice › Voice control models**. O tom, jak každý příkaz
 provést, rozhoduje model, takže stejná věta nejde vždy stejnou cestou — když
 krok není to, co jste chtěli, řekněte "undo that". Ovládání jiných aplikací
 vyžaduje systémová oprávnění pro usnadnění přístupu a nahrávání obrazovky a je
 dostupné na macOS a Windows.
+
+## <a id="narrated-video"></a>Snímky, které se prezentují samy — namluvené video a krátký film
+
+**Prezentace, kterou pošlete, dorazí bez vás. Teď si výklad může přinést s
+sebou.** Slides napíše, co by přednášející řekl u každého snímku, namluví to
+větu po větě a vyexportuje `.mp4`, ve kterém je prezentace odprezentovaná:
+titulky pod snímkem a ukazatel na grafu, čísle nebo řádku, o kterém daná věta
+mluví. Pošlete ho klientovi před hovorem, kolegovi, který na poradě chyběl,
+nebo ho zveřejněte — nikdo si nemusí sedat a nic nahrávat.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Němá smyčka, ve které GenOffice Slides vytváří namluvené video z osmisnímkové prezentace k uvedení smyšleného kávovaru na espresso jménem Brio One: v nastavení komentáře se vybere přednastavený hlas, ukazatel v podobě kurzoru a jemná hudba, jedna věta ve scénáři snímku se přepíše a znovu se namluví jen tato věta, video se vyexportuje, hotové video ukazuje kurzor, který se přesouvá k tomu, o čem daná věta mluví, s větou jako titulkem, a krátký film vytvořený ze stejné prezentace ukazuje její hlavní čísla" width="100%">
+
+Vše ve smyčce je záznam aplikace; čekání je zrychlené a smyčka nemá zvuk.
+
+- **Scénář, ne černá skříňka.** Scénář každého snímku je hned vedle něj v
+  panelu Script. Přepište větu, přidejte další, nasměrujte ji na jiný prvek
+  nebo nechte AI snímek přepsat — znovu se namluví jen věty, které se změnily.
+- **Přednastavený hlas, nebo váš vlastní.** Vyberte si některý z
+  přednastavených hlasů v několika jazycích, nebo hlas, který jste nahráli v
+  **Settings › Voice**. Zvolte rychlost, způsob, jakým video ukazuje —
+  kurzor, zvýrazňovací rámeček nebo bodové světlo —, zda se zobrazí titulky, a
+  hudbu na pozadí.
+- **Dva druhy videa z jedné prezentace.** **Namluvené video** projde snímky
+  tak, jak byste je prezentovali vy — pro chvíle, kdy jde o obsah. **Krátký
+  film** celou prezentaci přeskládá do 20 až 40 sekund pohybu se zvukovou
+  stopou — pro chvíle, kdy si prezentace musí pozornost nejdřív získat.
+- **Zůstává to prezentace.** Scénář i komentář se ukládají do `.pptx`, takže
+  soubor se dál otevírá, upravuje a prezentuje jako snímky.
+
+Obojí najdete v aplikaci Slides na kartě **Video**: **Create Narrated Video** a
+poté **Export Video**; nebo **Generate short film**. Hlasy vyžadují přihlášení
+ke Gensparku a krátký film píše model nastavený v AI panelu. Z terminálu nebo z
+agenta namluví `genoffice slides narrate deck.pptx` prezentaci stejným
+způsobem — viz [Příkazový řádek a agentní
+skill](#command-line-and-agent-skill).
 
 ## <a id="demo"></a>Ukázka
 
@@ -186,7 +229,8 @@ promptem, který si můžete přečíst v panelu.
 **Slide Show → Record** umožňuje prezentaci namluvit snímek po snímku,
 s možností pauzy a pokračování. Komentář i časy automatického posunu snímků
 změřené při nahrávání se uloží do `.pptx` a PowerPoint je přehraje stejným
-způsobem.
+způsobem. Chcete-li si prezentaci raději nechat namluvit, viz [Snímky, které se
+prezentují samy](#narrated-video).
 
 ### 4 · PDF — upravujte text v PDF na místě, převádějte PDF do Wordu na zařízení
 

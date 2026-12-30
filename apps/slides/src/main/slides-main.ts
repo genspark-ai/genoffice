@@ -30,6 +30,8 @@ import { cleanupExpiredGeneratedPages } from './generated-page-temp'
 import { buildExportImagePaths } from './export-images'
 import { moveFile, renamedDeckPath, sameFile } from './file-move'
 import { registerVideoExportIpc } from './video-export'
+import { registerFilmIpc } from './film-ipc'
+import { registerNarrationIpc } from './narration-ipc'
 import { isSlidesScreenRecordingSource } from './display-media-gate'
 import { exportSlidesPdf } from './pdf-export'
 import { printSlidesHtml } from './print-window'
@@ -67,6 +69,7 @@ import {
   sharedPathGrants,
   captureScreenSource,
   listScreenSources,
+  paintThemeSurfaceWhileLoading,
 } from '@genoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@genoffice/electron-utils/main-proxy'
 import {
@@ -507,7 +510,7 @@ import {
   type OpLogEntry,
   type Session,
 } from './session-state'
-import { registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
+import { AI_SETTINGS_PATH, registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
 import { engineChartKind, isHorizontalBarKind } from '../shared/chart-kinds'
 import { listPrivateFontFaces, getPrivateFontData, registerEmbeddedFonts } from './fonts'
 import { listMetafileFonts } from './metafile-fonts'
@@ -7211,6 +7214,9 @@ export function registerSlidesIpc(): void {
     return r ? slides.map((_, i) => rebuildSlide(session, i)) : null
   })
 
+  registerNarrationIpc(ipcMain, sessionTxn)
+  registerFilmIpc(ipcMain, AI_SETTINGS_PATH)
+
   ipcMain.handle('slides:clear-narration', (e, slideIndexes: number[]) => {
     const session = sessions.get(e.sender.id)
     if (!session) return null
@@ -8163,19 +8169,17 @@ export function createSlidesWindow(openPath?: string | null): BrowserWindow {
   return win
 }
 
-/** per-webContents background setter: opaque white while (re)loading, flipped
- * to transparent by consume-pending-open once the renderer has mounted, so the
+/** per-webContents background setter: opaque while (re)loading, flipped to
+ * transparent by consume-pending-open once the renderer has mounted, so the
  * vibrancy hole never shows the raw desktop behind an unpainted page */
 const vibFlip = new Map<number, (color: string) => void>()
 
 function armVibrancy(view: WebContentsView): void {
+  paintThemeSurfaceWhileLoading(view)
   if (process.platform !== 'darwin') return
-  const setColor = (c: string) => view.setBackgroundColor(c)
-  setColor('#ffffff')
   // view.webContents becomes undefined after destroy, so grab the id beforehand
   const wcId = view.webContents.id
-  vibFlip.set(wcId, setColor)
-  view.webContents.on('did-start-loading', () => setColor('#ffffff'))
+  vibFlip.set(wcId, (c) => view.setBackgroundColor(c))
   view.webContents.once('destroyed', () => vibFlip.delete(wcId))
 }
 

@@ -9,7 +9,6 @@ import type { ReactNode } from 'react'
 
 export {
   IconCaret,
-  IconCheck,
   IconColDelete,
   IconColInsertLeft,
   IconColInsertRight,

@@ -38,6 +38,8 @@ export const capabilitiesCommand: CommandDef = {
     const keyedImageSearch =
       searchProvider === 'serper' || searchProvider === 'serply' || searchProvider === 'searchapi'
     const imageSearch = gskSearch || keyedImageSearch
+    // a selected Gen Search answers image search with nothing, not through the keyless chain
+    const imageFallback = searchProvider === 'gensearch' ? {} : { fallback: KEYLESS_FALLBACK }
     const imageGeneration = imageGenerationAvailable(settings, hasGskAuth())
     const mediaAnalysis = mediaAnalysisAvailable(settings, hasGskAuth())
     const via = (byok: string | null | undefined) => (byok ? byok : gsk ? 'genspark' : null)
@@ -50,7 +52,7 @@ export const capabilitiesCommand: CommandDef = {
       image_search: {
         available: imageSearch,
         via: keyedImageSearch ? searchProvider : gskSearch ? 'genspark' : null,
-        ...(imageSearch ? {} : { fallback: KEYLESS_FALLBACK }),
+        ...(imageSearch ? {} : imageFallback),
       },
       image_generation: {
         available: imageGeneration,

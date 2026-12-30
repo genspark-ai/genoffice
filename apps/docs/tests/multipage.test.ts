@@ -3,6 +3,7 @@ import {
   layoutMultipage,
   multipageColumns,
   multipageSlotAt,
+  probeInBand,
   multipageZoomForColumns,
   MULTIPAGE_GUTTER,
   MULTIPAGE_PANE_PAD,
@@ -88,5 +89,30 @@ describe('multipageSlotAt', () => {
 
   it('a point right of the last column lands on that row’s last slot', () => {
     expect(multipageSlotAt(l, 5000, 10)).toBe(1)
+  })
+
+  it('a point above or below the grid takes the first or last row', () => {
+    expect(multipageSlotAt(l, LETTER_W + MULTIPAGE_GUTTER + 5, -40)).toBe(1)
+    expect(multipageSlotAt(l, 10, 99999)).toBe(2)
+    expect(multipageSlotAt(l, -30, 99999)).toBe(2)
+    expect(multipageSlotAt(l, 5000, 99999)).toBe(3)
+  })
+})
+
+describe('probeInBand', () => {
+  const box = { left: 100, right: 500, top: 900, bottom: 1300 }
+
+  it('keeps a point inside the block as it is', () => {
+    expect(probeInBand(200, 950, box, 0, 2000)).toEqual({ left: 200, top: 950 })
+  })
+
+  it('brings a point outside the block to its nearest edge', () => {
+    expect(probeInBand(20, 700, box, 0, 2000)).toEqual({ left: 101, top: 901 })
+    expect(probeInBand(900, 1500, box, 0, 2000)).toEqual({ left: 499, top: 1299 })
+  })
+
+  it('stays on the page for a block that runs over the page turn', () => {
+    expect(probeInBand(200, 1250, box, 0, 1000)).toEqual({ left: 200, top: 999 })
+    expect(probeInBand(200, 950, box, 1100, 2000)).toEqual({ left: 200, top: 1101 })
   })
 })

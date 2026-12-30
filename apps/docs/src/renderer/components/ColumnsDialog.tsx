@@ -53,6 +53,35 @@ export function unequalPresetWidths(kind: Unequal, section: PageBox): [number, n
   return kind === 'left' ? [narrow, wide] : [wide, narrow]
 }
 
+/** columns of one width: the section says so, or lists no width for each */
+export const equalColumns = (section: SectionSettings): boolean =>
+  section.colEqualWidth !== false || section.colWidths?.length !== section.columns
+
+/** what the ribbon's Left / Right pick applies to the section; null when the page is too narrow */
+export function unequalPresetValue(
+  kind: Unequal,
+  section: SectionSettings,
+): ColumnsDialogValue | null {
+  const widths = unequalPresetWidths(kind, section)
+  if (!widths) return null
+  return {
+    columns: 2,
+    colWidths: widths,
+    colSpaces: [section.colSpace ?? DEFAULT_SPACE_TWIPS],
+    lineBetween: !!section.colSep,
+  }
+}
+
+/** whether the section's two columns are the Left / Right preset for the gap they have */
+export function isUnequalPreset(kind: Unequal, section: SectionSettings): boolean {
+  if (section.columns !== 2 || section.colEqualWidth !== false) return false
+  const own = section.colWidths
+  if (own?.length !== 2) return false
+  const colSpace = section.colSpaces?.[0] ?? section.colSpace ?? DEFAULT_SPACE_TWIPS
+  const widths = unequalPresetWidths(kind, { ...section, colSpace })
+  return !!widths?.every((w, i) => Math.abs(w - own[i]) <= 1)
+}
+
 /** the width equal columns come to with `space` between them */
 export function equalColumnWidth(section: PageBox, columns: number, space: number): number {
   return Math.round((textWidth(section) - space * (columns - 1)) / columns)
@@ -98,7 +127,7 @@ interface Shape {
 function shapeOf(section: SectionSettings): Shape {
   const space = section.colSpace ?? DEFAULT_SPACE_TWIPS
   const widths = section.colWidths
-  const equal = section.colEqualWidth !== false || widths?.length !== section.columns
+  const equal = equalColumns(section)
   return {
     columns: section.columns,
     equal,

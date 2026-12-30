@@ -1,0 +1,3 @@
+- spoken: Make it sound more like someone talking: plainer words, shorter sentences.
+- shorter: Make it about a third shorter; keep the points that matter most.
+- longer: Explain a little more where a listener would need it; add a reason or a short example drawn from what the slide says. About a third longer.

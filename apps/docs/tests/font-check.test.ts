@@ -136,6 +136,15 @@ describe('checkMissingFonts', () => {
     expect(checkMissingFonts(names)).toEqual([])
   })
 
+  it('says nothing about an embedded subset face the canvas probe cannot tell from the fallback', () => {
+    const names = ['ABCDEF+Fixture Sans', 'ABCDEF+Fixture Serif']
+    stubCanvas([])
+    setResolverEmbeddedFaces([
+      { family: names[0], ascent: 0.9, descent: 0.2, lineGap: 0, eastAsian: false },
+    ])
+    expect(checkMissingFonts(names).map((m) => m.name)).toEqual([names[1]])
+  })
+
   it('treats every name in a semicolon-joined font as an alias', () => {
     stubCanvas(['SimSun'])
     expect(checkMissingFonts(['\u5b8b\u4f53;SimSun'])).toEqual([])

@@ -29,7 +29,6 @@ import {
   aiReplyStyleSuffix,
   applyAiPanelPrefs,
   createFileNav,
-  registerAiPanelPrefsWriter,
   shortFileError,
   useImeEnterGuard,
   Markdown,
@@ -248,7 +247,6 @@ export function KbAskPanel({
   const [threads, setThreads] = useState<ListedThread[]>([])
   // Home shares the shell's AI panel prefs (including reply style) with the editors.
   useEffect(() => {
-    registerAiPanelPrefsWriter((patch) => window.aiOffice.setAiPanelPrefs(patch))
     void window.aiOffice
       .getAiPanelPrefs?.()
       .then(applyAiPanelPrefs)
@@ -1126,7 +1124,6 @@ export function KbAskPanel({
             </div>
           ))}
         <AiComposer
-          replyStyleLang={lang}
           value={draft}
           busy={busy}
           placeholder={t('askPlaceholder')}
@@ -1151,7 +1148,6 @@ export function KbAskPanel({
           }
           footerStart={
             <>
-              <AiModelPicker bridge={modelBridge} lang={lang} />
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}
@@ -1165,6 +1161,7 @@ export function KbAskPanel({
                 }
                 onManage={() => void window.aiOffice.openSkillsSettings?.().catch(() => {})}
               />
+              <AiModelPicker bridge={modelBridge} lang={lang} />
             </>
           }
           onChange={setDraft}

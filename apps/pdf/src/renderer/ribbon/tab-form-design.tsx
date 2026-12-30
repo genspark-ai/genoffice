@@ -1,6 +1,9 @@
 // App passes its state and handlers in `h`.
+import { Fragment } from 'react'
+import { WordGlyph } from '@genoffice/ui/word-glyph'
 import { PdfGroup } from './group'
 import { RbCaret } from './caret'
+import { ARRANGE_BLOCKS, ARRANGE_GLYPHS } from './menu-glyphs'
 import { DocsGlyph, PdfGlyph } from './pdf-glyphs'
 import type { PdfRibbonHost } from './host'
 
@@ -134,18 +137,21 @@ export function FormDesignTab({ h }: { h: PdfRibbonHost }) {
             <span>{t('formDesignArrange')}</span>
           </button>
           {arrangeOpen && (
-            <div className="rb-drop rb-menu">
+            <div className="rb-drop layout-menu rb-icon-menu">
               {arrangeItems.map(([how, label, min]) => (
-                <button
-                  key={how}
-                  disabled={selectedFormFieldIds.length < min}
-                  onClick={() => {
-                    setArrangeOpen(false)
-                    arrangeSelected(how)
-                  }}
-                >
-                  {label}
-                </button>
+                <Fragment key={how}>
+                  {ARRANGE_BLOCKS.has(how) && <div className="rb-menu-sep" />}
+                  <button
+                    disabled={selectedFormFieldIds.length < min}
+                    onClick={() => {
+                      setArrangeOpen(false)
+                      arrangeSelected(how)
+                    }}
+                  >
+                    <WordGlyph glyph={ARRANGE_GLYPHS[how]} />
+                    {label}
+                  </button>
+                </Fragment>
               ))}
             </div>
           )}

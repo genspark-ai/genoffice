@@ -63,7 +63,7 @@ export function AiSplit({
             <RbCaret />
           </button>
           {menu && (
-            <div className="rb-drop rb-menu rb-menu-glyphs" role="menu">
+            <div className="rb-drop layout-menu rb-icon-menu" role="menu">
               {items.map((item) => (
                 <button
                   key={item.label}

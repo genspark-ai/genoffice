@@ -13,6 +13,7 @@ import {
   buildVectorArtPdf,
 } from './helpers/fixtures'
 import { loadPdfium } from './helpers/wasm'
+import { picturesOf } from './helpers/pictures'
 
 describe('integration: text × shape styles', () => {
   it('maps highlight fills, underlines and strikethroughs onto runs', async () => {
@@ -83,7 +84,7 @@ describe('integration: vector illustrations', () => {
     expect(result.warnings.some((w) => /vector illustration/.test(w))).toBe(true)
 
     const parsed = await parseDocx(result.docx)
-    expect(parsed.blocks.some((b) => b.type === 'image')).toBe(true)
+    expect(picturesOf(parsed.blocks).length).toBeGreaterThan(0)
     const texts = parsed.blocks
       .map((b) => (b.runs ?? []).map((r) => r.text).join(''))
       .filter((t) => t.length > 0)

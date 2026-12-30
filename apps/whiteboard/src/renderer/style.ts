@@ -14,6 +14,8 @@ const INK = '#253247'
 const OUTLINE = '#334155'
 
 export interface StylePatch {
+  // the family the text is set in; '' is the board's own
+  font?: string
   fontSize?: number
   bold?: boolean
   italic?: boolean
@@ -37,6 +39,8 @@ export interface StylePatch {
   head?: 'open' | ArrowHead
   // a line's own line jumps over the board's: as the board, never, or always in one style
   jump?: 'board' | 'never' | 'arc' | 'gap' | 'square' | 'sharp'
+  // an elbow or curve goes round the objects in its way
+  avoid?: boolean
 }
 
 /** Which parts of a look the object shows, so only those are offered and set. */
@@ -66,6 +70,7 @@ export function styleScope(shape: Shape) {
     dash: line || (outline && type !== 'frame'),
     fill: !line && !['text', 'frame', 'image'].includes(type),
     arrow: type === 'arrow',
+    avoid: type === 'arrow' && (shape.route === 'elbow' || shape.route === 'curved'),
   }
 }
 
@@ -94,12 +99,16 @@ export function styleOf(shape: Shape): Style {
   const line = shape.type === 'arrow' || shape.type === 'pen'
   const marks = shape.type === 'arrow' ? lineEnds(shape) : ({ start: 'none', end: 'open' } as const)
   return {
+    font: shape.font ?? '',
     fontSize: shape.fontSize ?? (shape.type === 'arrow' ? 14 : layoutOf(shape).size),
     bold: shape.bold === true,
     italic: shape.italic === true,
     underline: shape.underline === true,
     valign: layoutOf(shape).vertical,
-    align: shape.align ?? (layoutOf(shape).centered && !sectionsOf(shape) ? 'center' : 'left'),
+    align:
+      shape.align ??
+      layoutOf(shape).nameSide ??
+      (layoutOf(shape).centered && !sectionsOf(shape) ? 'center' : 'left'),
     textColor: shape.textColor ?? INK,
     stroke: shape.stroke ?? OUTLINE,
     strokeWidth: shape.strokeWidth ?? (line ? 3 : 1),
@@ -111,6 +120,7 @@ export function styleOf(shape: Shape): Style {
     ends: marks.end === 'none' ? 'none' : marks.start === 'none' ? 'end' : 'both',
     head: marks.end === 'none' ? (marks.start === 'none' ? 'open' : marks.start) : marks.end,
     jump: shape.type === 'arrow' ? (shape.jump ?? 'board') : 'board',
+    avoid: shape.type === 'arrow' && shape.avoid === true,
   }
 }
 
@@ -128,6 +138,7 @@ export function withStyle(shape: Shape, patch: StylePatch): Shape | undefined {
     if (value === plain) delete next[key]
     else next[key] = value
   }
+  set(can.text, 'font', '')
   set(can.size, 'fontSize')
   set(can.text, 'bold', false)
   set(can.text, 'italic', false)
@@ -175,6 +186,7 @@ export function withStyle(shape: Shape, patch: StylePatch): Shape | undefined {
     }
   }
   set(can.arrow, 'jump', 'board')
+  set(can.avoid, 'avoid', false)
   const sized = can.size && patch.fontSize !== undefined
   const sided = shape.type === 'text' && can.align && patch.align !== undefined
   if (own && (sized || sided)) next.roomy = true
@@ -221,6 +233,7 @@ export function lookOf(shape: Shape): Look {
   const take = <K extends keyof StylePatch>(allowed: boolean, key: K) => {
     if (allowed) patch[key] = all[key]
   }
+  take(can.text, 'font')
   take(can.size, 'fontSize')
   take(can.text, 'bold')
   take(can.text, 'italic')
@@ -235,6 +248,7 @@ export function lookOf(shape: Shape): Look {
   take(can.arrow, 'startHead')
   take(can.arrow, 'endHead')
   take(can.arrow, 'jump')
+  take(can.avoid, 'avoid')
   const line = shape.type === 'arrow' || shape.type === 'pen'
   if (line) return { patch, color: { value: shape.color, of: 'line' } }
   // an object already hollow shows that, whatever opacity its fill would have

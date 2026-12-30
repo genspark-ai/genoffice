@@ -370,15 +370,27 @@ function runGsk(
 ): Promise<unknown> {
   const entry = resolveGskEntry()
   if (!entry) return Promise.reject(new Error('@genspark/cli is not installed'))
-  return withKeyRecovery((key) => runGskOnce(entry, key, args, timeoutMs, signal), {
+  const argv = [...electronCompatArgs(), entry, ...gskArgv(args)]
+  return withKeyRecovery((key) => runGskOnce(argv, key, timeoutMs, signal), {
     allowLogin: !passive,
   })
 }
 
+/** Free text (a query, a prompt, a sentence to speak) goes after `--`, or one that starts with a dash is read as an option. (exported for tests) */
+export function gskArgv(args: string[]): string[] {
+  const [command, ...rest] = args
+  if (!command || !(command in TEXT_FIRST)) return [...args, '--output', 'json']
+  const [text = '', ...options] = rest
+  // the CLI looks for --config in every argument, past `--` too
+  const operand = text.startsWith('--config') ? ` ${text}` : text
+  return [command, ...options, '--output', 'json', '--', operand]
+}
+
+const TEXT_FIRST = { search: 1, 'img-search': 1, img: 1, download: 1, audio_generation: 1 }
+
 function runGskOnce(
-  entry: string,
+  argv: string[],
   key: string,
-  args: string[],
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<unknown> {
@@ -388,7 +400,7 @@ function runGskOnce(
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      [...electronCompatArgs(), entry, ...args, '--output', 'json'],
+      argv,
       {
         timeout: timeoutMs,
         maxBuffer: MAX_BUFFER,
@@ -643,6 +655,104 @@ export async function gskTranscribe(
   if (options.model) args.push('-m', options.model)
   const raw = await runGsk(args, GENERATE_TIMEOUT_MS, signal)
   return extractGskText(raw)
+}
+
+// ── Speech ──────────────────────────────────────────────────────────
+
+export const GSK_TTS_MODEL = 'bytedance/seed-tts-3.0'
+
+export interface GskSpeechOptions {
+  text: string
+  /** Where the MP3 is written */
+  outputPath: string
+  /** A voice id of the model (see gskSpeechVoices); the model's own default when left out */
+  voice?: string
+  /** Language code such as zh, en, ja */
+  language?: string
+  /** 0.5–2 */
+  speed?: number
+  model?: string
+}
+
+export interface GskSpeech {
+  path: string
+  /** Length the service reports, when it does */
+  durationMs: number | null
+}
+
+/** `gsk audio_generation` output → the downloaded file and its length. (exported for tests) */
+export function parseGskSpeech(raw: unknown, outputPath: string): GskSpeech {
+  const data = asRecord(asRecord(raw).data ?? raw)
+  const first = asRecord(Array.isArray(data.generated_audios) ? data.generated_audios[0] : null)
+  if (first.status && first.status !== 'SUCCESS') {
+    throw new Error(
+      `speech generation failed: ${summarizeGskFailure(first.error_message ?? first.failure_reason ?? first.status)}`,
+    )
+  }
+  const seconds = Array.isArray(first.audio_durations) ? Number(first.audio_durations[0]) : NaN
+  return {
+    path: typeof data.local_path === 'string' && data.local_path ? data.local_path : outputPath,
+    durationMs: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : null,
+  }
+}
+
+/** Speaks `text` into an MP3 file. */
+export async function gskSpeech(
+  options: GskSpeechOptions,
+  signal?: AbortSignal,
+): Promise<GskSpeech> {
+  const params: Record<string, unknown> = {}
+  if (options.voice) params.speaker = options.voice
+  if (options.language) params.language = options.language
+  if (options.speed && options.speed !== 1) params.speed = options.speed
+  const args = [
+    'audio_generation',
+    options.text,
+    '-m',
+    options.model ?? GSK_TTS_MODEL,
+    '-p',
+    JSON.stringify(params),
+    '-o',
+    options.outputPath,
+  ]
+  return parseGskSpeech(await runGsk(args, GENERATE_TIMEOUT_MS, signal), options.outputPath)
+}
+
+export interface GskVoice {
+  id: string
+  name: string
+  gender: string
+  language: string
+  scenario: string
+}
+
+/** `gsk get_model_info` output → the model's preset voices. (exported for tests) */
+export function parseGskVoices(raw: unknown): GskVoice[] {
+  const data = asRecord(asRecord(raw).data ?? raw)
+  const model = asRecord(Array.isArray(data.models) ? data.models[0] : null)
+  const speakers = asRecord(model.model_info).available_speakers
+  if (!Array.isArray(speakers)) return []
+  return speakers.flatMap((item): GskVoice[] => {
+    const v = asRecord(item)
+    const id = typeof v.name === 'string' ? v.name : ''
+    if (!id) return []
+    return [
+      {
+        id,
+        name: String(v.display_name ?? id),
+        gender: String(v.gender ?? ''),
+        language: String(v.native_language ?? ''),
+        scenario: String(v.scenario ?? ''),
+      },
+    ]
+  })
+}
+
+export async function gskSpeechVoices(
+  model = GSK_TTS_MODEL,
+  signal?: AbortSignal,
+): Promise<GskVoice[]> {
+  return parseGskVoices(await runGsk(['get_model_info', model], 60_000, signal, true))
 }
 
 // ── Past projects (Genspark web) ────────────────────────────────────

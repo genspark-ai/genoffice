@@ -35,7 +35,7 @@ export const ICONS = {
   arrow: ['arrow_up_right', 'regular'],
   frame: ['frame', 'regular'],
   // history and file
-  exportBoard: ['arrow_export_ltr', 'regular'],
+  exportBoard: ['share_ios', 'regular'],
   more: ['more_horizontal', 'regular'],
   // session
   timer: ['timer', 'regular'],

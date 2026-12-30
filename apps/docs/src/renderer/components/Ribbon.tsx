@@ -90,6 +90,11 @@ import {
   type RibbonCommandSource,
 } from './ribbon-command'
 import { RbTextEffects } from './ribbon-text-effects'
+import { UnderlineMenu } from './ribbon-underline-menu'
+import { takesArrows, withShapeFill } from '../editor/shape-style'
+import { ShapeFillRows, ShapeOutlineRows } from './ribbon-shape-style-menus'
+import { BordersMenu, PARAGRAPH_BORDER_SIDES } from './ribbon-borders-menu'
+import { directionIcon } from './word-icons-menu'
 import type { RibbonFormatState } from './ribbon-format-state'
 import { setSelectedColumnWidth } from '../editor/table-sizing'
 import {
@@ -103,11 +108,7 @@ import {
 } from '../editor/table-ops'
 import { TABLE_AUTO_FIT_OPTIONS, type TablePropertiesTab } from './TablePropertiesDialog'
 import type { TableDialogKind } from './TableDialogs'
-import {
-  TABLE_BORDER_MENU,
-  setSelectionBorders,
-  type TableBorderMode,
-} from '../editor/table-borders'
+import { setSelectionBorders, type TableBorderMode } from '../editor/table-borders'
 import { repeatHeaderState } from '../editor/table-properties'
 import { tableAutoFitModeOf } from '../table-layout'
 import { useI18n, type StringKey, type TFunc } from '../i18n/locale'
@@ -361,7 +362,7 @@ const ZOTERO_TAB = 'zotero'
 const TABLE_TABS = ['tableDesign', 'tableLayout'] as const
 
 /** OOXML ST_Border values the renderer draws distinctly; glyph labels keep the picker language-neutral */
-/** Borders ▾ entries: label + gallery glyph, in TABLE_BORDER_MENU (Word) order */
+/** Borders ▾ entries: label + gallery glyph, as BordersMenu lists them */
 const TABLE_BORDER_ITEMS: Record<TableBorderMode, { label: StringKey; icon: WordIconName }> = {
   bottom: { label: 'ribbonBorderBottom', icon: 'borderBottom' },
   top: { label: 'ribbonBorderTop', icon: 'borderTop' },
@@ -378,11 +379,11 @@ const TABLE_BORDER_ITEMS: Record<TableBorderMode, { label: StringKey; icon: Word
 }
 
 /** Table Layout ▸ Select ▾ in Word for Mac order */
-const TABLE_SELECT_ITEMS: Array<[TableSelectKind, StringKey]> = [
-  ['cell', 'ribbonSelectCell'],
-  ['column', 'ribbonSelectColumn'],
-  ['row', 'ribbonSelectRow'],
-  ['table', 'ribbonSelectTable'],
+const TABLE_SELECT_ITEMS: Array<[TableSelectKind, StringKey, WordIconName]> = [
+  ['cell', 'ribbonSelectCell', 'tableSelectCell'],
+  ['column', 'ribbonSelectColumn', 'tableSelectColumn'],
+  ['row', 'ribbonSelectRow', 'tableSelectRow'],
+  ['table', 'ribbonSelectTable', 'tableSelectTable'],
 ]
 
 const CELL_ALIGN_GRID: Array<[CellVAlign, CellHAlign, StringKey]> = [
@@ -413,11 +414,11 @@ const TEXTBOX_DIRECTION_LABELS: Record<string, StringKey> = {
 const IMAGE_TABS = ['pictureFormat'] as const
 const SHAPE_TABS = ['shapeFormat'] as const
 /** Shape Format ▸ Arrange ordering: label + glyph + command, in Word order */
-const ASIAN_LAYOUT_ITEMS: Array<[ActionCommandId, StringKey]> = [
-  ['format-horizontal-in-vertical', 'ribbonHorizontalInVertical'],
-  ['format-combine-characters', 'ribbonCombineCharacters'],
-  ['format-two-lines-in-one', 'ribbonTwoLinesInOne'],
-  ['format-fit-text', 'ribbonFitText'],
+const ASIAN_LAYOUT_ITEMS: Array<[ActionCommandId, StringKey, WordIconName]> = [
+  ['format-horizontal-in-vertical', 'ribbonHorizontalInVertical', 'asianHorizontal'],
+  ['format-combine-characters', 'ribbonCombineCharacters', 'asianCombine'],
+  ['format-two-lines-in-one', 'ribbonTwoLinesInOne', 'asianTwoLines'],
+  ['format-fit-text', 'ribbonFitText', 'asianFit'],
 ]
 
 /**
@@ -512,23 +513,23 @@ const NOOP_CHAIN = new Proxy(
 // the deferred re-layout still feels attached to the click.
 const FONT_STEP_COALESCE_MS = 300
 
-/** Word text highlight colors (OOXML named values) */
-const HIGHLIGHTS = [
-  'yellow',
-  'green',
-  'cyan',
-  'magenta',
-  'blue',
-  'red',
-  'darkBlue',
-  'darkCyan',
-  'darkGreen',
-  'darkMagenta',
-  'darkRed',
-  'darkYellow',
-  'darkGray',
-  'lightGray',
-  'black',
+/** Text highlight colors (OOXML named values), by the names the menu shows */
+const HIGHLIGHTS: Array<[string, StringKey]> = [
+  ['yellow', 'ribbonTcColorYellow'],
+  ['green', 'ribbonTcColorBrightGreen'],
+  ['cyan', 'ribbonTcColorTurquoise'],
+  ['magenta', 'ribbonTcColorPink'],
+  ['blue', 'ribbonTcColorBlue'],
+  ['red', 'ribbonTcColorRed'],
+  ['darkBlue', 'ribbonTcColorDarkBlue'],
+  ['darkCyan', 'ribbonTcColorTeal'],
+  ['darkGreen', 'ribbonTcColorGreen'],
+  ['darkMagenta', 'ribbonTcColorViolet'],
+  ['darkRed', 'ribbonTcColorDarkRed'],
+  ['darkYellow', 'ribbonTcColorDarkYellow'],
+  ['darkGray', 'ribbonTcColorGray50'],
+  ['lightGray', 'ribbonTcColorGray25'],
+  ['black', 'ribbonTcColorBlack'],
 ]
 
 const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3]
@@ -845,11 +846,9 @@ function RibbonInner({
     if (!canEdit) return
     const sel = selectedBoxes()
     if (!sel) return
-    const box = { ...sel.boxes[sel.index] }
-    if ('fill' in patch) {
-      if (patch.fill) box.fill = patch.fill
-      else delete box.fill
-    }
+    const was = sel.boxes[sel.index]
+    const box =
+      'fill' in patch ? withShapeFill(was, { kind: 'solid', hex: patch.fill ?? null }) : { ...was }
     if ('borderColor' in patch) {
       if (patch.borderColor) box.borderColor = patch.borderColor
       else delete box.borderColor
@@ -1026,21 +1025,15 @@ function RibbonInner({
   // Word's Home ▸ Borders is the table gallery whenever the selection sits in a
   // table: the lines go on the selected cells, not on their paragraphs. A
   // focused textbox / header / footer sub-editor is never "in a table".
-  const HOME_BORDER_CELL_MODE: Record<string, TableBorderMode> = {
-    b: 'bottom',
-    t: 'top',
-    l: 'left',
-    r: 'right',
-    tblr: 'all',
-    none: 'none',
-  }
-  const applyHomeBorders = (borders: string | null) => {
-    if (!sub && inTableOrSelected(editor.state)) {
-      applyCellBorders(HOME_BORDER_CELL_MODE[borders ?? 'none'])
+  const bordersCells = () => !sub && inTableOrSelected(editor.state)
+  const applyHomeBorders = (mode: TableBorderMode) => {
+    if (bordersCells()) {
+      applyCellBorders(mode)
       setDropdown(null)
       return
     }
-    setParaAttr({ borders })
+    const borders = PARAGRAPH_BORDER_SIDES[mode]
+    if (borders !== undefined) setParaAttr({ borders })
   }
 
   /** Set row height for selected rows (twips; null = auto) */
@@ -2162,6 +2155,7 @@ function RibbonInner({
                           name="pictureFill"
                           accent={fs.shapeFill ? `#${fs.shapeFill}` : undefined}
                         />
+                        <IconCaret />
                       </span>
                       <span>{t('ribbonShapeFill')}</span>
                     </button>
@@ -2173,6 +2167,13 @@ function RibbonInner({
                           setShapeStyle({ fill: hex })
                           setDropdown(null)
                         }}
+                        after={
+                          <ShapeFillRows
+                            gradient={fs.shapeFillGradient}
+                            theme={themeColors}
+                            pick={pick}
+                          />
+                        }
                       />
                     )}
                   </div>
@@ -2191,6 +2192,7 @@ function RibbonInner({
                         name="shapeOutline"
                         accent={fs.shapeBorderColor ? `#${fs.shapeBorderColor}` : undefined}
                       />
+                      <IconCaret />
                     </span>
                     <span>{t('ribbonShapeOutline')}</span>
                   </button>
@@ -2202,6 +2204,15 @@ function RibbonInner({
                         setShapeStyle({ borderColor: hex })
                         setDropdown(null)
                       }}
+                      after={
+                        <ShapeOutlineRows
+                          dash={fs.shapeDash}
+                          arrows={fs.shapeArrows}
+                          hasOutline={!!fs.shapeBorderColor}
+                          hasEnds={takesArrows(fs.shapePrst)}
+                          pick={pick}
+                        />
+                      }
                     />
                   )}
                 </div>
@@ -2738,25 +2749,16 @@ function RibbonInner({
                     <IconCaret />
                   </button>
                   {dropdown === 'tableBorders' && (
-                    <div data-rb-panel="" className="layout-menu table-autofit-menu">
-                      {TABLE_BORDER_MENU.map((mode) => {
-                        const { label, icon } = TABLE_BORDER_ITEMS[mode]
-                        return (
-                          <button
-                            key={mode}
-                            className={mode === lastBorderMode ? 'active' : ''}
-                            // command-exempt: moved with its group, not new; the Borders gallery
-                            onClick={() => {
-                              applyCellBorders(mode)
-                              setDropdown(null)
-                            }}
-                          >
-                            <WordIcon name={icon} size={16} />
-                            <span>{t(label)}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
+                    <BordersMenu
+                      items={TABLE_BORDER_ITEMS}
+                      inTable
+                      gridlines={!!tableGridlines}
+                      onPick={(mode) => {
+                        applyCellBorders(mode)
+                        setDropdown(null)
+                      }}
+                      onClose={() => setDropdown(null)}
+                    />
                   )}
                 </div>
                 <button
@@ -2794,9 +2796,9 @@ function RibbonInner({
                   </button>
                   {dropdown === 'tableSelect' && (
                     <div data-rb-panel="" className="layout-menu table-autofit-menu">
-                      {TABLE_SELECT_ITEMS.map(([kind, label]) => (
+                      {TABLE_SELECT_ITEMS.map(([kind, label, icon]) => (
                         <button key={kind} onClick={() => pick(`table-select-${kind}`)}>
-                          <WordIcon name="tableSelect" size={16} />
+                          <WordIcon name={icon} size={16} />
                           <span>{t(label)}</span>
                         </button>
                       ))}
@@ -3060,7 +3062,7 @@ function RibbonInner({
                           className={(fs.cellTextDirection ?? 'lrTb') === dir ? 'active' : ''}
                           onClick={() => pick('table-text-direction', dir)}
                         >
-                          <WordIcon name="layoutTextDirection" size={16} />
+                          <WordIcon name={directionIcon(labelKey)} />
                           <span>{t(labelKey)}</span>
                         </button>
                       ))}
@@ -3454,17 +3456,7 @@ function RibbonInner({
                       <IconCaret />
                     </button>
                     {dropdown === 'underline' && (
-                      <div data-rb-panel="" className="spacing-menu">
-                        <RbMenuCommand cmd="underline" onRun={() => setDropdown(null)}>
-                          {t('appUnderline')}
-                        </RbMenuCommand>
-                        <RbMenuCommand cmd="double-underline" onRun={() => setDropdown(null)}>
-                          {t('ribbonTcMarkDoubleUnderline')}
-                        </RbMenuCommand>
-                        <RbMenuCommand cmd="word-underline" onRun={() => setDropdown(null)}>
-                          {t('appScWordUnderline')}
-                        </RbMenuCommand>
-                      </div>
+                      <UnderlineMenu editor={ed} onClose={() => setDropdown(null)} />
                     )}
                   </div>
                   <RbCommand cmd="strikethrough">
@@ -3511,12 +3503,13 @@ function RibbonInner({
                           {t('ribbonHighlightColors')}
                         </div>
                         <div className="color-highlight-grid">
-                          {HIGHLIGHTS.map((h) => (
+                          {HIGHLIGHTS.map(([h, name]) => (
                             <button
                               key={h}
                               className={`color-swatch color-highlight-swatch ${fs.highlight === h ? 'selected' : ''}`}
-                              data-tip={h}
-                              aria-label={h}
+                              data-highlight={h}
+                              data-tip={t(name)}
+                              aria-label={t(name)}
                               style={{ background: HIGHLIGHT_CSS[h] }}
                               onClick={() => {
                                 setPenHighlight(h)
@@ -3770,9 +3763,10 @@ function RibbonInner({
                       </span>
                     </button>
                     {dropdown === 'asianlayout' && (
-                      <div data-rb-panel="" className="layout-menu">
-                        {ASIAN_LAYOUT_ITEMS.map(([id, label]) => (
+                      <div data-rb-panel="" className="layout-menu rb-icon-menu">
+                        {ASIAN_LAYOUT_ITEMS.map(([id, label, icon]) => (
                           <RbMenuCommand key={id} cmd={id} onRun={() => setDropdown(null)}>
+                            <WordIcon name={icon} />
                             {t(label)}
                           </RbMenuCommand>
                         ))}
@@ -3893,29 +3887,13 @@ function RibbonInner({
                       </span>
                     </button>
                     {dropdown === 'borders' && (
-                      <div data-rb-panel="" className="spacing-menu borders-menu">
-                        <button onClick={() => applyHomeBorders('b')}>
-                          {t('ribbonBorderBottom')}
-                        </button>
-                        <button onClick={() => applyHomeBorders('t')}>
-                          {t('ribbonBorderTop')}
-                        </button>
-                        <button onClick={() => applyHomeBorders('l')}>
-                          {t('ribbonBorderLeft')}
-                        </button>
-                        <button onClick={() => applyHomeBorders('r')}>
-                          {t('ribbonBorderRight')}
-                        </button>
-                        <button onClick={() => applyHomeBorders(null)}>
-                          {t('ribbonNoBorders')}
-                        </button>
-                        <button
-                          // command-exempt: borders the paragraph or the selected cells, which no one command covers
-                          onClick={() => applyHomeBorders('tblr')}
-                        >
-                          {t('ribbonBorderBox')}
-                        </button>
-                      </div>
+                      <BordersMenu
+                        items={TABLE_BORDER_ITEMS}
+                        inTable={bordersCells()}
+                        gridlines={!!tableGridlines}
+                        onPick={applyHomeBorders}
+                        onClose={() => setDropdown(null)}
+                      />
                     )}
                   </div>
                 </div>

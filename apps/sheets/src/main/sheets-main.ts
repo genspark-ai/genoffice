@@ -88,6 +88,7 @@ import {
   writeLegacyImportSkip,
   isBesideDocument,
   sharedPathGrants,
+  paintThemeSurfaceWhileLoading,
 } from '@genoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@genoffice/electron-utils/main-proxy'
 import { fetchRemoteTable } from '@genoffice/electron-utils/remote-table'
@@ -2838,6 +2839,7 @@ export function createSheetsView(
       backgroundThrottling: false,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
   registerSheetsIpc()
   if (options.includeAiHandlers ?? true) registerSheetsAiIpc()
   registerSheetsSession(view.webContents, client)

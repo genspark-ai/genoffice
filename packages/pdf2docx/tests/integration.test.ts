@@ -22,6 +22,7 @@ import {
   buildWideScannedPdf,
 } from './helpers/fixtures'
 import { loadPdfium } from './helpers/wasm'
+import { picturesOf } from './helpers/pictures'
 
 const paraTexts = async (docx: Uint8Array): Promise<string[]> => {
   const parsed = await parseDocx(docx)
@@ -74,7 +75,7 @@ describe('integration: images', () => {
     const result = await convertPdfToDocx(await buildImagePdf(), { pdfium })
     expect(result.warnings).toEqual([])
     const parsed = await parseDocx(result.docx)
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
+    expect(picturesOf(parsed.blocks)).toHaveLength(1)
     const texts = await paraTexts(result.docx)
     expect(texts).toContain('Figure below:')
   })
@@ -85,7 +86,7 @@ describe('integration: images', () => {
     expect(result.warnings).toHaveLength(1)
     expect(result.warnings[0]).toMatch(/page 1: scanned/)
     const parsed = await parseDocx(result.docx)
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
+    expect(picturesOf(parsed.blocks)).toHaveLength(1)
   })
 
   it("shrinks wide-format scans to Word's 22in page ceiling instead of cropping", async () => {

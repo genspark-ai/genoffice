@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { originalPictureSize, pictureDensityOf } from '../src/renderer/editor/picture-density'
+import {
+  originalPictureSize,
+  pictureDensityOf,
+  picturePixelSize,
+} from '../src/renderer/editor/picture-density'
 
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]
 const u16 = (n: number) => [(n >> 8) & 255, n & 255]
@@ -168,5 +172,34 @@ describe('the original size of a picture', () => {
       width: 600,
       height: 300,
     })
+  })
+})
+
+describe('the pixel size a picture file states', () => {
+  it('reads a PNG header', () => {
+    expect(picturePixelSize(png())).toEqual({ width: 600, height: 300 })
+  })
+
+  it('reads the first frame header of a JPEG, past its other segments', () => {
+    const jpeg = Uint8Array.from([
+      0xff,
+      0xd8,
+      ...[0xff, 0xe0, ...u16(7), ...chars('JFIF\0')],
+      ...[0xff, 0xc4, ...u16(4), 0, 0],
+      ...[0xff, 0xc2, ...u16(11), 8, ...u16(130), ...u16(1300), 3, 0, 0, 0],
+    ])
+    expect(picturePixelSize(jpeg)).toEqual({ width: 1300, height: 130 })
+  })
+
+  it('reads a GIF screen size', () => {
+    const gif = Uint8Array.from([...chars('GIF89a'), 0x14, 0x05, 0x82, 0x00, 0, 0, 0])
+    expect(picturePixelSize(gif)).toEqual({ width: 1300, height: 130 })
+  })
+
+  it('states nothing for other bytes, a cut-off header or no bytes', () => {
+    expect(picturePixelSize(Uint8Array.from(chars('<svg/>')))).toBeNull()
+    expect(picturePixelSize(png().subarray(0, 18))).toBeNull()
+    expect(picturePixelSize(Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBeNull()
+    expect(picturePixelSize(null)).toBeNull()
   })
 })

@@ -303,21 +303,78 @@ export function moveMotionPathControl(
   return out
 }
 
-/** Where the path starts and ends, and the way it is heading at each (radians). */
-/**
- * The path drawn on the slide for the effect the Animations tab is on. Edit Points belongs
- * to the effect it was turned on for: another effect's path is drawn plain.
- */
-export function canvasMotionPathOf(
-  anim: { sourceId: string; effect: string; motionPath?: string } | undefined,
-  index: number,
-  shown: boolean,
-  editedIndex: number | null,
-): { sourceId: string; path: string; editing: boolean } | null {
-  if (!shown || anim?.effect !== 'motionPath' || !anim.motionPath) return null
-  return { sourceId: anim.sourceId, path: anim.motionPath, editing: editedIndex === index }
+export interface CanvasMotionPath {
+  /** the effect's row in the slide's list */
+  row: number
+  sourceId: string
+  path: string
+  /** the effect the Animations tab is on: its path is the one dragged */
+  active: boolean
+  editing: boolean
 }
 
+/**
+ * The paths drawn on the slide while the Animations tab or pane is open: one for each path
+ * effect, the one the tab is on last so that it lies on top. Edit Points belongs to the
+ * effect it was turned on for: another effect's path is drawn plain.
+ */
+export function canvasMotionPathsOf(
+  animations: ReadonlyArray<{ sourceId: string; effect: string; motionPath?: string }>,
+  timingIdx: number,
+  shown: boolean,
+  editedIndex: number | null,
+): CanvasMotionPath[] {
+  if (!shown) return []
+  // the steps of one effect (a text build) share its path
+  const drawn = new Map<string, CanvasMotionPath>()
+  animations.forEach((a, row) => {
+    if (a.effect !== 'motionPath' || !a.motionPath) return
+    const key = `${a.sourceId}\n${a.motionPath}`
+    const active = row === timingIdx
+    if (drawn.has(key) && !active) return
+    const editing = active && editedIndex === row
+    drawn.set(key, { row, sourceId: a.sourceId, path: a.motionPath, active, editing })
+  })
+  return [...drawn.values()].sort((a, b) => Number(a.active) - Number(b.active))
+}
+
+/**
+ * An end of the path dragged to a point: the path is turned and scaled about its other end,
+ * so a line gets the new length and direction and any other path keeps its shape. A path
+ * that ends where it starts has no other end to turn about and is moved instead.
+ */
+export function stretchMotionPath(
+  cmds: readonly PathCmd[],
+  end: 'start' | 'end',
+  to: { x: number; y: number },
+): PathCmd[] {
+  const ends = motionPathEnds(cmds)
+  if (!ends) return [...cmds]
+  const from = ends[end]
+  const pivot = ends[end === 'start' ? 'end' : 'start']
+  const ax = from.x - pivot.x
+  const ay = from.y - pivot.y
+  const len2 = ax * ax + ay * ay
+  if (len2 < 1e-6) return moveMotionPath(cmds, to.x - from.x, to.y - from.y)
+  const bx = to.x - pivot.x
+  const by = to.y - pivot.y
+  // a path of no length could not be picked up again
+  if (bx * bx + by * by < 1) return [...cmds]
+  const cos = (ax * bx + ay * by) / len2
+  const sin = (ax * by - ay * bx) / len2
+  return cmds.map((c) => {
+    const pts = [...c.pts]
+    for (let i = 0; i < pts.length; i += 2) {
+      const x = pts[i]! - pivot.x
+      const y = pts[i + 1]! - pivot.y
+      pts[i] = pivot.x + x * cos - y * sin
+      pts[i + 1] = pivot.y + x * sin + y * cos
+    }
+    return { op: c.op, pts }
+  })
+}
+
+/** Where the path starts and ends, and the way it is heading at each (radians). */
 export function motionPathEnds(cmds: readonly PathCmd[]): {
   start: { x: number; y: number; angle: number }
   end: { x: number; y: number; angle: number }

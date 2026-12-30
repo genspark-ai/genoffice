@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { deleteVertex, moveVertex, vertices } from '../src/renderer/edit-points'
 import {
   addMotionPathPoint,
-  canvasMotionPathOf,
+  canvasMotionPathsOf,
   closeMotionPath,
   deleteMotionPathPoint,
   drawnMotionPath,
@@ -16,6 +16,7 @@ import {
   moveMotionPathControl,
   openMotionPath,
   setMotionPathPointKind,
+  stretchMotionPath,
 } from '../src/renderer/motion-path-edit'
 import { pathPointMenuItems } from '../src/renderer/path-point-menu'
 import { t } from '../src/renderer/i18n/locale'
@@ -61,23 +62,86 @@ describe('a motion path as the canvas edits it', () => {
     expect(ends.end.angle).toBeCloseTo(Math.PI / 2)
   })
 
-  it('Edit Points belongs to the effect it was turned on for', () => {
+  it('every path effect of the slide is drawn, the one the tab is on last and alone active', () => {
     const a = { sourceId: 'a', effect: 'motionPath', motionPath: 'M 0 0 L 0.1 0' }
     const b = { sourceId: 'b', effect: 'motionPath', motionPath: 'M 0 0 L 0 0.1' }
-    expect(canvasMotionPathOf(a, 0, true, 0)).toEqual({
-      sourceId: 'a',
-      path: a.motionPath,
-      editing: true,
+    const a2 = { sourceId: 'a', effect: 'motionPath', motionPath: 'M 0.1 0 L 0.2 0' }
+    const list = [a, { sourceId: 'a', effect: 'fade' }, b, a2]
+    const drawn = (row: number, src: typeof a, active = false, editing = false) => ({
+      row,
+      sourceId: src.sourceId,
+      path: src.motionPath,
+      active,
+      editing,
     })
+    expect(canvasMotionPathsOf(list, 0, true, null)).toEqual([
+      drawn(2, b),
+      drawn(3, a2),
+      drawn(0, a, true),
+    ])
+    // Edit Points belongs to the effect it was turned on for
+    expect(canvasMotionPathsOf(list, 0, true, 0).at(-1)).toEqual(drawn(0, a, true, true))
     // another path effect picked while the first is being edited is drawn, not edited
-    expect(canvasMotionPathOf(b, 1, true, 0)).toEqual({
-      sourceId: 'b',
-      path: b.motionPath,
-      editing: false,
-    })
-    expect(canvasMotionPathOf(a, 0, false, 0)).toBeNull()
-    expect(canvasMotionPathOf({ sourceId: 'a', effect: 'fade' }, 0, true, 0)).toBeNull()
-    expect(canvasMotionPathOf(undefined, -1, true, null)).toBeNull()
+    expect(canvasMotionPathsOf(list, 2, true, 0)).toEqual([
+      drawn(0, a),
+      drawn(3, a2),
+      drawn(2, b, true),
+    ])
+    // no effect picked: the paths are there to be clicked
+    expect(canvasMotionPathsOf(list, -1, true, null).map((p) => p.active)).toEqual([
+      false,
+      false,
+      false,
+    ])
+    expect(canvasMotionPathsOf(list, 0, false, 0)).toEqual([])
+  })
+
+  it('the steps of one effect draw its path once, as the step the tab is on', () => {
+    const step = { sourceId: 'a', effect: 'motionPath', motionPath: 'M 0 0 L 0.1 0' }
+    expect(canvasMotionPathsOf([step, step, step], 1, true, null)).toEqual([
+      { row: 1, sourceId: 'a', path: step.motionPath, active: true, editing: false },
+    ])
+    expect(canvasMotionPathsOf([step, step], -1, true, null).map((p) => p.row)).toEqual([0])
+  })
+})
+
+describe('an end of a motion path dragged (genoffice#3520)', () => {
+  const back = (cmds: ReturnType<typeof stretchMotionPath>) => motionPathFromPx(cmds, frame)
+
+  it('the end of a line goes where it is dropped and the start stays', () => {
+    const line = motionPathToPx('M 0 0 L 0.25 0', frame)!
+    expect(back(stretchMotionPath(line, 'end', { x: 200, y: 350 }))).toBe('M 0 0 L 0 0.5')
+    expect(back(stretchMotionPath(line, 'end', { x: 700, y: 100 }))).toBe('M 0 0 L 0.5 0')
+  })
+
+  it('the start of a line goes where it is dropped and the end stays', () => {
+    const line = motionPathToPx('M 0 0 L 0.25 0', frame)!
+    expect(back(stretchMotionPath(line, 'start', { x: 300, y: 150 }))).toBe('M 0.1 0.1 L 0.25 0')
+  })
+
+  it('a path of several points keeps its shape, turned and scaled about the other end', () => {
+    const bent = motionPathToPx('M 0 0 L 0.1 0 C 0.1 0.1 0.2 0.1 0.2 0', frame)!
+    // twice as long and a quarter turn: the end goes from 200px right of the start to 400px below it
+    const next = stretchMotionPath(bent, 'end', { x: 200, y: 500 })
+    expect(next.map((c) => c.pts.map((v) => Math.round(v)))).toEqual([
+      [200, 100],
+      [200, 300],
+      [100, 300, 100, 500, 200, 500],
+    ])
+    const ends = motionPathEnds(next)!
+    expect([ends.start.x, ends.start.y]).toEqual([200, 100])
+  })
+
+  it('a closed path has no other end to turn about: it is moved', () => {
+    const loop = motionPathToPx('M 0 0 L 0.1 0 L 0.1 0.2 Z', frame)!
+    expect(back(stretchMotionPath(loop, 'start', { x: 300, y: 50 }))).toBe(
+      'M 0.1 -0.1 L 0.2 -0.1 L 0.2 0.1 Z',
+    )
+  })
+
+  it('an end dropped onto the other end leaves the path as it was', () => {
+    const line = motionPathToPx('M 0 0 L 0.25 0', frame)!
+    expect(stretchMotionPath(line, 'end', { x: 200, y: 100 })).toEqual(line)
   })
 })
 

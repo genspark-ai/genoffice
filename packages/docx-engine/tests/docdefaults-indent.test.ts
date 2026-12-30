@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDocx } from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 const stylesXml = (pPr: string) =>
@@ -57,9 +58,9 @@ describe('pPrDefault w:ind', () => {
         withImage: true,
       }),
     )
-    expect(doc.blocks[0].type).toBe('image')
-    expect(doc.blocks[0].imageAlign).toBe('center')
-    expect(doc.blocks[0].imageParagraphIndentFirstLine).toBe(708)
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
+    expect(doc.blocks[0].format?.align).toBe('center')
+    expect(doc.blocks[0].format?.effective?.indent.firstLine).toBe(708)
   })
 
   it("the picture paragraph's own w:ind still wins", async () => {
@@ -73,7 +74,8 @@ describe('pPrDefault w:ind', () => {
         withImage: true,
       }),
     )
-    expect(doc.blocks[0].imageParagraphIndentFirstLine).toBeUndefined()
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
+    expect(doc.blocks[0].format?.effective?.indent.firstLine).toBe(0)
   })
 
   it('a floating picture positions against the column and ignores it', async () => {

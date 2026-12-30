@@ -13,7 +13,10 @@
 Word、Excel、PowerPoint、PDF ファイルを、あなたとあなたの AI が編集し、実際のファイル形式のまま保存します。</p>
 
 <p align="center"><b>新機能：</b><a href="#voice-control"><b>音声コントロール — OpenAI Skydive のような体験を、オープンソースで</b></a>。<br>
-コマンドを話しかけると、Mac・Windows・Linux で実際のファイルを編集します。実験的機能で、既定ではオフです。</p>
+コマンドを話しかけると、Mac・Windows・Linux で実際のファイルを編集します。既定ではオフです。</p>
+
+<p align="center"><b>新機能：</b><a href="#narrated-video"><b>自分でプレゼンするスライド — ナレーション付き動画とショートフィルム</b></a>。<br>
+デッキが、プリセットの声やあなた自身の声で内容を語ってくれる動画になります。どの文も、あとから編集できます。</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Word、Excel、PowerPoint、PDF ファイルを、あなたとあなたの AI �
 <p align="center">
   <a href="#download"><b>ダウンロード</b></a> ·
   <a href="#voice-control"><b>音声コントロール</b></a> ·
+  <a href="#narrated-video"><b>ナレーション付き動画</b></a> ·
   <a href="#skills"><b>スキル</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -45,7 +49,8 @@ GenOffice は、macOS・Windows・Linux で動作する、Microsoft Office に�
 - **ファイルを中身で探す。** ホーム画面では、`.docx`・`.xlsx`・`.pptx`・PDF・Markdown・HTML ファイルの名前、フォルダー、全文を、ローカルの SQLite インデックスから検索できます。CJK にも対応しています。オプションで、上位のヒットを System One の判定モデル **[TypeSafe Jev](https://typesafe.ai/)** が並べ替え、質問に答えているファイルが先頭に来るようにします。
 - **ファイルに質問し、出典付きで答えを得る。** ドキュメントにスターを付けておくと、ホーム画面の **Ask AI** がそれらを横断して質問に答え、主張ごとに根拠となるファイルを引用するので、開いて確かめられます。
 - **キーを使うか使わないかはあなた次第。** Genspark でサインインすればキーの用意は不要です。あるいは、Claude、OpenAI、Gemini、DeepSeek、Kimi、GLM、Qwen、Doubao、MiniMax、Grok、Mistral、OpenRouter、Requesty、Opper、Cheaper Inference、Atlas Cloud、または任意の OpenAI 互換エンドポイント（ローカルサーバーを含む）向けに、自分の API キーを持ち込むこともできます。
-- **話しかけて操作。** OpenAI Skydive と同じ発想の、オープンソースで実験的な音声コントロールです。「make a three-slide deck from this」や「undo that」と話しかけると、GenOffice が開いているファイルを編集します。既定ではオフです — [音声コントロール](#voice-control)を参照してください。
+- **話しかけて操作。** OpenAI Skydive と同じ発想の、オープンソースの音声コントロールです。「make a three-slide deck from this」や「undo that」と話しかけると、GenOffice が開いているファイルを編集します。既定ではオフです — [音声コントロール](#voice-control)を参照してください。
+- **スライドだけでなく、プレゼンごと届ける。** Slides がスライドごとに台本を書いて音声を付け、字幕と、いま話している箇所を示すポインターの入った動画として書き出します — デッキをショートフィルムに再構成することもできます。[自分でプレゼンするスライド](#narrated-video)を参照してください。
 - **スクリプト化でき、エージェントからも使える。** アプリには `genoffice` コマンドラインと、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode、Windsurf 向けのスキルが同梱されているため、コーディングエージェントはウィンドウを一つも開かずに、お使いのマシン上で本物の Office ファイルを作成・変換・読み取り・編集できます。
 
 **入手方法：** [macOS](https://github.com/genspark-ai/genoffice/releases/latest)（Apple Silicon および Intel）·
@@ -73,7 +78,22 @@ GenOffice は、macOS・Windows・Linux で動作する、Microsoft Office に�
 | 利用条件     | 無料アプリ。Genspark でサインインするか、自分のモデルを使用                   | ChatGPT Pro と Business Premium |
 | 操作対象     | GenOffice で開いているドキュメントと、macOS・Windows 上の他のアプリケーション | Mac 上のアプリケーション        |
 
-**実験的機能で、既定ではオフです。** **Settings › General › Experimental › Voice control** でオンにすると、タブバーにマイクボタンが表示されます。話しかけるか、同じコマンドを音声ウィンドウに入力します。Genspark にサインインしている場合、音声とコマンドは Genspark に送信され、そこで認識・実行されます。サインインしていない場合は、**Settings › General › Voice control models** で自分のモデルを設定してください。各コマンドをどう実行するかはモデルが判断するため、同じ文でも毎回同じ手順になるとは限りません — 意図と違う操作になったら「undo that」と言ってください。他のアプリケーションの操作には、システムのアクセシビリティと画面収録の権限が必要で、macOS と Windows で利用できます。
+**既定ではオフです。** **Settings › Voice** でオンにすると、タブバーにマイクボタンが表示されます。話しかけるか、同じコマンドを音声ウィンドウに入力します。Genspark にサインインしている場合、音声とコマンドは Genspark に送信され、そこで認識・実行されます。サインインしていない場合は、**Settings › Voice › Voice control models** で自分のモデルを設定してください。各コマンドをどう実行するかはモデルが判断するため、同じ文でも毎回同じ手順になるとは限りません — 意図と違う操作になったら「undo that」と言ってください。他のアプリケーションの操作には、システムのアクセシビリティと画面収録の権限が必要で、macOS と Windows で利用できます。
+
+## <a id="narrated-video"></a>自分でプレゼンするスライド — ナレーション付き動画とショートフィルム
+
+**送ったデッキは、あなた抜きで相手に届きます。これからは、プレゼンも一緒に届けられます。** Slides は、発表者が各スライドで話す内容を書き、一文ずつ音声を付けて、デッキをプレゼンする `.mp4` を書き出します。スライドの下には字幕が、それぞれの文が取り上げるグラフや数字、行にはポインターが表示されます。通話の前にクライアントへ、会議に出られなかった同僚へ、あるいはそのまま投稿に — 誰も腰を据えて録音する必要はありません。
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="GenOffice Slides が Brio One という架空のエスプレッソマシンの 8 枚の新製品発表デッキからナレーション付き動画を作る様子の無音ループ再生：ナレーション設定でプリセットの声、カーソルのポインター、穏やかな音楽を選び、あるスライドの台本の一文を打ち直すとその文だけ音声が付け直され、動画を書き出し、完成した動画では文を字幕にしながらカーソルがそれぞれの文の取り上げる箇所へ動き、同じデッキから作ったショートフィルムでは主要な数字が映し出される" width="100%">
+
+ループの内容はすべてアプリの録画です。待ち時間は早送りしており、ループに音声はありません。
+
+- **ブラックボックスではなく、台本。** 各スライドの台本は、すぐ横の Script ペインにあります。文を打ち直す、文を足す、別の要素を指すようにする、AI にスライドを書き直させる — 音声が付け直されるのは、変更された文だけです。
+- **プリセットの声でも、自分の声でも。** 複数の言語に用意されたプリセットの声から選ぶか、**Settings › Voice** で録音した自分の声を使えます。速度、動画での指し示し方（カーソル、ハイライト枠、スポットライト）、字幕を表示するかどうか、BGM も選べます。
+- **1 つのデッキから 2 種類の動画。** **ナレーション付き動画**は、自分で発表するときと同じようにスライドを順に進めます。内容そのものが大事なときに。**ショートフィルム**は、デッキ全体をサウンドトラック付きの 20〜40 秒のモーションに再構成します。まず目を引く必要があるときに。
+- **デッキはデッキのまま。** 台本とナレーションは `.pptx` に保存されるので、ファイルはこれまでどおりスライドとして開き、編集し、発表できます。
+
+どちらも Slides の **Video** タブにあります。**Create Narrated Video** のあとに **Export Video**、または **Generate short film** です。音声には Genspark へのサインインが必要で、ショートフィルムは AI パネルで設定したモデルが書きます。ターミナルやエージェントからは、`genoffice slides narrate deck.pptx` で同じようにデッキに音声を付けられます — [コマンドラインとエージェントスキル](#command-line-and-agent-skill)を参照してください。
 
 ## <a id="demo"></a>デモ
 
@@ -120,7 +140,7 @@ GenOffice は、macOS・Windows・Linux で動作する、Microsoft Office に�
 </tr>
 </table>
 
-**Slide Show → Record** で、デッキにスライドごとのナレーションを吹き込めます。途中での一時停止と再開にも対応しています。吹き込んだナレーションと、そこで計測された自動的に進むタイミングは `.pptx` に保存され、PowerPoint でも同じように再生されます。
+**Slide Show → Record** で、デッキにスライドごとのナレーションを吹き込めます。途中での一時停止と再開にも対応しています。吹き込んだナレーションと、そこで計測された自動的に進むタイミングは `.pptx` に保存され、PowerPoint でも同じように再生されます。自分で吹き込む代わりにデッキへナレーションを付けてもらうには、[自分でプレゼンするスライド](#narrated-video)を参照してください。
 
 ### 4 · PDF — PDF のテキストをその場で編集し、オンデバイスで Word に変換
 

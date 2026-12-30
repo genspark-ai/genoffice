@@ -3,6 +3,7 @@ import { Dropdown } from '@genoffice/ui'
 import { NOTES_MAX, shortcutFromKey, shortcutLabel } from '../../../shared/voice-prefs'
 import {
   VOICE_SUMMON_SHORTCUT,
+  type OwnVoiceState,
   type VoicePace,
   type VoicePrefs,
   type VoicePrefsState,
@@ -12,7 +13,8 @@ import { useI18n } from '../locale'
 import { voiceUiStrings } from './i18n/strings-voice-ui'
 import { Row } from './VoiceModelsSettings'
 
-// Under the voice models: the shortcut, the pace in other applications, and what to keep in mind.
+// Under the voice models: the voice of the replies, the shortcut, the pace in other applications,
+// and what to keep in mind.
 
 const mac = navigator.platform.startsWith('Mac')
 
@@ -23,6 +25,19 @@ export function VoicePrefsSettings({ api }: { api: VoiceShellApi }) {
   // null: the box shows what is stored, a line kept by voice included
   const [notes, setNotes] = useState<string | null>(null)
   const notesFrom = useRef('')
+  const [ownVoice, setOwnVoice] = useState<OwnVoiceState | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    void api.getOwnVoice().then((loaded) => {
+      if (alive) setOwnVoice(loaded)
+    })
+    const off = api.onOwnVoiceChanged(setOwnVoice)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [api])
 
   useEffect(() => {
     let alive = true
@@ -58,6 +73,17 @@ export function VoicePrefsSettings({ api }: { api: VoiceShellApi }) {
 
   return (
     <div className="set-voice-prefs">
+      {ownVoice?.status === 'ready' && ownVoice.speaksReplies && (
+        <Row label={s.ownVoiceUse}>
+          <button
+            className="set-switch"
+            role="switch"
+            aria-checked={state.ownVoice}
+            aria-label={s.ownVoiceUse}
+            onClick={() => save({ ownVoice: !state.ownVoice })}
+          />
+        </Row>
+      )}
       <div className="set-pane-subhead set-voice-models-head">
         <h4 className="set-pane-subtitle">{s.prefsTitle}</h4>
       </div>

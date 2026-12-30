@@ -4,6 +4,7 @@ import { Link } from '@tiptap/extension-link'
 import { Paragraph } from '@tiptap/extension-paragraph'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { MAX_PASTED_IMAGE_BYTES } from '../../shared/ipc'
+import { decodePath, localImagePath } from '../../shared/local-image-path'
 import { fromRemoteImageUrl, toRemoteImageUrl } from '../../shared/remote-image-url'
 import { t } from '../i18n/locale'
 import { showToast } from '../components/toast-bus'
@@ -43,24 +44,10 @@ export function resolveImageSrc(src: string, baseDir: string | null = imageBaseD
   // Windows drive prefixes stay `C:` instead of the `C%3A` Chromium rejects
   const encodeSegment = (seg: string) => encodeURIComponent(seg).replace(/%3A/gi, ':')
   const toAssetUrl = (path: string) =>
-    `md-asset://${path.startsWith('/') ? '' : '/'}${path.replace(/\\/g, '/').split('/').map(encodeSegment).join('/')}`
-  // a Windows drive path would also match the URL-scheme regex — check it first
-  if (src.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(src)) return toAssetUrl(decodePath(src))
+    `md-asset://${path.startsWith('/') ? '' : '/'}${path.split('/').map(encodeSegment).join('/')}`
   if (/^https?:\/\//i.test(src)) return toRemoteImageUrl(src)
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return src
-  if (!baseDir) return src
-  return toAssetUrl(`${baseDir.replace(/\\/g, '/').replace(/\/$/, '')}/${decodePath(src)}`)
-}
-
-// Authored paths are often percent-encoded (`%E5%9B%BE.png`, as every
-// docx→md exporter writes CJK names); without decoding first the segment
-// encoder doubles the escapes and the handler looks up a literal `%E5…` file.
-function decodePath(path: string): string {
-  try {
-    return decodeURIComponent(path)
-  } catch {
-    return path
-  }
+  const path = localImagePath(src, baseDir)
+  return path === null ? src : toAssetUrl(path)
 }
 
 /**

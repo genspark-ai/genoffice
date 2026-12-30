@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const nl = {
-  windowTitle: 'Spraakbesturing (experimenteel)',
+  windowTitle: 'Spraakbesturing',
   takeoverBadge: 'Spraakbesturing is bezig · Esc om te stoppen',
   takeoverPaused: 'Wacht terwijl u de muis of het toetsenbord gebruikt · Esc om te stoppen',
   micTurnOn: 'Microfoon aanzetten',
@@ -15,11 +15,11 @@ export const nl = {
   micOffState: 'Microfoon uit — klik om te beginnen',
   noDocument: 'Geen document geopend',
   fastNotReady:
-    'Het snelle model is niet ingesteld. Log in bij Genspark of vul het in onder Instellingen \u203a Algemeen \u203a Modellen voor spraakbesturing.',
+    'Het snelle model is niet ingesteld. Log in bij Genspark of vul het in onder Instellingen \u203a Stem \u203a Modellen voor spraakbesturing.',
   asrNotReady:
-    'Spraakherkenning is niet ingesteld, dus alleen getypte opdrachten werken. Log in bij Genspark of vul het in onder Instellingen \u203a Algemeen \u203a Modellen voor spraakbesturing.',
+    'Spraakherkenning is niet ingesteld, dus alleen getypte opdrachten werken. Log in bij Genspark of vul het in onder Instellingen \u203a Stem \u203a Modellen voor spraakbesturing.',
   ttsNotReady:
-    'Gesproken antwoorden zijn niet ingesteld, dus antwoorden verschijnen alleen als tekst. Log in bij Genspark of vul ze in onder Instellingen \u203a Algemeen \u203a Modellen voor spraakbesturing.',
+    'Gesproken antwoorden zijn niet ingesteld, dus antwoorden verschijnen alleen als tekst. Log in bij Genspark of vul ze in onder Instellingen \u203a Stem \u203a Modellen voor spraakbesturing.',
   micDenied: 'Toegang tot de microfoon is geweigerd.',
   micMissing: 'Er is geen microfoon gevonden. Sluit er een aan en probeer het opnieuw.',
   micBusy: 'De microfoon kon niet worden geopend. Mogelijk gebruikt een andere app hem.',
@@ -37,6 +37,7 @@ export const nl = {
   send: 'Verzenden',
   stop: 'Huidige taak stoppen',
   clear: 'Gesprek wissen',
+  openSettings: 'Instellingen voor spraakbesturing',
   stopped: 'Gestopt.',
   done: 'Klaar.',
   nothingDone: 'Er is niets gewijzigd. Probeer het anders te zeggen.',
@@ -91,4 +92,34 @@ export const nl = {
   notes: 'Onthouden',
   notesHint:
     'Wordt bij elke opdracht gevolgd: hoe je wordt aangesproken, de antwoordtaal, de apps die je verkiest. Zeg “onthoud…” om met je stem een regel toe te voegen.',
+  ownVoice: 'Mijn stem',
+  ownVoiceDesc:
+    'Neem jezelf op terwijl je de tekst hieronder voorleest, en Genspark maakt er je eigen stem van, voor gesproken antwoorden en het inspreken van dia’s.',
+  ownVoiceReady: 'Je stem is klaar voor gesproken antwoorden en het inspreken van dia’s.',
+  ownVoiceLost:
+    'Je stem is niet meer beschikbaar, dus voorlopig wordt de standaardstem gebruikt. Neem hem opnieuw op.',
+  ownVoiceSignIn: 'Meld je aan bij Genspark om je eigen stem op te nemen.',
+  ownVoiceUse: 'Antwoorden met mijn stem uitspreken',
+  ownVoiceCurrent: 'Huidige stem',
+  ownVoiceListen: 'Beluisteren',
+  ownVoiceStopListening: 'Stoppen',
+  ownVoiceReplace: 'Opnieuw opnemen',
+  ownVoiceDelete: 'Verwijderen',
+  ownVoiceReadThis: 'Lees dit op een rustige plek hardop voor in je gewone tempo:',
+  ownVoiceScript:
+    'Hallo allemaal, wat fijn om jullie te ontmoeten. Ik houd van lezen en wandelen, en ik drink graag koffie met vrienden terwijl we bijpraten. Het is vandaag mooi weer, de zon schijnt en er zijn meer mensen op straat dan gisteren. Om drie uur vanmiddag heb ik een vergadering en daarna wil ik fruit en melk kopen in de supermarkt. Ik wens jullie een fijne dag. Tot de volgende keer.',
+  ownVoiceNew: 'Nieuwe stem opnemen',
+  ownVoiceCost: 'Gebruik alleen je eigen stem. Het maken van een stem kost Genspark-credits.',
+  ownVoiceRecord: 'Opname starten',
+  ownVoiceLanguage: 'Voorleestaal',
+  ownVoiceRecording: 'Opnemen, {seconds} s',
+  ownVoiceStop: 'Opname stoppen',
+  ownVoiceSample: 'Opname klaar',
+  ownVoiceMaking: 'Je stem wordt gemaakt…',
+  ownVoiceAgain: 'Opnieuw beginnen',
+  ownVoiceMake: 'Mijn stem maken',
+  ownVoiceTooShort: 'De opname is te kort. Er is minstens 10 seconden nodig.',
+  ownVoiceBadFile: 'Deze audio kan niet worden gelezen.',
+  ownVoiceNoPreview: 'De stem kan nu niet worden afgespeeld. Probeer het later opnieuw.',
+  ownVoicePreviewText: 'Hallo, dit is mijn stem. Klinkt hij zoals ik?',
 } satisfies Record<keyof typeof zh, string>

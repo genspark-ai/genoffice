@@ -7,13 +7,15 @@ import { PaperSizeDialog } from './PaperSizeDialog'
 import { useI18n, type StringKey } from '../i18n/locale'
 import type { ActionCommandId } from '../../shared/commands'
 import { type PageMarginsPayload } from '../commands/menu-commands'
+import { equalColumns, isUnequalPreset, unequalPresetValue } from './ColumnsDialog'
 import { RbCommand, RibbonCommandContext, useRibbonCommand, useRunCommand } from './ribbon-command'
 import { textDirectionContext } from '../commands/text-direction'
 import { ArrangeGroup } from './ribbon-arrange-group'
 import { useMeasurement } from '../use-measurement'
 import { selectedParagraphRanges, type MultiSelectRange } from '../editor/multi-select'
 import { IconCaret } from './icons'
-import { WordIcon } from './word-icons'
+import { WordIcon, type WordIconName } from './word-icons'
+import { directionIcon } from './word-icons-menu'
 
 import { TabProps, activeParaAttrs, setParaAttrs, toggleDropdown } from './ribbon-tabs'
 
@@ -21,6 +23,7 @@ import { TabProps, activeParaAttrs, setParaAttrs, toggleDropdown } from './ribbo
 export const MARGIN_PRESETS: Array<{
   key: string
   nameKey: StringKey
+  icon: WordIconName
   top: number
   right: number
   bottom: number
@@ -30,6 +33,7 @@ export const MARGIN_PRESETS: Array<{
   {
     key: 'normal',
     nameKey: 'ribbonMarginNormal',
+    icon: 'marginNormal',
     top: 1440,
     right: 1440,
     bottom: 1440,
@@ -38,6 +42,7 @@ export const MARGIN_PRESETS: Array<{
   {
     key: 'narrow',
     nameKey: 'ribbonMarginNarrow',
+    icon: 'marginNarrow',
     top: 720,
     right: 720,
     bottom: 720,
@@ -46,6 +51,7 @@ export const MARGIN_PRESETS: Array<{
   {
     key: 'moderate',
     nameKey: 'ribbonMarginModerate',
+    icon: 'marginModerate',
     top: 1440,
     right: 1080,
     bottom: 1440,
@@ -54,6 +60,7 @@ export const MARGIN_PRESETS: Array<{
   {
     key: 'wide',
     nameKey: 'ribbonMarginWide',
+    icon: 'marginWide',
     top: 1440,
     right: 2880,
     bottom: 1440,
@@ -62,6 +69,7 @@ export const MARGIN_PRESETS: Array<{
   {
     key: 'mirrored',
     nameKey: 'ribbonMarginMirrored',
+    icon: 'marginMirrored',
     top: 1440,
     right: 1440,
     bottom: 1440,
@@ -71,6 +79,7 @@ export const MARGIN_PRESETS: Array<{
   {
     key: 'office2003',
     nameKey: 'ribbonMarginOffice2003',
+    icon: 'marginNormal',
     top: 1440,
     right: 1800,
     bottom: 1440,
@@ -313,17 +322,19 @@ export function LayoutTab({
               <span>{t('ribbonTextDirection')}</span>
             </button>
             {dropdown === 'textdirection' && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
                 {textDirection.choices.map(({ value, label }) => (
                   <button
                     key={value}
                     className={textDirection.current === value ? 'active' : ''}
                     onClick={() => pick('format-text-direction', value)}
                   >
+                    <WordIcon name={directionIcon(label)} />
                     {t(label)}
                   </button>
                 ))}
                 <button onClick={() => pick('format-text-direction')}>
+                  <WordIcon name="layoutTextDirection" size={16} />
                   {t('ribbonTextDirectionOptions')}
                 </button>
               </div>
@@ -348,7 +359,7 @@ export function LayoutTab({
               <span>{t('ribbonMargins')}</span>
             </button>
             {dropdown === 'margins' && section && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
                 {(() => {
                   const storedLastCustom = readLastCustomMargins()
                   const lastCustom =
@@ -363,6 +374,7 @@ export function LayoutTab({
                           className={marginsActive(lastCustom) ? 'active' : ''}
                           onClick={() => pickMargins(lastCustom)}
                         >
+                          <WordIcon name="marginCustom" />
                           <b>{t('ribbonMarginLastCustom')}</b>
                           <span>{marginCaption(lastCustom)}</span>
                         </button>
@@ -374,6 +386,7 @@ export function LayoutTab({
                           disabled={!marginsFitPage(m, section.pageWidth, section.pageHeight)}
                           onClick={() => pickMargins(m, !!m.mirror)}
                         >
+                          <WordIcon name={m.icon} />
                           <b>{t(m.nameKey)}</b>
                           <span>{marginCaption(m)}</span>
                         </button>
@@ -384,6 +397,7 @@ export function LayoutTab({
                           setMarginDialog(true)
                         }}
                       >
+                        <WordIcon name="marginCustom" />
                         <b>{t('ribbonMarginCustom')}</b>
                       </button>
                     </>
@@ -406,13 +420,14 @@ export function LayoutTab({
               <span>{t('ribbonOrientation')}</span>
             </button>
             {dropdown === 'orient' && section && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
                 <button
                   className={section.orientation === 'portrait' ? 'active' : ''}
                   onClick={() =>
                     section.orientation !== 'portrait' && pick('page-orientation', 'portrait')
                   }
                 >
+                  <WordIcon name="pagePortrait" />
                   <b>{t('ribbonPortrait')}</b>
                 </button>
                 <button
@@ -421,6 +436,7 @@ export function LayoutTab({
                     section.orientation !== 'landscape' && pick('page-orientation', 'landscape')
                   }
                 >
+                  <WordIcon name="pageLandscape" />
                   <b>{t('ribbonLandscape')}</b>
                 </button>
               </div>
@@ -440,7 +456,7 @@ export function LayoutTab({
               <span>{t('ribbonPaperSize')}</span>
             </button>
             {dropdown === 'paper' && section && (
-              <div data-rb-panel="" className="layout-menu layout-menu-scroll">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu layout-menu-scroll">
                 {(() => {
                   const activeKey = paperSizeKeyOf(section.pageWidth, section.pageHeight)
                   return PAPER_SIZES.map((p) => (
@@ -449,6 +465,7 @@ export function LayoutTab({
                       className={activeKey === p.key ? 'active' : ''}
                       onClick={() => pick('page-size', `${p.w},${p.h}`)}
                     >
+                      <WordIcon name={p.key.startsWith('env') ? 'envelope' : 'pagePortrait'} />
                       <b>{p.name}</b>
                       <span>{paperSizeCaption(p.w, p.h, format)}</span>
                     </button>
@@ -460,6 +477,7 @@ export function LayoutTab({
                     setPaperDialog(true)
                   }}
                 >
+                  <WordIcon name="layoutSize" size={16} />
                   <b>{t('ribbonMorePaperSizes')}</b>
                 </button>
               </div>
@@ -479,13 +497,16 @@ export function LayoutTab({
               <span>{t('ribbonColumns')}</span>
             </button>
             {dropdown === 'columns' && section && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
                 {[1, 2, 3].map((n) => (
                   <button
                     key={n}
-                    className={section.columns === n ? 'active' : ''}
+                    className={section.columns === n && equalColumns(section) ? 'active' : ''}
                     onClick={() => pick('page-columns', String(n))}
                   >
+                    <WordIcon
+                      name={n === 1 ? 'columnsOne' : n === 2 ? 'columnsTwo' : 'columnsThree'}
+                    />
                     {n === 1
                       ? t('ribbonOneColumn')
                       : n === 2
@@ -493,6 +514,25 @@ export function LayoutTab({
                         : t('ribbonThreeColumns')}
                   </button>
                 ))}
+                {(['left', 'right'] as const).map((kind) => {
+                  const value = unequalPresetValue(kind, section)
+                  return (
+                    <button
+                      key={kind}
+                      className={isUnequalPreset(kind, section) ? 'active' : ''}
+                      disabled={!value}
+                      onClick={() => pick('columns-settings', JSON.stringify(value))}
+                    >
+                      <WordIcon name={kind === 'left' ? 'columnsLeft' : 'columnsRight'} />
+                      {t(kind === 'left' ? 'ribbonColLeft' : 'ribbonColRight')}
+                    </button>
+                  )
+                })}
+                <div className="rb-menu-sep" />
+                <button onClick={() => pick('format-columns')}>
+                  <WordIcon name="columnsTwo" />
+                  {t('ribbonMoreColumns')}
+                </button>
               </div>
             )}
           </div>
@@ -510,34 +550,41 @@ export function LayoutTab({
               <span>{t('ribbonBreaks')}</span>
             </button>
             {dropdown === 'sectbreak' && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
                 <div className="layout-menu-head">{t('ribbonBreaksPageGroup')}</div>
                 <button onClick={() => pick('insert-page-break')}>
+                  <WordIcon name="breakPage" />
                   <b>{t('ribbonBreakPage')}</b>
                   <span>{t('ribbonBreakPageDesc')}</span>
                 </button>
                 <button onClick={() => pick('insert-column-break')}>
+                  <WordIcon name="breakColumn" />
                   <b>{t('ribbonBreakColumn')}</b>
                   <span>{t('ribbonBreakColumnDesc')}</span>
                 </button>
                 <button onClick={() => pick('insert-text-wrapping-break')}>
+                  <WordIcon name="breakTextWrapping" />
                   <b>{t('ribbonBreakTextWrapping')}</b>
                   <span>{t('ribbonBreakTextWrappingDesc')}</span>
                 </button>
                 <div className="layout-menu-head">{t('ribbonSectionBreak')}</div>
                 <button onClick={() => pick('insert-section-break', 'nextPage')}>
+                  <WordIcon name="breakNextPage" />
                   <b>{t('ribbonBreakNextPage')}</b>
                   <span>{t('ribbonBreakNextPageDesc')}</span>
                 </button>
                 <button onClick={() => pick('insert-section-break', 'continuous')}>
+                  <WordIcon name="breakContinuous" />
                   <b>{t('ribbonBreakContinuous')}</b>
                   <span>{t('ribbonBreakContinuousDesc')}</span>
                 </button>
                 <button onClick={() => pick('insert-section-break', 'evenPage')}>
+                  <WordIcon name="breakEvenPage" />
                   <b>{t('ribbonBreakEvenPage')}</b>
                   <span>{t('ribbonBreakEvenPageDesc')}</span>
                 </button>
                 <button onClick={() => pick('insert-section-break', 'oddPage')}>
+                  <WordIcon name="breakOddPage" />
                   <b>{t('ribbonBreakOddPage')}</b>
                   <span>{t('ribbonBreakOddPageDesc')}</span>
                 </button>

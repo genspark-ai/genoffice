@@ -33,6 +33,26 @@ export const CHART_PALETTES: Record<string, readonly string[]> = {
   gray: ['#404040', '#7f7f7f', '#a6a6a6', '#bfbfbf', '#d0cece', '#595959'],
 }
 
+/// Default colours of a new sparkline: its line or bars, and the bars below zero.
+export const SPARKLINE_COLOR = '#376092'
+export const SPARKLINE_NEGATIVE_COLOR = '#d00000'
+
+/// Quick Layout: the legend's place and the data labels, set together.
+export interface ChartLayoutPreset {
+  readonly legend: 'right' | 'top' | 'bottom' | 'none'
+  readonly dataLabels: (typeof CHART_LABEL_COMMANDS)[number]
+}
+/// Keyed by command; the labels follow the chart family (pie or axis charts).
+export function chartLayoutPresets(isPie: boolean): Record<string, ChartLayoutPreset> {
+  const dataLabels = isPie ? 'category-percent' : 'value'
+  return {
+    'chart-layout:1': { legend: 'right', dataLabels },
+    'chart-layout:2': { legend: 'top', dataLabels },
+    'chart-layout:3': { legend: 'bottom', dataLabels: 'none' },
+    'chart-layout:4': { legend: 'none', dataLabels },
+  }
+}
+
 export const initialSnapshot: WorkbookSnapshot = {
   revision: 0,
   sheets: [

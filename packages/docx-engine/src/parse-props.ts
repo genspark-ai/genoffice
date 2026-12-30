@@ -759,7 +759,8 @@ export function onlyXeFields(xml: string): boolean {
   if (!deletedFieldsWhole(xml) || hasDeletionInsideField(xml)) return false
   // an instruction-less field stays editable unless it nests another field,
   // which the empty-instruction run could not carry through a save
-  if (instrs.some((text) => text.trim() === '') && fieldsNested(xml)) return false
+  const nested = fieldsNested(xml)
+  if (nested && instrs.some((text) => text.trim() === '')) return false
   const simpleOk = simple.every((raw) => {
     const text = decodeEntities(raw!)
     return (
@@ -784,6 +785,7 @@ export function onlyXeFields(xml: string): boolean {
       /^\s*REF\s/.test(text) ||
       ZOTERO_INLINE_FIELD_RE.test(text) ||
       SIMPLE_INLINE_FIELD_RE.test(text) ||
+      (!nested && FORMULA_FIELD_RE.test(text)) ||
       MERGEFIELD_INSTR_RE.test(text) ||
       CITATION_FIELD_RE.test(text) ||
       (mergeIfs &&

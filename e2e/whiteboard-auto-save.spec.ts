@@ -27,12 +27,19 @@ test('a board with auto save on writes its changes to its file when the window l
     // a change to the board: one more rectangle, drawn clear of the palettes
     let drawn = 0
     const draw = async () => {
-      await board.getByRole('button', { name: 'Rectangle (R)' }).click()
+      await board.locator('.tools button[aria-label="Shapes"]').click()
+      await board
+        .locator('.popup-shapes')
+        .getByRole('button', { name: 'Rectangle', exact: true })
+        .click()
       const x = 420 + drawn * 160
       await board.mouse.move(x, 260)
       await board.mouse.down()
       await board.mouse.move(x + 120, 340, { steps: 4 })
       await board.mouse.up()
+      // drawn, it waits for its words
+      await expect(board.locator('.text-editor')).toBeFocused()
+      await board.keyboard.press('Escape')
       drawn += 1
       await expect(board.locator('[data-shape]')).toHaveCount(drawn)
     }

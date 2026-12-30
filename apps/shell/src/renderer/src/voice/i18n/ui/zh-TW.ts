@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const zhTW = {
-  windowTitle: '語音控制（實驗性）',
+  windowTitle: '語音控制',
   takeoverBadge: '語音控制正在操作 · 按 Esc 停止',
   takeoverPaused: '你在操作，語音控制先等著 · 按 Esc 停止',
   micTurnOn: '開啟麥克風',
@@ -15,11 +15,11 @@ export const zhTW = {
   micOffState: '麥克風已關閉，點按即可開始',
   noDocument: '沒有開啟的文件',
   fastNotReady:
-    '快速模型尚未設定。請登入 Genspark，或到 設定 \u203a 一般 \u203a 語音控制模型 填寫。',
+    '快速模型尚未設定。請登入 Genspark，或到 設定 \u203a 語音 \u203a 語音控制模型 填寫。',
   asrNotReady:
-    '語音辨識尚未設定，目前只能輸入文字指令。請登入 Genspark，或到 設定 \u203a 一般 \u203a 語音控制模型 填寫。',
+    '語音辨識尚未設定，目前只能輸入文字指令。請登入 Genspark，或到 設定 \u203a 語音 \u203a 語音控制模型 填寫。',
   ttsNotReady:
-    '語音回覆尚未設定，回覆只會以文字顯示。請登入 Genspark，或到 設定 \u203a 一般 \u203a 語音控制模型 填寫。',
+    '語音回覆尚未設定，回覆只會以文字顯示。請登入 Genspark，或到 設定 \u203a 語音 \u203a 語音控制模型 填寫。',
   micDenied: '麥克風存取權限遭拒。',
   micMissing: '找不到麥克風。請接上麥克風後再試一次。',
   micBusy: '無法開啟麥克風，可能正由其他應用程式使用。',
@@ -36,6 +36,7 @@ export const zhTW = {
   send: '傳送',
   stop: '停止目前的工作',
   clear: '清除對話',
+  openSettings: '語音控制設定',
   stopped: '已停止。',
   done: '已完成。',
   nothingDone: '沒有做任何變更，請換個說法再試一次。',
@@ -85,4 +86,33 @@ export const zhTW = {
   notes: '需要記住的事',
   notesHint:
     '每個指令都會照著做：怎麼稱呼你、用什麼語言回答、習慣用哪些應用程式。說「記住……」也能用語音加一條。',
+  ownVoice: '我的聲音',
+  ownVoiceDesc:
+    '朗讀下面這段話錄一段音，Genspark 會據此產生你自己的聲音，可用於語音回覆和簡報講解配音。',
+  ownVoiceReady: '你的聲音已就緒，可用於語音回覆和簡報講解配音。',
+  ownVoiceLost: '你的聲音已經失效，相關功能暫時改用預設聲音。請重新錄製。',
+  ownVoiceSignIn: '登入 Genspark 後可以錄製自己的聲音。',
+  ownVoiceUse: '用我的聲音播報回覆',
+  ownVoiceCurrent: '目前聲音',
+  ownVoiceListen: '試聽',
+  ownVoiceStopListening: '停止試聽',
+  ownVoiceReplace: '重新錄製',
+  ownVoiceDelete: '刪除',
+  ownVoiceReadThis: '請在安靜的地方，用平常的語速朗讀：',
+  ownVoiceScript:
+    '大家好，很高興認識你們。我平時喜歡讀書和散步，也喜歡和朋友一起喝咖啡聊天。今天天氣不錯，陽光很好，街上的人比昨天多了一些。下午三點我有一個會議，結束以後打算去超市買些水果和牛奶。希望你今天過得愉快，我們下次再見。',
+  ownVoiceNew: '錄製新的聲音',
+  ownVoiceCost: '只能使用你本人的聲音。產生聲音會消耗 Genspark 點數。',
+  ownVoiceRecord: '開始錄音',
+  ownVoiceLanguage: '朗讀語言',
+  ownVoiceRecording: '正在錄音 {seconds} 秒',
+  ownVoiceStop: '停止錄音',
+  ownVoiceSample: '錄音已就緒',
+  ownVoiceMaking: '正在產生你的聲音…',
+  ownVoiceAgain: '重錄',
+  ownVoiceMake: '產生我的聲音',
+  ownVoiceTooShort: '錄音太短，至少需要 10 秒。',
+  ownVoiceBadFile: '無法讀取這段音訊。',
+  ownVoiceNoPreview: '暫時無法試聽，請稍後再試。',
+  ownVoicePreviewText: '你好，這是我的聲音，聽起來像我嗎？',
 } satisfies Record<keyof typeof zh, string>

@@ -6,7 +6,12 @@
  */
 import type { Editor } from '@tiptap/core'
 import { insertImageFromDataUrl } from '../components/ribbon-tabs'
-import { REDRAWN_PICTURE_MIMES, storablePictureUrl } from './picture-decode'
+import {
+  imageFileUrl,
+  REDRAWN_PICTURE_MIMES,
+  storablePicture,
+  type StorablePicture,
+} from './picture-decode'
 import {
   beginForeignPaste,
   defaultPasteMode,
@@ -70,17 +75,11 @@ export async function clipboardHasPicture(): Promise<boolean> {
   }
 }
 
-/** the picture on the clipboard as a data URL; null when it holds none */
-export async function readClipboardPicture(): Promise<string | null> {
+/** the picture on the clipboard in a form the save can write; null when it holds none */
+export async function readClipboardPicture(): Promise<StorablePicture | null> {
   const image = await clipboardPictureBlob()
-  if (!image) return null
-  const url = await new Promise<string | null>((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
-    reader.onerror = () => resolve(null)
-    reader.readAsDataURL(image)
-  })
-  return url && storablePictureUrl(url)
+  const url = image && (await imageFileUrl(image))
+  return url ? storablePicture(url) : null
 }
 
 function clipboardEvent(html: string | null, text: string): ClipboardEvent {
@@ -103,13 +102,7 @@ function htmlText(html: string): string {
 }
 
 function insertBlobImage(editor: Editor, blob: Blob): void {
-  const reader = new FileReader()
-  reader.onload = () => {
-    if (typeof reader.result === 'string') {
-      void insertImageFromDataUrl(editor, reader.result, 'Image (pasted)')
-    }
-  }
-  reader.readAsDataURL(blob)
+  void imageFileUrl(blob).then((url) => insertImageFromDataUrl(editor, url ?? '', 'Image (pasted)'))
 }
 
 /**

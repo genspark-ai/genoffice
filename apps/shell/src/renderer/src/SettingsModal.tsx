@@ -3,13 +3,15 @@ import type { ReactNode } from 'react'
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
+  AI_REPLY_STYLES,
+  AI_REPLY_STYLE_LABELS,
   DEFAULT_AI_PANEL_PREFS,
   Dropdown,
   NumberSpin,
   aiPanelFontPx,
   clampAiCustomFontSize,
 } from '@genoffice/ui'
-import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@genoffice/ui'
+import type { AiFontSize, AiPanelPrefs, AiPanelSide, AiReplyStyle } from '@genoffice/ui'
 import { getProviderAdapter, liveModelList, thinkingShapeFor } from '@genoffice/ai-provider/browser'
 import type {
   DecisionEndpoint,
@@ -205,13 +207,14 @@ function CustomFontSizeInput({
 }
 
 export type SectionId =
-  'account' | 'aiModel' | 'aiMedia' | 'general' | 'integrations' | 'skills' | 'about'
+  'account' | 'aiModel' | 'aiMedia' | 'general' | 'voice' | 'integrations' | 'skills' | 'about'
 
 const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
   { id: 'account', labelKey: 'setSecAccount' },
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiMedia', labelKey: 'setSecAiMedia' },
   { id: 'general', labelKey: 'setSecGeneral' },
+  { id: 'voice', labelKey: 'setSecVoice' },
   { id: 'integrations', labelKey: 'setSecIntegrations' },
   { id: 'skills', labelKey: 'setSecSkills' },
   { id: 'about', labelKey: 'setSecAbout' },
@@ -287,6 +290,27 @@ function SectionIcon({ id }: { id: SectionId }) {
           strokeWidth="1.3"
           strokeLinecap="round"
           strokeLinejoin="round"
+        />
+      </svg>
+    )
+  }
+  if (id === 'voice') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect
+          x="5.8"
+          y="1.8"
+          width="4.4"
+          height="7.6"
+          rx="2.2"
+          stroke="currentColor"
+          strokeWidth="1.3"
+        />
+        <path
+          d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
         />
       </svg>
     )
@@ -1408,6 +1432,7 @@ function AiMediaPane({
               search.provider === 'genspark'
                 ? ''
                 : (search.providers[search.provider]?.apiKey ?? ''),
+            baseUrl: search.provider === 'gensearch' ? search.providers.gensearch.baseUrl : '',
           }) ?? Promise.resolve(fallback),
       ],
       ['image', () => vendorCheck(media.imageProvider)],
@@ -1693,8 +1718,8 @@ function AiMediaPane({
   }
 
   const searchMeta = searchCatalog.find((m) => m.id === search.provider)
-  const searchKey =
-    search.provider === 'genspark' ? '' : (search.providers[search.provider]?.apiKey ?? '')
+  const keyedSearchProvider = search.provider === 'genspark' ? null : search.provider
+  const searchKey = keyedSearchProvider ? (search.providers[keyedSearchProvider]?.apiKey ?? '') : ''
 
   return (
     <>
@@ -1719,23 +1744,43 @@ function AiMediaPane({
         <div className="set-field-desc set-ai-note">
           {search.provider === 'genspark'
             ? t('setAiSearchGensparkHint')
-            : search.provider === 'parallel'
-              ? t('setAiSearchParallelHint')
-              : search.provider === 'keenable'
-                ? t('setAiSearchKeenableHint')
-                : search.provider === 'serply'
-                  ? t('setAiSearchSerplyHint')
-                  : search.provider === 'searchapi'
-                    ? t('setAiSearchSearchApiHint')
-                    : searchMeta?.imageSearch
-                      ? t('setAiSearchSerperHint')
-                      : t('setAiSearchTavilyHint')}
+            : search.provider === 'gensearch'
+              ? t('setAiSearchGenSearchHint')
+              : search.provider === 'parallel'
+                ? t('setAiSearchParallelHint')
+                : search.provider === 'keenable'
+                  ? t('setAiSearchKeenableHint')
+                  : search.provider === 'serply'
+                    ? t('setAiSearchSerplyHint')
+                    : search.provider === 'searchapi'
+                      ? t('setAiSearchSearchApiHint')
+                      : searchMeta?.imageSearch
+                        ? t('setAiSearchSerperHint')
+                        : t('setAiSearchTavilyHint')}
         </div>
-        {search.provider !== 'genspark' &&
+        {search.provider === 'gensearch' &&
+          textRow(
+            'set-ai-search-gensearch-url',
+            'setAiSearchGenSearchUrl',
+            search.providers.gensearch.baseUrl ?? '',
+            'http://127.0.0.1:8199',
+            (v) =>
+              setSearch({
+                ...search,
+                providers: {
+                  ...search.providers,
+                  gensearch: { ...search.providers.gensearch, baseUrl: v },
+                },
+              }),
+          )}
+        {keyedSearchProvider &&
           keyRow('set-ai-search-key', searchKey, searchMeta?.keyPlaceholder ?? 'API Key', (v) =>
             setSearch({
               ...search,
-              providers: { ...search.providers, [search.provider]: { apiKey: v } },
+              providers: {
+                ...search.providers,
+                [keyedSearchProvider]: { ...search.providers[keyedSearchProvider], apiKey: v },
+              },
             }),
           )}
       </section>
@@ -1925,6 +1970,7 @@ export function SettingsModal({
   target,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
+  const replyStyleLabels = AI_REPLY_STYLE_LABELS[lang] ?? AI_REPLY_STYLE_LABELS.en
   const [section, setSection] = useState<SectionId>(target?.section ?? 'account')
   const navRef = useRef<HTMLElement | null>(null)
   const navPill = useSlidingIndicator(navRef, '.set-nav-item.active', section)
@@ -2406,6 +2452,21 @@ export function SettingsModal({
                 </div>
                 <div className="set-field">
                   <div className="set-field-text">
+                    <label className="set-field-label">{replyStyleLabels.title}</label>
+                  </div>
+                  <Dropdown
+                    className="set-dd"
+                    value={aiPrefs.replyStyle}
+                    ariaLabel={replyStyleLabels.title}
+                    options={AI_REPLY_STYLES.map((style) => ({
+                      value: style,
+                      label: replyStyleLabels[style],
+                    }))}
+                    onPick={(v) => updateAiPrefs({ replyStyle: v as AiReplyStyle })}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
                     <div className="set-field-stack">
                       <div className="set-field-label">{t('setAiSpellcheck')}</div>
                       <div className="set-field-desc">{t('setAiSpellcheckDesc')}</div>
@@ -2717,9 +2778,9 @@ export function SettingsModal({
                     }}
                   />
                 </div>
-                <VoiceSettingsSection t={t} />
               </>
             )}
+            {section === 'voice' && <VoiceSettingsSection t={t} languages={LANG_OPTIONS} />}
             {section === 'integrations' && (
               <IntegrationsPane t={t} onStatus={(st) => onSkillUpdateDue?.(skillUpdateDue(st))} />
             )}

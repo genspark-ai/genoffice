@@ -120,7 +120,11 @@ test.describe('voice control on a whiteboard', () => {
     ])
     const { launched, board, voice, log } = await start(model.url, 'voice-board-drag')
     try {
-      await board.getByRole('button', { name: 'Rectangle (R)' }).click()
+      await board.locator('.tools button[aria-label="Shapes"]').click()
+      await board
+        .locator('.popup-shapes')
+        .getByRole('button', { name: 'Rectangle', exact: true })
+        .click()
       await say(voice, 'Draw a rectangle')
       await expect.poll(async () => (await log('command')).length, { timeout: 30_000 }).toBe(1)
       expect((await log('command'))[0]!.actions).toMatchObject([{ tool: 'drag_screen', ok: true }])
@@ -166,7 +170,11 @@ test.describe('voice control on a whiteboard', () => {
     ])
     const { launched, board, voice, log } = await start(model.url, 'voice-board-drag-out')
     try {
-      await board.getByRole('button', { name: 'Rectangle (R)' }).click()
+      await board.locator('.tools button[aria-label="Shapes"]').click()
+      await board
+        .locator('.popup-shapes')
+        .getByRole('button', { name: 'Rectangle', exact: true })
+        .click()
       await say(voice, 'Draw a rectangle')
       await expect.poll(async () => (await log('command')).length, { timeout: 30_000 }).toBe(1)
       expect((await log('command'))[0]!.actions).toMatchObject([{ tool: 'drag_screen', ok: false }])

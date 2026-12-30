@@ -2,8 +2,8 @@
  * The card a tab shows once the pointer has rested on it: the file's whole
  * name, and nothing else unless another open tab has the same name — then the
  * folder that tells the two apart (shared/tab-names.ts). With the strip
- * narrowed to two characters or to icons, the name is nowhere else to be read;
- * a tab that already shows its whole name has no card.
+ * narrowed to two characters or to icons, the name is nowhere else to be read.
+ * Every document tab has a card, whether or not its name is cut.
  *
  * The strip's page cannot draw it — the editors are views painted over
  * everything below the strip — so the main process shows it in a small window

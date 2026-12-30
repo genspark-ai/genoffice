@@ -300,6 +300,10 @@ test('Insert > Icons lists icons by category and search and inserts the picked o
     await insert.click()
     await expect(dialog).toBeHidden()
     await expect(page.locator(PICTURES)).toHaveCount(2)
+    // the last icon is left selected, as Word leaves it
+    await expect(page.locator(PICTURES).nth(1).locator('xpath=..')).toHaveClass(
+      /ProseMirror-selectednode/,
+    )
     await expect
       .poll(() => pictureSizes(page))
       .toEqual([
@@ -319,7 +323,8 @@ test('Insert > Icons lists icons by category and search and inserts the picked o
     await expect(page.locator(PICTURES)).toHaveCount(0)
     await page.keyboard.press('ControlOrMeta+Shift+z')
     await expect(page.locator(PICTURES)).toHaveCount(2)
-    // both icons sit in the paragraph the caret was in, side by side, and typing goes on after them
+    // both icons sit in the paragraph the caret was in, side by side; past the selected one typing goes on after them
+    await page.keyboard.press('ArrowRight')
     await page.keyboard.type('cherry')
     const lines = () =>
       page.evaluate(

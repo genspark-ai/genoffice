@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildAnchoredTextboxParagraphXml } from '../src/generate'
 import { parseDocx } from '../src/parse'
 import { IMAGE_PARAGRAPH_XML, buildDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const withPPr = (pPr: string) => IMAGE_PARAGRAPH_XML.replace('<w:p>', `<w:p>${pPr}`)
 
@@ -43,7 +44,7 @@ describe('page break ahead of the visible text of a field paragraph', () => {
 })
 
 describe('w:pageBreakBefore on drawing-only / textbox paragraphs', () => {
-  it('survives onto the protected image block', async () => {
+  it('survives onto the paragraph of a picture alone in its line', async () => {
     const doc = await parseDocx(
       await buildDocx({
         bodyXml:
@@ -51,7 +52,7 @@ describe('w:pageBreakBefore on drawing-only / textbox paragraphs', () => {
         withImage: true,
       }),
     )
-    expect(doc.blocks[1].type).toBe('image')
+    expect(lonePictureOf(doc.blocks[1])).toBeDefined()
     expect(doc.blocks[1].format?.pageBreakBefore).toBe(true)
   })
 
@@ -62,8 +63,9 @@ describe('w:pageBreakBefore on drawing-only / textbox paragraphs', () => {
         withImage: true,
       }),
     )
-    expect(doc.blocks[0].type).toBe('image')
-    expect(doc.blocks[0].format?.pageBreakBefore).toBeUndefined()
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
+    expect(doc.blocks[0].format?.pageBreakBefore).toBe(false)
+    expect(doc.blocks[0].format?.effective?.pageBreakBefore).toBe(false)
   })
 
   it('survives onto a textbox passthrough block', async () => {
@@ -106,8 +108,9 @@ describe('w:pageBreakBefore on drawing-only / textbox paragraphs', () => {
         withImage: true,
       }),
     )
-    expect(doc.blocks[0].type).toBe('image')
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
     expect(doc.blocks[0].format?.pageBreakBefore).toBeUndefined()
+    expect(doc.blocks[0].format?.effective?.pageBreakBefore).toBe(false)
   })
 
   it('keeps a live pageBreakBefore next to a pPrChange that lacked it', async () => {
@@ -121,6 +124,7 @@ describe('w:pageBreakBefore on drawing-only / textbox paragraphs', () => {
         withImage: true,
       }),
     )
+    expect(lonePictureOf(doc.blocks[1])).toBeDefined()
     expect(doc.blocks[1].format?.pageBreakBefore).toBe(true)
   })
 })

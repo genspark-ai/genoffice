@@ -39,7 +39,7 @@ test('the pen and the sticky note put down the look picked beside the rail, and 
     await expect(options).toHaveCount(0)
 
     await board.locator('.tools button[aria-label^="Draw"]').click()
-    await options.locator('button[aria-label="#ef4444"]').click()
+    await options.locator('button[aria-label="Red"]').click()
     await options.locator('button[aria-label="Line width 5"]').click()
     const from = at(0.6, 0.8)
     await board.mouse.move(from.x, from.y)
@@ -50,7 +50,7 @@ test('the pen and the sticky note put down the look picked beside the rail, and 
 
     await board.locator('.tools button[aria-label^="Sticky"]').click()
     await expect(options.locator('.pen-width')).toHaveCount(0)
-    await options.locator('button[aria-label="#bbf7d0"]').click()
+    await options.locator('button[aria-label="Light green"]').click()
     const spot = at(0.8, 0.3)
     await board.mouse.click(spot.x, spot.y)
     await board.keyboard.press('Escape')
@@ -74,14 +74,79 @@ test('the pen and the sticky note put down the look picked beside the rail, and 
     await board.locator('.board-header button[aria-label="Undo"]').click()
     await expect(board.locator('.board-status')).toContainText('Objects: 2')
 
-    // Enter on a title-row button presses that button; it does not open the selection's text
+    // Enter on a status-bar button presses that button; it does not open the selection's text
     await board.locator('[data-shape="a"]').click()
-    const dark = board.locator('.board-header button[aria-label="Dark Mode"]')
+    const dark = board.locator('.view-tools button[aria-label="Dark Mode"]')
     await dark.focus()
     await board.keyboard.press('Enter')
     await expect(dark).toHaveAttribute('aria-pressed', 'true')
     await expect(board.locator('.text-editor')).toHaveCount(0)
   } finally {
     await closeAndSaveVideo(launched)
+  }
+})
+
+test('the Shapes button opens every shape and shows the one in hand, and undo is left to an input method that composes', async () => {
+  test.setTimeout(120_000)
+  const dir = await mkdtemp(join(tmpdir(), 'genoffice-whiteboard-shapes-button-'))
+  const source = join(dir, 'shapes.whiteboard')
+  await writeFile(source, JSON.stringify(onePage([], 'shapes')))
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: 'whiteboard-shapes-button',
+    openFile: source,
+  })
+  try {
+    const board = await waitForPageWithUrl(launched.app, '://whiteboard/')
+    const shapes = board.locator('.tools button[data-opens="shapes"]')
+    const shot = async (name: string) => {
+      if (process.env.SHOTS) await board.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
+    }
+
+    // the cards of an empty page are put away with their close button, and stay away
+    const cards = board.locator('.start-templates')
+    await expect(cards).toBeVisible()
+    await shot('start-cards')
+    await cards.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(cards).toHaveCount(0)
+    await board.locator('.tools button[aria-label^="Sticky note"]').click()
+    await board.keyboard.press('v')
+    await expect(cards).toHaveCount(0)
+
+    // one press shows the whole library; the shape picked is the one drawn on the button
+    await shapes.click()
+    await expect(board.locator('.popup-shapes .shape-grid button')).not.toHaveCount(0)
+    await shot('shapes-panel')
+    for (const name of ['Diamond', 'Ellipse', 'Rectangle']) {
+      if (name !== 'Diamond') await shapes.click()
+      await board.locator('.popup-shapes').getByRole('button', { name, exact: true }).click()
+      await expect(board.locator('.popup-shapes')).toHaveCount(0)
+      await expect(shapes).toHaveAttribute('aria-pressed', 'true')
+      await expect(shapes.locator('.wb-shape')).toHaveCount(1)
+      if (name === 'Diamond') await shot('shape-in-hand')
+    }
+
+    const area = (await board.locator('svg.canvas').boundingBox())!
+    const at = (x: number, y: number) =>
+      [area.x + area.width * x, area.y + area.height * y] as const
+    await board.mouse.move(...at(0.6, 0.3))
+    await board.mouse.down()
+    await board.mouse.move(...at(0.75, 0.5), { steps: 5 })
+    await board.mouse.up()
+    const field = board.locator('textarea.text-editor')
+    await expect(field).toBeFocused()
+    await expect(shapes).toHaveAttribute('aria-pressed', 'false')
+    const undo = (isComposing: boolean) =>
+      field.evaluate((element, isComposing) => {
+        const keys = { key: 'z', metaKey: true, bubbles: true, cancelable: true, isComposing }
+        element.dispatchEvent(new KeyboardEvent('keydown', keys))
+      }, isComposing)
+    await undo(true)
+    await expect(field).toBeFocused()
+    await expect(board.locator('[data-shape]')).toHaveCount(1)
+    await undo(false)
+    await expect(board.locator('[data-shape]')).toHaveCount(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'whiteboard-shapes-button')
   }
 })

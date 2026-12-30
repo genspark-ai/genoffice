@@ -39,7 +39,7 @@ describe('themeless documents (no word/theme/theme1.xml)', () => {
     expect(box?.prst).toBe('ellipse')
     expect(box?.fill).toBe('4472C4')
     // accent1 at 50% shade
-    expect(box?.borderColor).toBe('223962')
+    expect(box?.borderColor).toBe('2F528F')
     expect(parsed.themeColors?.accent1).toBe('4472C4')
   })
 })

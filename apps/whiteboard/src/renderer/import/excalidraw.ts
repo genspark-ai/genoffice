@@ -1,9 +1,75 @@
-import type { ArrowShape, Point, Shape } from '../../shared/board'
+import {
+  fontName,
+  linkFrom,
+  type ArrowShape,
+  type LineEnd,
+  type Point,
+  type Shape,
+} from '../../shared/board'
 import { bounds, turnedPoint } from '../geometry'
 import { libraryShape } from '../shape-library'
 import { clampNumber, hexColor, lineThrough } from './look'
 
 type Element = Record<string, unknown>
+
+// Excalidraw's families by the number it keeps for each; the hand-drawn ones show only where installed
+const FONTS: Record<number, string> = {
+  1: 'Virgil',
+  2: 'Helvetica',
+  3: 'Cascadia Code',
+  5: 'Excalifont',
+  6: 'Nunito',
+  7: 'Lilita One',
+  8: 'Comic Shanns',
+  9: 'Liberation Sans',
+  10: 'Assistant',
+}
+
+// how the words of an element are set: family, size, and where they stand
+function wording(from: Element | undefined) {
+  if (!from) return {}
+  const family =
+    typeof from.fontFamily === 'number'
+      ? FONTS[from.fontFamily]
+      : fontName.safeParse(from.fontFamily).data
+  const align = from.textAlign
+  const stands = from.verticalAlign
+  return {
+    ...(family ? { font: family } : {}),
+    ...(typeof from.fontSize === 'number' ? { fontSize: clampNumber(from.fontSize, 1, 400) } : {}),
+    ...(align === 'left' || align === 'center' || align === 'right' ? { align } : {}),
+    ...(stands === 'top' || stands === 'bottom' ? { valign: stands } : {}),
+  }
+}
+
+// Excalidraw's arrowheads, its retired names among them, as the board's marks
+const HEADS: Record<string, LineEnd> = {
+  arrow: 'open',
+  bar: 'bar',
+  circle: 'oval',
+  dot: 'oval',
+  circle_outline: 'hollowOval',
+  triangle: 'triangle',
+  triangle_outline: 'hollowTriangle',
+  diamond: 'diamond',
+  diamond_outline: 'hollowDiamond',
+  cardinality_one: 'one',
+  cardinality_exactly_one: 'onlyOne',
+  cardinality_many: 'many',
+  cardinality_one_or_many: 'oneOrMany',
+  cardinality_zero_or_one: 'zeroOrOne',
+  cardinality_zero_or_many: 'zeroOrMany',
+  crowfoot_one: 'one',
+  crowfoot_many: 'many',
+  crowfoot_one_or_many: 'oneOrMany',
+}
+// one it has no like of is the open head
+const headOf = (value: unknown): LineEnd =>
+  typeof value === 'string' && value
+    ? Object.hasOwn(HEADS, value)
+      ? HEADS[value]
+      : 'open'
+    : 'none'
 
 const IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -88,6 +154,13 @@ export function excalidrawShapes(source: string, id: () => string): Shape[] | un
       ...(dash ? { dash } : {}),
       ...(element.locked === true ? { locked: true } : {}),
     }
+    // the element's own, or that of the words it holds
+    const opens = [element.link, held.get(own)?.link]
+      .map((address) => (typeof address === 'string' ? linkFrom(address) : undefined))
+      .find(Boolean)
+    const link = opens ? { link: opens } : {}
+    // 0 to 100, of the whole element; the board lets its fill through
+    const seen = typeof element.opacity === 'number' ? clampNumber(element.opacity, 0, 100) : 100
     if (type === 'arrow' || type === 'line' || type === 'freedraw') {
       const path = pathOf(element)
       if (path.length < 2) return []
@@ -134,8 +207,8 @@ export function excalidrawShapes(source: string, id: () => string): Shape[] | un
       } as ArrowShape
       return [
         lineThrough(arrow, thinned(path, 64), {
-          start: type === 'arrow' && Boolean(element.startArrowhead),
-          end: type === 'arrow' && Boolean(element.endArrowhead),
+          start: type === 'arrow' ? headOf(element.startArrowhead) : 'none',
+          end: type === 'arrow' ? headOf(element.endArrowhead) : 'none',
         }),
       ]
     }
@@ -147,28 +220,28 @@ export function excalidrawShapes(source: string, id: () => string): Shape[] | un
     }
     const turn = Math.round(degreesOf(element) * 100) / 100
     const turned = turn ? { rotation: turn } : {}
-    const size = (from: Element | undefined) =>
-      typeof from?.fontSize === 'number' ? { fontSize: clampNumber(from.fontSize, 1, 400) } : {}
     if (type === 'text') {
-      const align = element.textAlign
+      const { valign: _stands, ...set } = wording(element)
       return [
         {
           ...common,
           ...box,
           ...turned,
-          ...size(element),
+          ...set,
+          ...link,
           type: 'text',
           color: '#ffffff',
           text: text(element.text).slice(0, 20000),
           ...(stroke ? { textColor: stroke } : {}),
-          ...(align === 'left' || align === 'center' || align === 'right' ? { align } : {}),
         } as Shape,
       ]
     }
     if (type === 'image') {
       const src = text(record(files[text(element.fileId)])?.dataURL)
       if (!IMAGE.test(src) || src.length > 12_000_000) return []
-      return [{ ...common, ...box, ...turned, type: 'image', color: '#ffffff', src } as Shape]
+      return [
+        { ...common, ...box, ...turned, ...link, type: 'image', color: '#ffffff', src } as Shape,
+      ]
     }
     if (type === 'frame' || type === 'magicframe')
       return [
@@ -188,9 +261,11 @@ export function excalidrawShapes(source: string, id: () => string): Shape[] | un
         ...libraryShape(name, common.id, box),
         ...common,
         ...turned,
-        ...size(inner),
+        ...link,
+        ...wording(inner),
         color: fill ?? '#ffffff',
         ...(fill ? {} : { noFill: true }),
+        ...(fill && seen < 100 ? { fillOpacity: seen / 100 } : {}),
         ...(stroke ? { stroke } : {}),
         ...(inside ? { textColor: inside } : {}),
         text: text(inner?.text).slice(0, 20000),

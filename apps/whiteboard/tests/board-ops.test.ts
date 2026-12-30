@@ -442,6 +442,20 @@ describe('Look and arrangement operations', () => {
     expect(valid(next)).toBe(true)
   })
 
+  it('sets a font by its family name, and takes no name that would end its quotes', () => {
+    const board = boardOf(rect('a', 0, 0), link('l', 'a', 'a', { label: 'calls' }))
+    const set = run(board, [{ op: 'style', id: ['a', 'l'], font: 'Microsoft YaHei' }])
+    expect(set.rejected).toEqual([])
+    expect(get(set.board, 'a').font).toBe('Microsoft YaHei')
+    expect(get(set.board, 'l').font).toBe('Microsoft YaHei')
+    expect(describeBoard(set.board)[0]).toMatchObject({ font: 'Microsoft YaHei' })
+    expect(valid(set.board)).toBe(true)
+    const back = run(set.board, [{ op: 'style', id: 'a', font: '' }]).board
+    expect(get(back, 'a')).not.toHaveProperty('font')
+    for (const font of ['a"; fill: red', "x'", 'a;b', '<b>', 'x'.repeat(81)])
+      expect(run(board, [{ op: 'style', id: 'a', font }]).applied).toEqual([])
+  })
+
   it('drops a look set back to the default and keeps an imported text block', () => {
     const board = boardOf(
       rect('a', 0, 0, { bold: true, dash: 'dot', noFill: true, fontSize: 9 }),
@@ -606,7 +620,9 @@ describe('Look and arrangement operations', () => {
 
 describe('Operation catalog', () => {
   it('documents every operation the schema accepts', () => {
-    const text = opCatalogText()
+    const text = opCatalogText(undefined, true)
+    // the ones that draw a whole diagram are for a reader with no other way to ask for one
+    expect(opCatalogText()).not.toContain('{"op":"diagram"')
     for (const entry of OP_CATALOG) {
       expect(text).toContain(`{"op":"${entry.name}"`)
       const sample = {
@@ -623,10 +639,31 @@ describe('Operation catalog', () => {
         bold: true,
         edge: 'left',
         axis: 'horizontal',
+        under: 'a',
+        structure: 'org',
+        theme: 'fresh',
+        markers: ['flag-red'],
+        labels: ['l'],
+        title: 't',
+        nodes: [{ id: 'n', text: 't' }],
+        participants: [{ id: 'p', label: 'P' }],
+        lanes: ['l'],
+        after: 'a',
+        src: 'data:image/png;base64,AAAA',
+        rows: [
+          ['a', 'b'],
+          ['c', 'd'],
+        ],
         ...(entry.name === 'rotate' ? { angle: 90 } : {}),
       }
       expect(
-        parseOps([entry.name === 'order' ? { ...sample, to: 'front' } : sample]).ops,
+        parseOps([
+          entry.name === 'order'
+            ? { ...sample, to: 'front' }
+            : entry.name === 'link'
+              ? { ...sample, to: 'example.com' }
+              : sample,
+        ]).ops,
       ).toHaveLength(1)
     }
   })

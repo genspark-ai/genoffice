@@ -1312,8 +1312,7 @@ describe('executable Word truths (pure formulas over parsed props)', () => {
                   styleFirstLine?: number
                   left: number
                 }
-                const first = listFirstLineTw(p.own, p.level, p.styleFirstLine)
-                expect(first === null ? null : p.left + first).toBe(c.expect)
+                expect(p.left + listFirstLineTw(p.own, p.level, p.styleFirstLine)).toBe(c.expect)
                 break
               }
               case 'blockFace':

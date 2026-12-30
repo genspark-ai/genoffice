@@ -16,6 +16,7 @@ import '@genoffice/ui/ai-usage.css'
 import '@genoffice/ui/ai-skills.css'
 import '@genoffice/ui/color-picker.css'
 import '@genoffice/ui/dropdown.css'
+import '@genoffice/ui/ribbon-menu.css'
 import '@genoffice/ui/ribbon-collapse.css'
 import '@genoffice/ui/ribbon-edge-scroll.css'
 import '@genoffice/ui/markdown.css'
@@ -36,12 +37,7 @@ import './dialogs-page.css'
 import './dialogs-insert.css'
 import './dialogs-review.css'
 import './fonts/fonts.css'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@genoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
 import { connectAppWideMeasurementUnit } from './units'
 import { setAltChunkHtmlConverter } from '@genoffice/docx-engine'
 
@@ -103,9 +99,6 @@ async function bootstrap(): Promise<void> {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.desktop?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.desktop?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   await window.desktop
     ?.getAuthorName?.()
     .then(setAuthorName)

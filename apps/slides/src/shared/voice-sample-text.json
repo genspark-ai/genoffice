@@ -1,0 +1,98 @@
+{
+  "English": {
+    "language": "en",
+    "text": "Hello! This is how I sound when I present your slides."
+  },
+  "Chinese": {
+    "language": "zh",
+    "text": "\u4f60\u597d\uff01\u8fd9\u662f\u6211\u4e3a\u4f60\u8bb2\u89e3\u5e7b\u706f\u7247\u65f6\u7684\u58f0\u97f3\u3002"
+  },
+  "Indonesian": {
+    "language": "id",
+    "text": "Halo! Beginilah suara saya saat presentasi."
+  },
+  "Japanese": {
+    "language": "ja",
+    "text": "\u3053\u3093\u306b\u3061\u306f\uff01\u30b9\u30e9\u30a4\u30c9\u3092\u8aac\u660e\u3059\u308b\u3068\u304d\u306e\u79c1\u306e\u58f0\u3067\u3059\u3002"
+  },
+  "Korean": {
+    "language": "ko",
+    "text": "\uc548\ub155\ud558\uc138\uc694! \uc2ac\ub77c\uc774\ub4dc\ub97c \uc124\uba85\ud560 \ub54c\uc758 \uc81c \ubaa9\uc18c\ub9ac\uc785\ub2c8\ub2e4."
+  },
+  "Malay": {
+    "language": "ms",
+    "text": "Helo! Beginilah suara saya semasa pembentangan."
+  },
+  "Thai": {
+    "language": "th",
+    "text": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 \u0e19\u0e35\u0e48\u0e04\u0e37\u0e2d\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e02\u0e2d\u0e07\u0e09\u0e31\u0e19\u0e40\u0e21\u0e37\u0e48\u0e2d\u0e19\u0e33\u0e40\u0e2a\u0e19\u0e2d\u0e2a\u0e44\u0e25\u0e14\u0e4c\u0e02\u0e2d\u0e07\u0e04\u0e38\u0e13"
+  },
+  "Filipino": {
+    "language": "fil",
+    "text": "Kumusta! Ganito ang boses ko sa iyong mga slide."
+  },
+  "Vietnamese": {
+    "language": "vi",
+    "text": "Xin ch\u00e0o! \u0110\u00e2y l\u00e0 gi\u1ecdng c\u1ee7a t\u00f4i khi thuy\u1ebft tr\u00ecnh c\u00e1c trang chi\u1ebfu c\u1ee7a b\u1ea1n."
+  },
+  "German": {
+    "language": "de",
+    "text": "Hallo! So klinge ich, wenn ich Ihre Folien pr\u00e4sentiere."
+  },
+  "Spanish": {
+    "language": "es",
+    "text": "\u00a1Hola! As\u00ed sueno cuando presento tus diapositivas."
+  },
+  "French": {
+    "language": "fr",
+    "text": "Bonjour ! Voici ma voix quand je pr\u00e9sente vos diapositives."
+  },
+  "Italian": {
+    "language": "it",
+    "text": "Ciao! Ecco la mia voce quando presento le tue diapositive."
+  },
+  "Russian": {
+    "language": "ru",
+    "text": "\u0417\u0434\u0440\u0430\u0432\u0441\u0442\u0432\u0443\u0439\u0442\u0435! \u0412\u043e\u0442 \u043a\u0430\u043a \u0437\u0432\u0443\u0447\u0438\u0442 \u043c\u043e\u0439 \u0433\u043e\u043b\u043e\u0441."
+  },
+  "Swahili": {
+    "language": "sw",
+    "text": "Habari! Hivi ndivyo sauti yangu inavyosikika."
+  },
+  "Mexican Spanish": {
+    "language": "es-MX",
+    "text": "\u00a1Hola! As\u00ed sueno cuando presento tus diapositivas."
+  },
+  "Brazilian Portuguese": {
+    "language": "pt-BR",
+    "text": "Ol\u00e1! \u00c9 assim que soa a minha voz."
+  },
+  "Arabic": {
+    "language": "ar",
+    "text": "\u0645\u0631\u062d\u0628\u0627\u064b! \u0647\u0643\u0630\u0627 \u064a\u0628\u062f\u0648 \u0635\u0648\u062a\u064a \u0639\u0646\u062f\u0645\u0627 \u0623\u0642\u062f\u0651\u0645 \u0634\u0631\u0627\u0626\u062d\u0643."
+  },
+  "Telugu": {
+    "language": "te",
+    "text": "\u0c28\u0c2e\u0c38\u0c4d\u0c15\u0c3e\u0c30\u0c02! \u0c28\u0c3e \u0c38\u0c4d\u0c35\u0c30\u0c02 \u0c07\u0c32\u0c3e \u0c09\u0c02\u0c1f\u0c41\u0c02\u0c26\u0c3f."
+  },
+  "Gujarati": {
+    "language": "gu",
+    "text": "\u0aa8\u0aae\u0ab8\u0acd\u0aa4\u0ac7! \u0aae\u0abe\u0ab0\u0acb \u0a85\u0ab5\u0abe\u0a9c \u0a86\u0ab5\u0acb \u0ab2\u0abe\u0a97\u0ac7 \u0a9b\u0ac7."
+  },
+  "Urdu": {
+    "language": "ur",
+    "text": "\u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u06cc\u06a9\u0645! \u0645\u06cc\u0631\u06cc \u0622\u0648\u0627\u0632 \u0627\u06cc\u0633\u06cc \u06c1\u06d2\u06d4"
+  },
+  "Turkish": {
+    "language": "tr",
+    "text": "Merhaba! Slaytlar\u0131n\u0131z\u0131 sunarken sesim b\u00f6yle duyuluyor."
+  },
+  "Marathi": {
+    "language": "mr",
+    "text": "\u0928\u092e\u0938\u094d\u0915\u093e\u0930! \u0924\u0941\u092e\u091a\u094d\u092f\u093e \u0938\u094d\u0932\u093e\u0907\u0921\u094d\u0938 \u0938\u093e\u0926\u0930 \u0915\u0930\u0924\u093e\u0928\u093e \u092e\u093e\u091d\u093e \u0906\u0935\u093e\u091c \u0905\u0938\u093e \u0905\u0938\u0924\u094b."
+  },
+  "Argentinian Spanish": {
+    "language": "es",
+    "text": "\u00a1Hola! As\u00ed sueno cuando presento tus diapositivas."
+  }
+}

@@ -87,7 +87,7 @@ test('a PDF of a board has a sheet for each page, and a presentation turns its p
 
     // every page with something on it, each sheet the size of its own picture
     const all = await downloaded(board, async () => {
-      await board.locator('button[aria-label="Export board"]').click()
+      await board.locator('button[aria-label="Export"]').click()
       await board.getByRole('button', { name: 'Export PDF' }).click()
     })
     const sizes = sheets(all)
@@ -98,7 +98,7 @@ test('a PDF of a board has a sheet for each page, and a presentation turns its p
     // the selection alone is one sheet
     await shapes.first().click()
     const one = await downloaded(board, async () => {
-      await board.locator('button[aria-label="Export board"]').click()
+      await board.locator('button[aria-label="Export"]').click()
       await board.locator('.setting-row input[type="checkbox"]').check()
       await board.getByRole('button', { name: 'Export PDF' }).click()
     })
@@ -108,7 +108,7 @@ test('a PDF of a board has a sheet for each page, and a presentation turns its p
     const zoom = board.locator('.board-status .zoom-label:not(.page-label)')
     await board.getByRole('button', { name: 'Zoom in' }).click()
     const before = await zoom.textContent()
-    await board.getByRole('button', { name: 'Presentation' }).click()
+    await board.getByRole('button', { name: 'Present', exact: true }).click()
     const bar = board.locator('.presentation-bar')
     await expect(bar.locator('.presentation-page')).toHaveText('1 / 3')
     await expect(bar.getByRole('button', { name: 'Previous page' })).toBeDisabled()
@@ -155,7 +155,7 @@ test('a PDF of a board has a sheet for each page, and a presentation turns its p
       await expect(shapes).toHaveCount(0)
     }
     const blank = await downloaded(board, async () => {
-      await board.locator('button[aria-label="Export board"]').click()
+      await board.locator('button[aria-label="Export"]').click()
       await board.getByRole('button', { name: 'Export PDF' }).click()
     })
     expect(sheets(blank)).toHaveLength(1)

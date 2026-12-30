@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const fr = {
-  windowTitle: 'Commande vocale (expérimental)',
+  windowTitle: 'Commande vocale',
   takeoverBadge: 'Commande vocale en action · Esc pour arrêter',
   takeoverPaused: 'En attente pendant que vous utilisez la souris ou le clavier · Esc pour arrêter',
   micTurnOn: 'Activer le microphone',
@@ -15,11 +15,11 @@ export const fr = {
   micOffState: 'Microphone désactivé — cliquez pour démarrer',
   noDocument: 'Aucun document ouvert',
   fastNotReady:
-    'Le modèle rapide n\u2019est pas configuré. Connectez-vous à Genspark ou renseignez-le dans Paramètres \u203a Général \u203a Modèles de commande vocale.',
+    'Le modèle rapide n\u2019est pas configuré. Connectez-vous à Genspark ou renseignez-le dans Paramètres \u203a Voix \u203a Modèles de commande vocale.',
   asrNotReady:
-    'La reconnaissance vocale n\u2019est pas configurée : seules les commandes saisies fonctionnent. Connectez-vous à Genspark ou renseignez-la dans Paramètres \u203a Général \u203a Modèles de commande vocale.',
+    'La reconnaissance vocale n\u2019est pas configurée : seules les commandes saisies fonctionnent. Connectez-vous à Genspark ou renseignez-la dans Paramètres \u203a Voix \u203a Modèles de commande vocale.',
   ttsNotReady:
-    'Les réponses vocales ne sont pas configurées : les réponses s\u2019affichent uniquement en texte. Connectez-vous à Genspark ou renseignez-les dans Paramètres \u203a Général \u203a Modèles de commande vocale.',
+    'Les réponses vocales ne sont pas configurées : les réponses s\u2019affichent uniquement en texte. Connectez-vous à Genspark ou renseignez-les dans Paramètres \u203a Voix \u203a Modèles de commande vocale.',
   micDenied: 'L\u2019accès au microphone a été refusé.',
   micMissing: 'Aucun microphone trouvé. Branchez-en un, puis réessayez.',
   micBusy: 'Impossible d’ouvrir le microphone. Une autre application l’utilise peut-être.',
@@ -37,6 +37,7 @@ export const fr = {
   send: 'Envoyer',
   stop: 'Arrêter la tâche en cours',
   clear: 'Effacer la conversation',
+  openSettings: 'Réglages de la commande vocale',
   stopped: 'Arrêté.',
   done: 'Terminé.',
   nothingDone: 'Rien n\u2019a été modifié. Essayez de le formuler autrement.',
@@ -92,4 +93,35 @@ export const fr = {
   notes: 'À garder en tête',
   notesHint:
     'Suivi à chaque commande : comment vous appeler, la langue des réponses, vos applications préférées. Dites « retiens… » pour ajouter une ligne à la voix.',
+  ownVoice: 'Ma voix',
+  ownVoiceDesc:
+    'Enregistrez-vous en lisant le texte ci-dessous, et Genspark en crée votre propre voix, pour les réponses vocales et la narration des diapositives.',
+  ownVoiceReady: 'Votre voix est prête pour les réponses vocales et la narration des diapositives.',
+  ownVoiceLost:
+    'Votre voix n’est plus disponible ; la voix par défaut est utilisée pour le moment. Veuillez l’enregistrer à nouveau.',
+  ownVoiceSignIn: 'Connectez-vous à Genspark pour enregistrer votre propre voix.',
+  ownVoiceUse: 'Lire les réponses avec ma voix',
+  ownVoiceCurrent: 'Voix actuelle',
+  ownVoiceListen: 'Écouter',
+  ownVoiceStopListening: 'Arrêter',
+  ownVoiceReplace: 'Réenregistrer',
+  ownVoiceDelete: 'Supprimer',
+  ownVoiceReadThis: 'Dans un endroit calme, lisez ce texte à voix haute à votre rythme habituel :',
+  ownVoiceScript:
+    'Bonjour à tous, je suis ravi de vous rencontrer. J’aime lire et me promener, et j’apprécie de prendre un café en discutant avec des amis. Il fait très beau aujourd’hui, le soleil brille et il y a plus de monde dans la rue qu’hier. J’ai une réunion à quinze heures, puis je compte acheter des fruits et du lait au supermarché. Je vous souhaite une excellente journée. À la prochaine fois.',
+  ownVoiceNew: 'Enregistrer une nouvelle voix',
+  ownVoiceCost:
+    'N’utilisez que votre propre voix. La création d’une voix consomme des crédits Genspark.',
+  ownVoiceRecord: 'Démarrer l’enregistrement',
+  ownVoiceLanguage: 'Langue de lecture',
+  ownVoiceRecording: 'Enregistrement, {seconds} s',
+  ownVoiceStop: 'Arrêter l’enregistrement',
+  ownVoiceSample: 'Enregistrement prêt',
+  ownVoiceMaking: 'Création de votre voix…',
+  ownVoiceAgain: 'Recommencer',
+  ownVoiceMake: 'Créer ma voix',
+  ownVoiceTooShort: 'L’enregistrement est trop court. Il faut au moins 10 secondes.',
+  ownVoiceBadFile: 'Impossible de lire cet audio.',
+  ownVoiceNoPreview: 'Impossible d’écouter la voix pour le moment. Réessayez plus tard.',
+  ownVoicePreviewText: 'Bonjour, voici ma voix. Est-ce qu’elle me ressemble ?',
 } satisfies Record<keyof typeof zh, string>

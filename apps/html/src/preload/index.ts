@@ -11,6 +11,7 @@ const api: HtmlApi = {
   consumePending: () => ipcRenderer.invoke(HTML_CHANNELS.consumePending),
   openSourcePath: (path: string, opts?: { page?: number }) =>
     ipcRenderer.invoke('home:open-path', path, opts),
+  browseFiles: () => ipcRenderer.invoke('home:browse'),
   consumeHeadlessExport: () => ipcRenderer.invoke(HTML_CHANNELS.consumeHeadlessExport),
   headlessExportDone: (result: { ok: boolean; error?: string }) =>
     ipcRenderer.send(HTML_CHANNELS.headlessExportDone, result),
@@ -22,7 +23,8 @@ const api: HtmlApi = {
   save: (request) => ipcRenderer.invoke(HTML_CHANNELS.save, request),
   setDirty: (dirty) => ipcRenderer.send(HTML_CHANNELS.dirtyChanged, dirty),
   onSaveRequest: (handler) => {
-    const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode) => handler(mode)
+    const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode, unattended?: boolean) =>
+      handler(mode, unattended === true)
     ipcRenderer.on(HTML_CHANNELS.saveRequest, listener)
     return () => ipcRenderer.removeListener(HTML_CHANNELS.saveRequest, listener)
   },

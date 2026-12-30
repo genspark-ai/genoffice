@@ -442,3 +442,40 @@ test('page setup of one section and of the whole document undoes where it was ma
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a save asked for in the same moment as an undo writes the undone page setup', async () => {
+  test.setTimeout(120_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-page-setup-undo-')))
+  const docPath = join(dir, 'save-race.docx')
+  writeFileSync(docPath, await docxWith(para('apple') + SECT_PR))
+  const { launched, app, page } = await openDoc(docPath)
+  try {
+    const lefts = async () => (await sectPrs(docPath)).map((s) => attr(s, 'pgMar', 'left'))
+    await layoutPick(page, 'Margins', /^Narrow/)
+    await saveFromMenu(app)
+    await expect.poll(lefts, { timeout: 30_000 }).toEqual(['720'])
+    await expect
+      .poll(async () => (await menuItem(app, ['Edit', 'Undo']))?.enabled, { timeout: 15_000 })
+      .toBe(true)
+
+    // the save starts before React has drawn the undo
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const { editor, save } = (
+            window as never as {
+              __aidocs: { editor: { commands: { undo(): boolean } }; save(): Promise<boolean> }
+            }
+          ).__aidocs
+          setTimeout(() => {
+            editor.commands.undo()
+            void save().then(() => resolve())
+          })
+        }),
+    )
+    await expect.poll(lefts, { timeout: 15_000 }).toEqual(['1440'])
+  } finally {
+    await closeAndSaveVideo(launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

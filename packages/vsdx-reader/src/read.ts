@@ -305,7 +305,11 @@ function characterOf(ctx: PageContext, sheet: Sheet, row: string) {
   const style = int(sheet.rowEntryAt('Character', row, 'Style')?.v, 0)
   const size = num(sheet.rowEntryAt('Character', row, 'Size')?.v, 8 / 72)
   const color = colorOf(ctx, sheet, sheet.rowEntryAt('Character', row, 'Color'), 'text')
+  // a family named on the shape itself: a stylesheet's is the document's default, a number is an
+  // index into a face table and "Themed" is the theme's font
+  const font = sheet.localRowEntryAt('Character', row, 'Font')?.v?.trim()
   return {
+    ...(font && !/^(-?\d+|themed)$/i.test(font) ? { font } : {}),
     size: round((size > 0 ? size : 8 / 72) * PX_PER_INCH),
     bold: (style & 1) !== 0,
     italic: (style & 2) !== 0,

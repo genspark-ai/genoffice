@@ -41,6 +41,10 @@ const formulas: [formula: string, expected: number | string][] = [
   ['=WORKDAY.INTL(DATE(2025,1,10),C2)', serial(2025, 1, 24)],
   ['=WORKDAY.INTL(C1,C2,7)', serial(2025, 1, 23)],
   ['=WORKDAY.INTL(C1,C2,"0000000")', serial(2025, 1, 20)],
+  // the weekend comes from a cell: E1 is 7 and E2 is the text 0000011
+  ['=WORKDAY.INTL(C1,C2,E1)', serial(2025, 1, 23)],
+  ['=WORKDAY.INTL(C1,C2,E2)', serial(2025, 1, 24)],
+  ['=WORKDAY.INTL(C1,C2,E1,D1:D2)', serial(2025, 1, 27)],
   // without a weekend it is Saturday and Sunday, but an empty cell is 0
   ['=WORKDAY.INTL(C1,C2,,D1:D2)', serial(2025, 1, 28)],
   ['=NETWORKDAYS.INTL(C1,C3,,D1:D2)', 22],
@@ -83,6 +87,8 @@ describe('date functions', () => {
     const sheet = api.getActiveWorkbook()!.getActiveSheet()
     sheet.getRange('C1:C3').setValues([[serial(2025, 1, 10)], [10], [serial(2025, 2, 12)]])
     sheet.getRange('D1:D2').setValues([[serial(2025, 1, 13)], [serial(2025, 1, 14)]])
+    sheet.getRange('E1').setValue(7)
+    sheet.getRange('E2').setValue({ v: '0000011', t: 1 })
     formulas.forEach(([f], row) => sheet.getRange(row, 0, 1, 1).setValue({ f }))
     await new Promise((resolve) => setTimeout(resolve, 1500))
   }, 30_000)

@@ -1,4 +1,5 @@
 import { ColorPicker, type ColorPickerProps, type ColorPickerStrings } from '@genoffice/ui'
+import type { ReactNode } from 'react'
 import { useI18n, type StringKey } from '../i18n/locale'
 
 export const THEME_COLORS: Array<{ nameKey: StringKey; hex: string }> = [
@@ -53,25 +54,34 @@ export function RibbonColorPalette({
   noneLabel,
   onPick,
   moreInputProps,
+  after,
 }: {
   current: string | null
   noneLabel?: string
   onPick: (hex: string | null) => void
   moreInputProps?: ColorPickerProps['moreInputProps']
+  /** rows under the colours, in the same panel */
+  after?: ReactNode
 }) {
   const strings = usePaletteStrings()
   // data-rb-panel marks the picker as "inside" for the unified dismissal
   // guard; display:contents keeps the wrapper out of layout so the panel's
   // anchor positioning still resolves against the trigger wrap.
   return (
-    <div data-rb-panel="" style={{ display: 'contents' }}>
+    <div
+      data-rb-panel=""
+      {...(after
+        ? { className: 'docs-color-pop color-pop-more' }
+        : { style: { display: 'contents' } })}
+    >
       <ColorPicker
-        className="docs-color-pop"
+        className={after ? undefined : 'docs-color-pop'}
         value={current ? `#${current}` : null}
         strings={{ ...strings, auto: noneLabel }}
         onPick={(hex) => onPick(hex ? hex.slice(1) : null)}
         moreInputProps={moreInputProps}
       />
+      {after && <div className="color-pop-rows">{after}</div>}
     </div>
   )
 }

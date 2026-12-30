@@ -177,7 +177,10 @@ describe('groups of floating objects', () => {
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, a)))
     const inner = document.createElement('div')
     inner.className = 'doc-textbox-editor'
-    editor.view.dom.appendChild(inner)
+    const member = document.createElement('div')
+    member.className = 'doc-content-editing'
+    member.appendChild(inner)
+    editor.view.dom.appendChild(member)
     const data = new Map<string, string>()
     const event = Object.assign(new Event('cut', { bubbles: true, cancelable: true }), {
       clipboardData: {
@@ -189,6 +192,28 @@ describe('groups of floating objects', () => {
     // the group was not taken: at most the one object the editor's own cut handles
     expect(shapePositions(editor).length).toBeGreaterThanOrEqual(2)
     expect((data.get('text/html') ?? '').match(/data-doc-protected/g)?.length ?? 0).toBeLessThan(2)
+    editor.destroy()
+  })
+
+  it('cuts the group when the caret only waits in the text of a member', async () => {
+    const editor = await openShapes(3)
+    const [a, b] = shapePositions(editor)
+    markGroup(editor, [a, b], 'g1')
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, a)))
+    const inner = document.createElement('div')
+    inner.className = 'doc-textbox-editor'
+    editor.view.dom.appendChild(inner)
+    const data = new Map<string, string>()
+    const event = Object.assign(new Event('cut', { bubbles: true, cancelable: true }), {
+      clipboardData: {
+        clearData: () => data.clear(),
+        setData: (type: string, value: string) => data.set(type, value),
+      },
+    })
+    inner.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(shapePositions(editor)).toHaveLength(1)
+    expect((data.get('text/html') ?? '').match(/doc-protected/g)?.length).toBeGreaterThanOrEqual(2)
     editor.destroy()
   })
 

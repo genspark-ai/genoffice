@@ -1,5 +1,6 @@
 import { followConnectors } from '../renderer/connectors'
 import { bounds } from '../renderer/geometry'
+import { branched } from '../renderer/mind-map'
 import {
   MAX_PAGES,
   boardSchema,
@@ -77,5 +78,18 @@ export function pagedBoard(old: BoardV1): Board {
 /** The board a file holds, whichever version wrote it; throws on anything else. */
 export function readBoard(value: unknown): Board {
   const version = (value as { version?: unknown } | null)?.version
-  return version === 1 ? pagedBoard(boardV1Schema.parse(value)) : boardSchema.parse(value)
+  return withBranches(
+    version === 1 ? pagedBoard(boardV1Schema.parse(value)) : boardSchema.parse(value),
+  )
+}
+
+/** The board with the branches of its mind maps marked, found by their look where they are not. */
+export function withBranches(board: Board): Board {
+  if (board.branches) return board
+  const { pages, ...head } = board
+  return {
+    ...head,
+    branches: true,
+    pages: pages.map((page) => ({ ...page, shapes: branched(page.shapes) })),
+  }
 }

@@ -31,6 +31,9 @@ const FILE_ICONS: Record<string, string> = {
   whiteboard: iconWhiteboard,
   vsdx: iconWhiteboard,
   vsdm: iconWhiteboard,
+  xmind: iconWhiteboard,
+  mm: iconWhiteboard,
+  opml: iconWhiteboard,
   htm: iconHtml,
 }
 

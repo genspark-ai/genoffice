@@ -6,6 +6,7 @@ import { toCommandMenuState, type CommandMenuState } from '../shared/commands'
 import { CREATE_DOCUMENT_CHANNEL } from '../shared/create-document'
 import type { PictureAlternates } from '../shared/picture-alternates'
 import type { ProjectApi } from '@genoffice/project-store'
+import type { SpeechMeasure } from '@genoffice/pptx-engine'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 import type {
   DeckChange,
@@ -80,6 +81,12 @@ import type {
   SetAltTextOp,
   SetObjectsHiddenOp,
   SaveRecordingOp,
+  FilmPictureOp,
+  FilmSpeechOp,
+  NarrationEdit,
+  NarrationProgress,
+  NarrationOwnVoice,
+  NarrationVoiceOp,
   SetAdvanceTimesOp,
   SetAnimationsOp,
   SetSlideHiddenOp,
@@ -498,6 +505,42 @@ const api: SlidesApi = {
   clearNarration: (slideIndexes: number[]) =>
     ipcRenderer.invoke('slides:clear-narration', slideIndexes),
   microphoneAccess: () => ipcRenderer.invoke('slides:microphone-access'),
+  getNarration: (slideIndex: number) => ipcRenderer.invoke('slides:narration-get', slideIndex),
+  getNarrationOverview: () => ipcRenderer.invoke('slides:narration-overview'),
+  setNarration: (edits: NarrationEdit[]) => ipcRenderer.invoke('slides:narration-set', edits),
+  narrationAvailable: () => ipcRenderer.invoke('slides:narration-available'),
+  narrationVoices: () => ipcRenderer.invoke('slides:narration-voices'),
+  narrationVoiceSample: (voice: string) =>
+    ipcRenderer.invoke('slides:narration-voice-sample', voice),
+  reportVideoGenerate: (kind: 'narrated' | 'film') =>
+    ipcRenderer.send('slides:video-generate', kind),
+  filmSpeech: (op: FilmSpeechOp) => ipcRenderer.invoke('slides:film-speech', op),
+  filmPicture: (op: FilmPictureOp) => ipcRenderer.invoke('slides:film-picture', op),
+  filmCanPicture: () => ipcRenderer.invoke('slides:film-can-picture'),
+  filmCancel: () => ipcRenderer.invoke('slides:film-cancel'),
+  narrationOwnVoice: () => ipcRenderer.invoke('slides:narration-own-voice'),
+  onNarrationOwnVoice: (handler: (state: NarrationOwnVoice) => void) => {
+    const listener = (_e: IpcRendererEvent, state: NarrationOwnVoice) => handler(state)
+    ipcRenderer.on('slides:narration-own-voice-changed', listener)
+    return () => ipcRenderer.removeListener('slides:narration-own-voice-changed', listener)
+  },
+  openOwnVoiceSettings: () => ipcRenderer.invoke('slides:narration-own-voice-settings'),
+  narrationAudio: (slideIndex: number) => ipcRenderer.invoke('slides:narration-audio', slideIndex),
+  voiceNarration: (op: NarrationVoiceOp) => ipcRenderer.invoke('slides:narration-voice', op),
+  cancelNarrationVoice: () => ipcRenderer.invoke('slides:narration-voice-cancel'),
+  onNarrationProgress: (handler: (p: NarrationProgress) => void) => {
+    const listener = (_e: IpcRendererEvent, p: NarrationProgress) => handler(p)
+    ipcRenderer.on('slides:narration-progress', listener)
+    return () => ipcRenderer.removeListener('slides:narration-progress', listener)
+  },
+  onNarrationLevel: (measure: (mp3: Uint8Array) => Promise<SpeechMeasure | null>) => {
+    const listener = (_e: IpcRendererEvent, id: number, mp3: Uint8Array) =>
+      void measure(mp3)
+        .catch(() => null)
+        .then((heard) => ipcRenderer.send('slides:narration-level-result', id, heard))
+    ipcRenderer.on('slides:narration-level', listener)
+    return () => ipcRenderer.removeListener('slides:narration-level', listener)
+  },
   getAnimations: (slideIndex: number, show?: true) =>
     ipcRenderer.invoke('slides:get-animations', slideIndex, show),
   getShapeKeys: (slideIndex: number, show?: true) =>

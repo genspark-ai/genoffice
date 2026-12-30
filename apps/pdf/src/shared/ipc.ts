@@ -25,6 +25,7 @@ export const PDF_CHANNELS = {
   pickAttachmentFile: 'pdf:pick-attachment-file',
   exportAttachment: 'pdf:export-attachment',
   requestRedactionCopy: 'pdf:request-redaction-copy',
+  requestSaveAs: 'pdf:request-save-as',
   autoRename: 'pdf:auto-rename',
   isUntitled: 'pdf:is-untitled',
   validateTextEdits: 'pdf:validate-text-edits',
@@ -1244,6 +1245,8 @@ export interface PdfApi {
   save(request: SavePdfRequest): Promise<SavePdfResult>
   /** Creates a redacted working copy on first apply; subsequent applies save that copy in place. */
   requestRedactionCopy(path: string): Promise<boolean>
+  /** The user's Save was refused by the file or its folder: ask the host for its Save As */
+  requestSaveAs(): void
   /** Content-derived naming (docs/sheets analog): propose a file base name after a save.
       The main process renames only while the file still carries the shell's auto-created
       untitled name, so user-chosen names are never touched. */

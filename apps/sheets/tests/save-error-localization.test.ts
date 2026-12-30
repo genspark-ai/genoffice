@@ -28,6 +28,20 @@ describe('localizeSaveError', () => {
     }
   })
 
+  it('says what to do next when the file or its folder refuses the write', () => {
+    for (const message of [
+      'Permission denied (os error 13)',
+      'Read-only file system (os error 30)',
+      "EACCES: permission denied, open '/a/book.xlsx.1f2e.tmp'",
+      "EPERM: operation not permitted, open '/a/book.xlsx'",
+    ]) {
+      const mapped = localizeSaveError(message)
+      expect(mapped, message).not.toBeNull()
+      expect(mapped, message).not.toContain('book.xlsx')
+      expect(mapped, message).not.toContain('os error')
+    }
+  })
+
   it('passes unknown messages through as null', () => {
     expect(localizeSaveError('Relationship rId9 not found.')).toBeNull()
     expect(localizeSaveError('')).toBeNull()

@@ -1168,3 +1168,13 @@
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+
+/* the edge of a side pane towards the document, dragged to resize the pane */
+.gs-pane-resizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -3px;
+  z-index: 20;
+  width: 6px;
+  cursor: col-resize;
+}

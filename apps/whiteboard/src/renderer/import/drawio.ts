@@ -1,4 +1,11 @@
-import type { ArrowShape, LineEnd, Point, Shape } from '../../shared/board'
+import {
+  MAX_PAGES,
+  type ArrowShape,
+  type LineEnd,
+  type Point,
+  type Shape,
+  fontName,
+} from '../../shared/board'
 import { svgPath } from '../../main/svg-path'
 import { LIBRARY, libraryShape, type GlyphDef, type ShapeName } from '../shape-library'
 import { boxPoint, uprightPoint } from '../rotate'
@@ -6,6 +13,7 @@ import { clampNumber, edgePoint, hexColor, lineThrough } from './look'
 import { sectionsHeight } from '../shape-layout'
 import { POOL_TITLE, swimlaneShapes } from '../swimlanes'
 import { closedPart, htmlText, parseXml, type XmlNode } from './xml'
+import { inflated } from './zip'
 
 const SHAPES: Record<string, ShapeName> = {
   cylinder: 'database',
@@ -48,6 +56,10 @@ const POINTING: Record<string, ShapeName> = {
 
 const MARKERS: Record<string, LineEnd> = {
   oval: 'oval',
+  circle: 'oval',
+  cross: 'cross',
+  dash: 'bar',
+  baseDash: 'bar',
   ERone: 'one',
   ERmandOne: 'onlyOne',
   ERmany: 'many',
@@ -151,26 +163,12 @@ const JUMPS: Record<string, NonNullable<ArrowShape['jump']>> = {
 }
 
 // a page's cells, kept as text: Base64 of the raw-deflated, URI-encoded XML
-async function inflate(packed: string): Promise<string | undefined> {
+// `budget.room` is the bytes still allowed, and goes down by what is unpacked, kept or not
+async function inflate(packed: string, budget: { room: number }): Promise<string | undefined> {
   try {
     const bytes = Uint8Array.from(atob(packed.trim()), (char) => char.charCodeAt(0))
-    const reader = new Blob([bytes])
-      .stream()
-      .pipeThrough(new DecompressionStream('deflate-raw'))
-      .getReader()
-    const parts: Uint8Array<ArrayBuffer>[] = []
-    // a small file can unpack to far more than the board would ever read
-    for (let size = 0; ;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > MAX_PAGE_BYTES) {
-        await reader.cancel()
-        return undefined
-      }
-      parts.push(value)
-    }
-    return decodeURIComponent(await new Blob(parts).text())
+    const raw = await inflated(bytes, budget)
+    return raw && decodeURIComponent(new TextDecoder().decode(raw))
   } catch {
     return undefined
   }
@@ -181,15 +179,40 @@ const find = (node: XmlNode, name: string): XmlNode | undefined =>
     ? node
     : node.children.reduce<XmlNode | undefined>((hit, child) => hit ?? find(child, name), undefined)
 
-async function firstPage(source: string): Promise<XmlNode | undefined> {
+const all = (node: XmlNode, name: string): XmlNode[] =>
+  node.name === name ? [node] : node.children.flatMap((child) => all(child, name))
+
+interface PageRoot {
+  name?: string
+  root: XmlNode
+}
+
+// the pages of a file in order, each plain or compressed; a bare graph model is one page
+async function* pageRoots(source: string): AsyncGenerator<PageRoot> {
   const top = parseXml(source)
   if (!top) return
-  const model = find(top, 'mxGraphModel')
-  if (model) return find(model, 'root')
-  const page = find(top, 'diagram')
-  const xml = page?.text.trim() ? await inflate(page.text) : undefined
-  const inner = xml ? parseXml(xml) : undefined
-  return inner && find(inner, 'root')
+  const diagrams = all(top, 'diagram')
+  if (!diagrams.length) {
+    const model = find(top, 'mxGraphModel')
+    const root = model && find(model, 'root')
+    if (root) yield { root }
+    return
+  }
+  // what the compressed pages unpack to is counted together
+  const budget = { room: MAX_PAGE_BYTES }
+  for (const diagram of diagrams) {
+    let model = find(diagram, 'mxGraphModel')
+    if (!model && diagram.text.trim()) {
+      if (budget.room < 0) continue
+      const xml = await inflate(diagram.text, budget)
+      if (xml === undefined) continue
+      const inner = parseXml(xml)
+      model = inner && find(inner, 'mxGraphModel')
+    }
+    const root = model && find(model, 'root')
+    const name = diagram.attrs.name?.trim().slice(0, 100)
+    if (root) yield { ...(name ? { name } : {}), root }
+  }
 }
 
 function styleOf(text = ''): { names: string[]; keys: Record<string, string> } {
@@ -254,7 +277,11 @@ const number = (value: string | undefined) => {
 /** How a cell's words are set: their size (draw.io's default when the style names none), colour, weight and slant. */
 function lettering(keys: Record<string, string>, size: number): Partial<Shape> {
   const style = number(keys.fontStyle)
+  const font = fontName.safeParse(
+    keys.fontFamily?.split(',')[0]?.replace(/^\s*(["'])(.*)\1\s*$/, '$2'),
+  )
   return {
+    ...(font.success ? { font: font.data } : {}),
     ...(hexColor(keys.fontColor) ? { textColor: hexColor(keys.fontColor) } : {}),
     fontSize: keys.fontSize ? clampNumber(number(keys.fontSize), 1, 400) : size,
     ...(style & 1 ? { bold: true } : {}),
@@ -419,8 +446,40 @@ export async function drawioShapes(
   id: () => string,
   readPicture: PictureReader = bitmapOnly,
 ): Promise<Shape[] | undefined> {
-  const root = await firstPage(source)
-  if (!root) return
+  for await (const { root } of pageRoots(source)) return rootShapes(root, id, readPicture)
+}
+
+export interface DrawioPage {
+  name?: string
+  shapes: Shape[]
+}
+
+/** The pages of a draw.io file that hold something, in order, up to `most`; `more` when the file has others. */
+export async function drawioPages(
+  source: string,
+  id: () => string,
+  readPicture: PictureReader = bitmapOnly,
+  most = MAX_PAGES,
+): Promise<{ pages: DrawioPage[]; more: boolean } | undefined> {
+  const pages: DrawioPage[] = []
+  let more = false
+  for await (const { name, root } of pageRoots(source)) {
+    const shapes = await rootShapes(root, id, readPicture)
+    if (!shapes) continue
+    if (pages.length >= most) {
+      more = true
+      break
+    }
+    pages.push({ ...(name ? { name } : {}), shapes })
+  }
+  return pages.length ? { pages, more } : undefined
+}
+
+async function rootShapes(
+  root: XmlNode,
+  id: () => string,
+  readPicture: PictureReader,
+): Promise<Shape[] | undefined> {
   const cells = cellsOf(root)
   // only the pictures a file holds itself: an address elsewhere is never fetched
   const pictures = new Map<string, string>()
@@ -864,6 +923,7 @@ export async function drawioShapes(
       if (name === 'none') return 'none'
       if (/^block/.test(name)) return hollow ? 'hollowTriangle' : 'triangle'
       if (/^diamond/.test(name)) return hollow ? 'hollowDiamond' : 'diamond'
+      if (name === 'oval' || name === 'circle') return hollow ? 'hollowOval' : 'oval'
       return MARKERS[name] ?? 'open'
     }
     const labelCell = htmlText(cell.value) ? undefined : labels.get(cell.id)

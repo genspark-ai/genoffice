@@ -13,7 +13,10 @@
 Word-, Excel-, PowerPoint- und PDF-Dateien, bearbeitet von dir und deiner KI, gespeichert in den echten Formaten.</p>
 
 <p align="center"><b>Neu:</b> <a href="#voice-control"><b>Sprachsteuerung — wie OpenAI Skydive, aber Open Source</b></a>.<br>
-Sprich einen Befehl, und er bearbeitet die echte Datei — auf Mac, Windows und Linux. Experimentell und standardmäßig ausgeschaltet.</p>
+Sprich einen Befehl, und er bearbeitet die echte Datei — auf Mac, Windows und Linux. Standardmäßig ausgeschaltet.</p>
+
+<p align="center"><b>Neu:</b> <a href="#narrated-video"><b>Folien, die sich selbst präsentieren — vertontes Video und Kurzfilm</b></a>.<br>
+Aus einem Deck wird ein Video, das die Zuschauer hindurchführt — mit einer vorgefertigten Stimme oder deiner eigenen. Jeder Satz bleibt bearbeitbar.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Lizenz: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Sprich einen Befehl, und er bearbeitet die echte Datei — auf Mac, Windows und 
 <p align="center">
   <a href="#download"><b>Download</b></a> ·
   <a href="#voice-control"><b>Sprachsteuerung</b></a> ·
+  <a href="#narrated-video"><b>Vertontes Video</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -80,10 +84,15 @@ Quellformat.
   Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral,
   OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud oder jeden
   OpenAI-kompatiblen Endpunkt mit – auch lokale Server werden unterstützt.
-- **Sprich mit ihm.** Experimentelle Sprachsteuerung, im Geist von OpenAI
+- **Sprich mit ihm.** Sprachsteuerung, im Geist von OpenAI
   Skydive und Open Source: Sag "make a three-slide deck from this" oder
   "undo that", und GenOffice bearbeitet die geöffnete Datei. Standardmäßig
   ausgeschaltet — siehe [Sprachsteuerung](#voice-control).
+- **Schick den Vortrag mit, nicht nur die Folien.** Slides schreibt zu jeder
+  Folie ein Skript, spricht es ein und exportiert ein Video mit Untertiteln und
+  einem Zeiger auf dem, wovon gerade die Rede ist — oder setzt das Deck zu
+  einem Kurzfilm neu zusammen. Siehe [Folien, die sich selbst
+  präsentieren](#narrated-video).
 - **Skriptbar und bereit für Agenten.** Die App bringt eine
   `genoffice`-Befehlszeile und einen Skill für Claude Code, Codex, Cursor,
   Gemini CLI, GitHub Copilot, OpenCode und Windsurf mit, sodass ein
@@ -127,17 +136,57 @@ wurden von einem Skript an das Sprachfenster geschickt.
 | Zugang            | Kostenlose App; mit Genspark anmelden oder eigene Modelle nutzen                   | ChatGPT Pro und Business Premium |
 | Womit es arbeitet | Das in GenOffice geöffnete Dokument und andere Anwendungen unter macOS und Windows | Die Anwendungen auf deinem Mac   |
 
-**Experimentell und standardmäßig ausgeschaltet.** Schalte sie unter
-**Settings › General › Experimental › Voice control** ein; in der Tab-Leiste
+**Standardmäßig ausgeschaltet.** Schalte sie unter
+**Settings › Voice** ein; in der Tab-Leiste
 erscheint eine Mikrofon-Schaltfläche. Sprich, oder tippe denselben Befehl in das
 Sprachfenster. Wenn du bei Genspark angemeldet bist, gehen deine Sprache und der
 Befehl an Genspark, um erkannt und ausgeführt zu werden; andernfalls trage unter
-**Settings › General › Voice control models** deine eigenen Modelle ein. Das
+**Settings › Voice › Voice control models** deine eigenen Modelle ein. Das
 Modell entscheidet, wie es jeden Befehl ausführt, daher nimmt derselbe Satz
 nicht immer denselben Weg — sag "undo that", wenn ein Schritt nicht das war, was
 du gemeint hast. Das Bedienen anderer Anwendungen braucht die
 Bedienungshilfen- und Bildschirmaufnahme-Berechtigung des Systems und ist unter
 macOS und Windows verfügbar.
+
+## <a id="narrated-video"></a>Folien, die sich selbst präsentieren — vertontes Video und Kurzfilm
+
+**Ein Deck, das du verschickst, kommt ohne dich an. Jetzt kann es den Vortrag
+mitbringen.** Slides schreibt, was ein Vortragender zu jeder Folie sagen würde,
+spricht es Satz für Satz ein und exportiert eine `.mp4`, in der das Deck
+präsentiert wird: Untertitel unter der Folie und ein Zeiger auf dem Diagramm,
+der Zahl oder der Zeile, um die es im jeweiligen Satz geht. Schick sie einem
+Kunden vor dem Call, der Kollegin, die das Meeting verpasst hat, oder
+veröffentliche sie — niemand muss sich hinsetzen und etwas aufnehmen.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Eine stumme Schleife, in der GenOffice Slides ein vertontes Video aus einem Launch-Deck mit acht Folien für eine erfundene Espressomaschine namens Brio One erstellt: In den Einstellungen für den Sprecherkommentar werden eine vorgefertigte Stimme, der Cursor als Zeiger und leise Musik gewählt, ein Satz im Skript einer Folie wird neu getippt und nur dieser Satz wird neu eingesprochen, das Video wird exportiert, das fertige Video zeigt einen Cursor, der sich zu dem bewegt, worum es im jeweiligen Satz geht, mit dem Satz als Untertitel, und ein Kurzfilm aus demselben Deck zeigt dessen wichtigste Zahlen" width="100%">
+
+Alles in der Schleife ist eine Aufzeichnung der App; die Wartezeiten sind
+beschleunigt, und die Schleife hat keinen Ton.
+
+- **Ein Skript, keine Blackbox.** Das Skript jeder Folie steht direkt daneben
+  im Script-Bereich. Tippe einen Satz neu, füge einen hinzu, richte ihn auf ein
+  anderes Element oder lass die KI eine Folie umschreiben — nur die geänderten
+  Sätze werden neu eingesprochen.
+- **Eine vorgefertigte Stimme oder deine eigene.** Wähle eine der
+  vorgefertigten Stimmen in mehreren Sprachen oder die Stimme, die du unter
+  **Settings › Voice** aufgenommen hast. Lege das Tempo fest, wie das Video
+  zeigt — ein Cursor, ein Markierungsrahmen oder ein Spotlight —, ob Untertitel
+  erscheinen, und die Hintergrundmusik.
+- **Zwei Arten von Video aus einem Deck.** Das **vertonte Video** geht die
+  Folien so durch, wie du sie präsentieren würdest — für den Fall, dass es auf
+  den Inhalt ankommt. Der **Kurzfilm** setzt das ganze Deck zu 20 bis 40
+  Sekunden Bewegung mit Soundtrack neu zusammen — für den Fall, dass sich das
+  Deck die Aufmerksamkeit erst verdienen muss.
+- **Es bleibt ein Deck.** Skript und Sprecherkommentar werden in der `.pptx`
+  gespeichert, die Datei lässt sich also weiterhin als Folien öffnen,
+  bearbeiten und präsentieren.
+
+Beides findest du in Slides auf dem Tab **Video**: **Create Narrated Video**,
+dann **Export Video**; oder **Generate short film**. Für die Stimmen ist eine
+Genspark-Anmeldung nötig, und den Kurzfilm schreibt das Modell, das im KI-Panel
+eingestellt ist. Aus einem Terminal oder von einem Agenten aus spricht
+`genoffice slides narrate deck.pptx` ein Deck auf dieselbe Weise ein — siehe
+[Befehlszeile und Agent-Skill](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -191,7 +240,8 @@ Prompt gesteuert wird, den du im Panel nachlesen kannst.
 **Slide Show → Record** spricht das Deck Folie für Folie ein, mit Pause und
 Fortsetzen. Der Sprecherkommentar und die dabei gemessenen automatischen
 Folienwechsel-Zeiten werden in der `.pptx` gespeichert, und PowerPoint gibt
-sie genauso wieder.
+sie genauso wieder. Wenn du das Deck lieber für dich einsprechen lassen
+möchtest, siehe [Folien, die sich selbst präsentieren](#narrated-video).
 
 ### 4 · PDF – PDF-Text direkt bearbeiten, PDF lokal in Word konvertieren
 

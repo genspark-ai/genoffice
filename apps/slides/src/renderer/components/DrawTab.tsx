@@ -6,7 +6,15 @@ import type { CommandId } from '../../shared/commands'
 import { colorsFor, defaultInkColor, newInkPreset, widthsFor, type InkPreset } from '../ink-presets'
 import { useI18n } from '../i18n/locale'
 import { BIG, Group, RbCaret, closeSiblingPanels, type RibbonPanelKey } from './ribbon-shared'
+import { Mg } from './menu-glyphs'
 import { FL_STACK, Fl, Og, Sg } from './ribbon-glyphs'
+
+const ERASER_GLYPH = {
+  stroke: 'eraserStroke',
+  small: 'eraserSmall',
+  medium: 'eraserMedium',
+  segment: 'eraserSegment',
+} as const
 
 /** which Draw-tab popup is open: one pen slot's properties, the Add menu, or the Eraser menu */
 export type PenPanel = `slot:${string}` | 'add' | 'eraser'
@@ -154,6 +162,7 @@ export function RibbonDrawTab({
                     onCommand('ink-eraser', kind)
                   }}
                 >
+                  <Mg name={ERASER_GLYPH[kind]} />
                   {t(ERASER_LABEL[kind])}
                 </button>
               ))}

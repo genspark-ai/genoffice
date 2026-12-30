@@ -164,4 +164,40 @@ describe('list markers rendered inside a textbox', () => {
     )
     editor.destroy()
   })
+
+  it('a level w:suff space or nothing takes the tab away: the text follows the number', async () => {
+    const lvl = (suff: string) =>
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>' +
+      `${suff}<w:lvlText w:val="%1."/></w:lvl>`
+    const numbering =
+      XML_DECL +
+      '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      `<w:abstractNum w:abstractNumId="0">${lvl('<w:suff w:val="nothing"/>')}</w:abstractNum>` +
+      `<w:abstractNum w:abstractNumId="1">${lvl('<w:suff w:val="space"/>')}</w:abstractNum>` +
+      `<w:abstractNum w:abstractNumId="2">${lvl('<w:suff w:val="tab"/>')}</w:abstractNum>` +
+      '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>' +
+      '<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>' +
+      '<w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num>' +
+      '</w:numbering>'
+    const content = `<w:txbxContent>${li('1', 'nothing')}${li('2', 'space')}${li('3', 'tab')}</w:txbxContent>`
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml: TEXTBOX_PARAGRAPH.replaceAll(TXBX_CONTENT, content),
+        numberingXml: numbering,
+      }),
+    )
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+    })
+    editor.commands.setContent(blocksToPmDoc(parsed.blocks) as never)
+    const paras = Array.from(
+      editor.view.dom.querySelectorAll<HTMLElement>('.doc-textbox .doc-textbox-para'),
+    )
+    expect(paras.map((p) => p.getAttribute('data-suff'))).toEqual(['nothing', 'space', null])
+    expect(paras.map((p) => p.style.getPropertyValue('--li-tab'))).toEqual(['', '', '36pt'])
+    expect(paras.map((p) => p.style.getPropertyValue('--li-hang'))).toEqual(['0pt', '0pt', '0pt'])
+    expect(paras.map((p) => p.style.getPropertyValue('margin-inline-start'))).toEqual(['', '', ''])
+    editor.destroy()
+  })
 })

@@ -271,16 +271,19 @@ describe('slides Home tab layout', () => {
     expect(isArrangeSubmenu(rotateMenu!) && rotateMenu.submenu).toBe('appCtxRotate')
     expect(pane).toMatchObject({ cmd: 'selection-pane' })
     const keys = (entry: typeof alignMenu) =>
-      isArrangeSubmenu(entry!) ? entry.rows.map((r) => arrangeRowKey(r!)) : []
+      isArrangeSubmenu(entry!) ? entry.rows.map((r) => (r ? arrangeRowKey(r) : null)) : []
     expect(keys(alignMenu)).toEqual([
       'left',
       'center-h',
       'right',
+      null,
       'top',
       'center-v',
       'bottom',
+      null,
       'distribute-h',
       'distribute-v',
+      null,
       'align-to-slide',
       'align-selected-objects',
     ])
@@ -289,6 +292,7 @@ describe('slides Home tab layout', () => {
       'rotate-left',
       'flip-vertical',
       'flip-horizontal',
+      null,
       'size',
     ])
   })

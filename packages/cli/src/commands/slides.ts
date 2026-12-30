@@ -1,15 +1,25 @@
 import { fontsDetail } from '../formats/font-menu'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { imageGenerationAvailable } from '@genoffice/ai-provider'
 import {
   generateImageTool,
+  gskApiKey,
+  gskSpeech,
+  gskSpeechVoices,
   hasGskAuth,
   imageSearchTool,
   localMediaRoots,
+  OWN_VOICE_FILE,
+  OwnVoiceLostError,
+  ownVoiceStatus,
   readAiSettingsFile,
+  readOwnVoice,
+  speakInOwnVoice,
 } from '@genoffice/ai-search'
+import { NARRATION_OWN_VOICE } from '@genoffice/pptx-engine'
 import { aiSettingsPath, prepareCloud } from '../cloud'
+import { genofficeUserDataDirs } from '../gui'
 import {
   oneAtATime,
   PickError,
@@ -17,6 +27,7 @@ import {
   writeContactSheets,
 } from '../formats/deck-images'
 import { loadGeneratedImage } from './image'
+import { deckSrt, gskSynth, narrateDeck, planNarration, scriptsFromNotes } from '../formats/narrate'
 import { resultCount } from './search'
 import { flagBool, flagString } from '../args'
 import {
@@ -28,6 +39,9 @@ import {
   openDeck,
   parseOps,
   saveDeck,
+  type DeckSummary,
+  type ElementSummary,
+  type PictureSource,
 } from '../formats/pptx'
 import { previewChars } from '../preview'
 import { assertAllowed, readInput, resolveInput, resolveOutput, writeOutput } from '../fs'
@@ -72,12 +86,13 @@ export const slidesCommand: CommandDef = {
   summary:
     'Read, edit, audit or render a .pptx with the ops and layout audit the in-app AI uses; check an outline or page spec; rebuild one slide from its spec; print a generation request as the app sends it.',
   usage:
-    'slides <read|apply|audit|render|replace> <file.pptx> [options] | slides check <outline.json|page.json> | slides images <outline.json> [--page n] [--max n] [--out <dir>] | slides prompt <request.json> --stage <style|outline|page|repair>',
+    'slides <read|apply|audit|render|replace|narrate> <file.pptx> [options] | slides check <outline.json|page.json> | slides images <outline.json> [--page n] [--max n] [--out <dir>] | slides prompt <request.json> --stage <style|outline|page|repair>',
   options: [
     {
       name: 'slide',
       value: 'n',
-      description: 'read/audit/render: only this 0-based slide; replace: the slide to rebuild',
+      description:
+        'read/audit/render/narrate: only this 0-based slide; replace: the slide to rebuild',
     },
     {
       name: 'full',
@@ -87,6 +102,12 @@ export const slidesCommand: CommandDef = {
       name: 'layouts',
       description:
         'read: also list the deck layouts (name, index, placeholders) for addSlideWithLayout',
+    },
+    {
+      name: 'pictures',
+      value: 'dir',
+      description:
+        'read: also save the source file of every picture, image fill and image background into this directory; each one then carries its `path`',
     },
     {
       name: 'comments',
@@ -112,7 +133,44 @@ export const slidesCommand: CommandDef = {
       description:
         'check <page.json> / replace: the outline the page is checked against (default: outline.json beside the page file or one folder up)',
     },
-    { name: 'dry-run', description: 'apply: validate and print the plan without writing' },
+    {
+      name: 'dry-run',
+      description:
+        'apply: validate and print the plan without writing; narrate: list what would be voiced, without calling the voice service',
+    },
+    {
+      name: 'voice',
+      value: 'id',
+      description:
+        'narrate: the voice that speaks (an id from --voices, or own-voice for the voice recorded in Settings > Voice; default: the one the script was last voiced with, else the service default)',
+    },
+    {
+      name: 'lang',
+      value: 'code',
+      description: 'narrate: language code of the speech such as zh, en, ja (default: detected)',
+    },
+    {
+      name: 'speed',
+      value: 'n',
+      description:
+        'narrate: speech rate, 0.5 to 2 (default 1; own-voice speaks between 0.7 and 1.2)',
+    },
+    {
+      name: 'all',
+      description:
+        'narrate: voice every sentence again (default: only sentences added or edited since the last run)',
+    },
+    {
+      name: 'from-notes',
+      description:
+        'narrate: a slide with speaker notes and no script is read from its notes as written',
+    },
+    {
+      name: 'srt',
+      value: 'path',
+      description: 'narrate: also write the captions of the whole deck as an .srt file',
+    },
+    { name: 'voices', description: 'narrate: list the voices of the service and stop' },
     ...BATCH_OPTIONS,
     {
       name: 'isolation',
@@ -184,10 +242,12 @@ export const slidesCommand: CommandDef = {
         return images(file, args, ctx)
       case 'prompt':
         return prompt(file, args, ctx)
+      case 'narrate':
+        return narrate(file, args, ctx)
       default:
         throw new CliError(
           EXIT.usage,
-          'expected "slides read|apply|audit|render|replace <file.pptx>", "slides check <outline.json|page.json>", "slides images <outline.json>" or "slides prompt <request.json> --stage <style|outline|page|repair>"',
+          'expected "slides read|apply|audit|render|replace|narrate <file.pptx>", "slides check <outline.json|page.json>", "slides images <outline.json>" or "slides prompt <request.json> --stage <style|outline|page|repair>"',
           undefined,
           {
             reason: verb === undefined ? 'missing_argument' : 'invalid_argument',
@@ -249,14 +309,54 @@ async function read(
     flagBool(args, 'layouts'),
     unit,
   )
+  const saved = flagBool(args, 'pictures')
+    ? savePictures(opened, deck, outputDirectory(flagString(args, 'pictures'), ctx, 'pictures'))
+    : undefined
   return {
-    summary: `${basename(path)}: ${deck.slides} slides${deck.layouts ? `, ${deck.layouts.length} layouts` : ''}`,
+    summary: `${basename(path)}: ${deck.slides} slides${deck.layouts ? `, ${deck.layouts.length} layouts` : ''}${saved ? `, ${saved.files} picture file(s) saved to ${saved.dir}` : ''}`,
+    ...(saved ? { outputPath: saved.dir } : {}),
     detail: {
       ...deck,
       units: `${unitsNote(unit)}; slide ids s_<n> and element ids e_* are durable op targets; layouts[].name/index feed addSlideWithLayout`,
       ...(flagBool(args, 'comments') ? { comments: listDeckComments(opened) } : {}),
     },
   }
+}
+
+/** Writes each picture's source file once and names the saved copy on every summary that uses it. */
+function savePictures(
+  opened: Awaited<ReturnType<typeof openDeck>>,
+  deck: DeckSummary,
+  dir: string,
+): { dir: string; files: number } {
+  mkdirSync(dir, { recursive: true })
+  const saved = new Map<string, string>()
+  const names = new Set<string>()
+  const save = (source: PictureSource | undefined) => {
+    if (!source) return
+    let out = saved.get(source.file)
+    if (!out) {
+      const bytes = opened.archive.readBytes(source.file)
+      if (!bytes) return
+      let name = basename(source.file)
+      for (let n = 2; names.has(name.toLowerCase()); n++) name = `${n}-${basename(source.file)}`
+      names.add(name.toLowerCase())
+      out = join(dir, name)
+      writeOutput(out, bytes)
+      saved.set(source.file, out)
+    }
+    source.path = out
+  }
+  const walk = (el: ElementSummary) => {
+    save(el.picture)
+    if (el.fill?.type === 'image') save(el.fill)
+    for (const child of el.children ?? []) walk(child)
+  }
+  for (const page of deck.pages) {
+    if (page.background?.type === 'image') save(page.background)
+    for (const el of page.elements) walk(el)
+  }
+  return { dir, files: saved.size }
 }
 
 function unitsFlag(args: Parameters<CommandDef['run']>[0]): ReadUnit {
@@ -338,6 +438,128 @@ async function apply(
     summary: `applied ${applied} of ${ops.length} ops to ${basename(output)}`,
     outputPath: output,
   })
+}
+
+const OWN_VOICE_TIMEOUT_MS = 120_000
+/** Where the voice of the signed-in account is on record: the packaged profile, then the dev ones. */
+function ownVoiceFile(env: NodeJS.ProcessEnv): string {
+  const files = genofficeUserDataDirs(env).map((dir) => join(dir, OWN_VOICE_FILE))
+  const ready = (file: string): boolean =>
+    ownVoiceStatus(readOwnVoice(file, gskApiKey())) === 'ready'
+  return files.find(ready) ?? files[0]!
+}
+
+/**
+ * Voices the deck: each slide's script is
+ * spoken sentence by sentence and embedded as the slide's narration, with the time each
+ * sentence starts, so an exported video has captions and brings objects in as they are named.
+ */
+async function narrate(
+  file: string | undefined,
+  args: Parameters<CommandDef['run']>[0],
+  ctx: CommandContext,
+): Promise<CommandResult> {
+  const cloudHint = {
+    suggestion:
+      'sign in to Genspark in the GenOffice app (the voice service has no BYOK provider yet)',
+  }
+  if (flagBool(args, 'voices')) {
+    await prepareCloud(ctx.env)
+    if (!hasGskAuth())
+      throw new CliError(EXIT.app, 'the voice service is not available', undefined, cloudHint)
+    const service = await gskSpeechVoices()
+    const own = ownVoiceStatus(readOwnVoice(ownVoiceFile(ctx.env), gskApiKey())) === 'ready'
+    const voices = [
+      ...(own
+        ? [{ id: NARRATION_OWN_VOICE, name: 'My voice', gender: '', language: '', scenario: '' }]
+        : []),
+      ...service,
+    ]
+    return { summary: `${voices.length} voice(s)`, detail: { voices } }
+  }
+  const speedText = flagString(args, 'speed')
+  const speed = speedText === undefined ? undefined : Number(speedText)
+  if (speed !== undefined && !(speed >= 0.5 && speed <= 2)) {
+    throw new CliError(
+      EXIT.usage,
+      `--speed must be between 0.5 and 2, got "${speedText}"`,
+      undefined,
+      {
+        reason: 'invalid_argument',
+      },
+    )
+  }
+  const path = resolveInput(file, ctx)
+  const opened = await openDeck(readInput(path))
+  const only = slideFlag(args, opened.deck.slides.length)
+  const all = flagBool(args, 'all')
+  if (flagBool(args, 'from-notes')) scriptsFromNotes(opened, only)
+  const plan = planNarration(opened, only, all)
+  if (!plan.slides.length) {
+    throw new CliError(EXIT.app, 'no slide has a narration script', undefined, {
+      suggestion:
+        "write each slide's script with a setNarrationScript op (`genoffice slides apply`), or pass --from-notes to read the speaker notes as they are written",
+    })
+  }
+  if (flagBool(args, 'dry-run')) {
+    const stale = plan.slides.reduce((n, s) => n + s.stale, 0)
+    return {
+      summary: `dry run: ${stale} sentence(s) on ${plan.slides.filter((s) => s.stale).length} slide(s) would be voiced (${plan.characters} characters)`,
+      detail: { ...plan },
+    }
+  }
+  const output = resolveOutput(flagString(args, 'out'), ctx, {
+    fallback: path,
+    force: flagBool(args, 'force'),
+    fresh: flagString(args, 'out') !== undefined,
+  })
+  const srtFlag = flagString(args, 'srt')
+  const srtPath =
+    srtFlag === undefined
+      ? undefined
+      : resolveOutput(srtFlag, ctx, { force: flagBool(args, 'force') })
+  await prepareCloud(ctx.env)
+  if (!hasGskAuth())
+    throw new CliError(EXIT.app, 'the voice service is not available', undefined, cloudHint)
+  const { synth, dispose } = gskSynth(gskSpeech, (text, rate, signal) =>
+    speakInOwnVoice(ownVoiceFile(ctx.env), text, {
+      speed: rate,
+      signal: signal ?? AbortSignal.timeout(OWN_VOICE_TIMEOUT_MS),
+    }),
+  )
+  let slides
+  try {
+    slides = await narrateDeck(
+      opened,
+      { voice: flagString(args, 'voice'), language: flagString(args, 'lang'), speed },
+      synth,
+      { slide: only, all, onProgress: (line) => ctx.log(line) },
+    )
+  } catch (err) {
+    throw new CliError(EXIT.app, `narration failed: ${(err as Error).message}`, undefined, {
+      suggestion:
+        err instanceof OwnVoiceLostError
+          ? 'record your voice in GenOffice (Settings > Voice), or name another voice with --voice'
+          : 'run it again: sentences already voiced and saved are not voiced twice',
+    })
+  } finally {
+    dispose()
+  }
+  writeOutput(output, await saveDeck(opened))
+  if (srtPath) writeOutput(srtPath, new TextEncoder().encode(deckSrt(opened)))
+  const voiced = slides.reduce((n, s) => n + s.voiced, 0)
+  const narrated = slides.filter((s) => !s.skipped)
+  const totalMs = narrated.reduce((n, s) => n + s.durationMs, 0)
+  return {
+    summary: `narrated ${narrated.length} slide(s) of ${basename(output)}: ${voiced} sentence(s) voiced, ${(totalMs / 1000).toFixed(1)} s of speech`,
+    outputPath: output,
+    detail: {
+      slides,
+      totalMs,
+      ...(srtPath ? { srt: srtPath } : {}),
+      next: 'open the deck in GenOffice and use Narration > Export Video for the MP4; the slide show and PowerPoint play the same narration and timings',
+    },
+  }
 }
 
 /** Geometry audit per slide: out of bounds, text overflow, overlapping content, with durable ids. */

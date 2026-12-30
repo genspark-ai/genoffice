@@ -8141,6 +8141,24 @@ describe('page-bottom fit: the last line needs only its single-spacing extent (l
     }
   })
 
+  it('lineLeadPx of a picture alone in a bordered paragraph leaves the border padding out', () => {
+    const el = document.createElement('p')
+    el.className = 'doc-p-pic doc-p-pic-one'
+    el.style.fontSize = '10px'
+    // the border's own 6px and the multiple's extra share the one padding
+    el.style.paddingBottom = '18px'
+    el.style.setProperty('--doc-line-mult', '2')
+    el.style.setProperty('--doc-line-factor', '1.2')
+    document.body.appendChild(el)
+    try {
+      expect(lineLeadPx(el)).toBeCloseTo(12, 5)
+      el.style.setProperty('--doc-line-mult', '1')
+      expect(lineLeadPx(el)).toBe(0)
+    } finally {
+      el.remove()
+    }
+  })
+
   it('applyLeadSpills measures a repeated-header page from the header-shortened bottom', () => {
     const para = block(0, 190, { lineLeadPx: 10 })
     const slices: PageSlice[] = [

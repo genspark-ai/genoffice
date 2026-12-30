@@ -35,6 +35,7 @@ import {
   type PrintDialogOutcome,
   isBesideDocument,
   sharedPathGrants,
+  paintThemeSurfaceWhileLoading,
 } from '@genoffice/electron-utils'
 import { createI18n, getUiLang } from '@genoffice/i18n'
 import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
@@ -1240,7 +1241,7 @@ export function htmlSaveToPath(contents: WebContents, filePath: string): Promise
         reject(new Error('could not save the document'))
       }
     })
-    contents.send(HTML_CHANNELS.saveRequest, 'save')
+    contents.send(HTML_CHANNELS.saveRequest, 'save', true)
   })
 }
 
@@ -2009,6 +2010,7 @@ export function createHtmlPresentView(owner: WebContents, title: string): WebCon
       sandbox: true,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
   bindPresentView(view.webContents, owner.id, title)
   return view
 }
@@ -2082,6 +2084,7 @@ export function createHtmlView(openPath?: string | null): WebContentsView {
       sandbox: true,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
   grantAndTrack(view.webContents, openPath)
   void view.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'html'))
   return view

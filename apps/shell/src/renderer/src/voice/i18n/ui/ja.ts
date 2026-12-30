@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const ja = {
-  windowTitle: '音声コントロール（試験的）',
+  windowTitle: '音声コントロール',
   takeoverBadge: '音声コントロールが操作中 · Esc で停止',
   takeoverPaused: '操作が終わるまで音声コントロールは待機中 · Esc で停止',
   micTurnOn: 'マイクをオンにする',
@@ -15,11 +15,11 @@ export const ja = {
   micOffState: 'マイクはオフです。クリックで開始',
   noDocument: '開いているドキュメントがありません',
   fastNotReady:
-    '高速モデルが設定されていません。Genspark にサインインするか、設定 \u203a 一般 \u203a 音声コントロールのモデル で設定してください。',
+    '高速モデルが設定されていません。Genspark にサインインするか、設定 \u203a 音声 \u203a 音声コントロールのモデル で設定してください。',
   asrNotReady:
-    '音声認識が設定されていないため、入力したコマンドのみ使えます。Genspark にサインインするか、設定 \u203a 一般 \u203a 音声コントロールのモデル で設定してください。',
+    '音声認識が設定されていないため、入力したコマンドのみ使えます。Genspark にサインインするか、設定 \u203a 音声 \u203a 音声コントロールのモデル で設定してください。',
   ttsNotReady:
-    '返答の読み上げが設定されていないため、返答はテキストのみで表示されます。Genspark にサインインするか、設定 \u203a 一般 \u203a 音声コントロールのモデル で設定してください。',
+    '返答の読み上げが設定されていないため、返答はテキストのみで表示されます。Genspark にサインインするか、設定 \u203a 音声 \u203a 音声コントロールのモデル で設定してください。',
   micDenied: 'マイクへのアクセスが拒否されました。',
   micMissing: 'マイクが見つかりません。接続してからもう一度お試しください。',
   micBusy: 'マイクを開けませんでした。ほかのアプリが使用している可能性があります。',
@@ -37,6 +37,7 @@ export const ja = {
   send: '送信',
   stop: '現在のタスクを停止',
   clear: '会話を消去',
+  openSettings: '音声コントロールの設定',
   stopped: '停止しました。',
   done: '完了しました。',
   nothingDone: '何も変更されませんでした。別の言い方で試してください。',
@@ -90,4 +91,34 @@ export const ja = {
   notes: '覚えておくこと',
   notesHint:
     'すべての指示で守ります：呼び方、返答の言語、よく使うアプリなど。「覚えておいて…」と話しかけても追加できます。',
+  ownVoice: '自分の声',
+  ownVoiceDesc:
+    '下の文章を読んで録音すると、Genspark がその録音からあなた自身の声を作ります。音声での返答やスライドのナレーションに使えます。',
+  ownVoiceReady: 'あなたの声の準備ができました。音声での返答やスライドのナレーションに使えます。',
+  ownVoiceLost:
+    'あなたの声が使えなくなったため、当面はデフォルトの声を使います。もう一度録音してください。',
+  ownVoiceSignIn: 'Genspark にサインインすると、自分の声を録音できます。',
+  ownVoiceUse: '返答を自分の声で読み上げる',
+  ownVoiceCurrent: '現在の声',
+  ownVoiceListen: '試聴',
+  ownVoiceStopListening: '停止',
+  ownVoiceReplace: '録音し直す',
+  ownVoiceDelete: '削除',
+  ownVoiceReadThis: '静かな場所で、いつもの速さで読み上げてください：',
+  ownVoiceScript:
+    '皆さん、こんにちは。お会いできてうれしいです。私は普段、本を読んだり散歩をしたりするのが好きで、友達とコーヒーを飲みながら話すのも楽しみです。今日は天気がよく、日差しも明るくて、通りには昨日より多くの人がいます。午後三時に会議があり、そのあとスーパーで果物と牛乳を買うつもりです。今日もよい一日をお過ごしください。それでは、また次回。',
+  ownVoiceNew: '新しい声を録音',
+  ownVoiceCost: 'ご自身の声だけを使ってください。声の作成には Genspark のクレジットを消費します。',
+  ownVoiceRecord: '録音を開始',
+  ownVoiceLanguage: '読み上げる言語',
+  ownVoiceRecording: '録音中 {seconds} 秒',
+  ownVoiceStop: '録音を停止',
+  ownVoiceSample: '録音の準備ができました',
+  ownVoiceMaking: '声を作成しています…',
+  ownVoiceAgain: 'やり直す',
+  ownVoiceMake: '自分の声を作成',
+  ownVoiceTooShort: '録音が短すぎます。10 秒以上必要です。',
+  ownVoiceBadFile: 'この音声を読み込めませんでした。',
+  ownVoiceNoPreview: '今は試聴できません。しばらくしてからもう一度お試しください。',
+  ownVoicePreviewText: 'こんにちは、これが私の声です。私らしく聞こえますか？',
 } satisfies Record<keyof typeof zh, string>

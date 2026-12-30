@@ -200,6 +200,20 @@ describe('sanitizeAiSettings', () => {
     expect(sanitized!.search).toBeUndefined()
   })
 
+  it('drops a Gen Search baseUrl that fails the chat-provider URL gate', () => {
+    const search = (baseUrl: string) =>
+      sanitizeAiSettings({
+        ...baseSettings(),
+        search: { provider: 'gensearch', providers: { gensearch: { apiKey: 'k', baseUrl } } },
+      })!.search!.providers.gensearch
+    expect(search('https://u:p@evil.test').baseUrl).toBe('')
+    expect(search('file:///etc/passwd').baseUrl).toBe('')
+    expect(search(' http://127.0.0.1:8199 ')).toEqual({
+      apiKey: 'k',
+      baseUrl: normalizeBaseUrl('http://127.0.0.1:8199', ''),
+    })
+  })
+
   it('drops a media provider baseUrl that fails the chat-provider URL gate', () => {
     const sanitized = sanitizeAiSettings({
       ...baseSettings(),

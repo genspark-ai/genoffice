@@ -7,7 +7,7 @@ interface Props {
   onChange: (value: string) => void
   /** fired on both focus edges so the caller can flush and re-sync */
   onFocusChange: () => void
-  /** fold long lines inside the pane instead of scrolling sideways (#3098) */
+  /** fold long lines inside the pane instead of scrolling sideways */
   wrap?: boolean
   onToggleWrap?: () => void
 }

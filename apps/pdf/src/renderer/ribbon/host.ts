@@ -184,6 +184,7 @@ export interface PdfRibbonHost {
   runAiPreset: (text: string) => void
   runRedactFind: (patterns: readonly RedactPattern[]) => void
   save: (autosave?: boolean, flushAll?: boolean) => Promise<boolean>
+  saveByUser: () => void
   saveError: string
   saveState: 'error' | 'idle' | 'saving' | 'saved'
   scale: number

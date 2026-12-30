@@ -45,6 +45,7 @@ import {
 } from './draw-prefs'
 import { useHandPan } from './hand-pan'
 import { ColorPickerPopover } from './ColorPicker'
+import { OpacityMenu, currentTransparency } from './OpacityMenu'
 import type { DrawTool, LocalDrawing, SavedNotePin } from './DrawLayer'
 import { NoteMarginColumn } from './NoteMargin'
 import type { NoteMarginDraft, NoteMarginThread } from './NoteMargin'
@@ -227,6 +228,8 @@ import {
   isCommandKey,
   type AiAskAnchor,
   NumberSpin,
+  isWriteRefused,
+  SAVE_REFUSED_LABELS,
 } from '@genoffice/ui'
 import { useI18n } from './i18n/locale'
 import { useAutosave } from './useAutosave'
@@ -5063,6 +5066,7 @@ export default function App() {
   const friendlySaveError = (error: string): string => {
     const verify = /save-verify-failed pages=([\d,]+)/.exec(error)
     if (verify) return t('saveVerifyFailed', { pages: verify[1]!.split(',').join(', ') })
+    if (isWriteRefused(error)) return SAVE_REFUSED_LABELS[lang]
     return error
   }
 
@@ -5186,6 +5190,8 @@ export default function App() {
 
   // flushAll also writes the field whose card is open: callers that treat success as
   // "everything is in the file" (close-tab Save, flushThen) must not leave it behind
+  /** the last save to the document's own path was refused by the file or its folder */
+  const saveRefusedRef = useRef(false)
   const save = (autosave = false, flushAll = false): Promise<boolean> => {
     if (redactionRequestInFlightRef.current) return Promise.resolve(false)
     // A save is already writing: queue behind it instead of reporting failure — the
@@ -5262,6 +5268,7 @@ export default function App() {
         ...editsPayload(edits, noteFlush, fields),
       })
       if (!result.ok) {
+        saveRefusedRef.current = isWriteRefused(result.error)
         opFailed(result.error)
         return false
       }
@@ -5350,6 +5357,17 @@ export default function App() {
       for (const q of queued) q.resolve(ok)
     })
   })
+
+  /**
+   * A Save the user asked for: a write the file or its folder refuses goes on
+   * to the host's Save As. Autosave, close and export saves stay on `save`.
+   */
+  const saveByUser = (): void => {
+    saveRefusedRef.current = false
+    void save().then((ok) => {
+      if (!ok && saveRefusedRef.current) window.pdfApi.requestSaveAs()
+    })
+  }
 
   /**
    * Save As: apply pending edits onto the source bytes and write only to targetPath.
@@ -6465,6 +6483,7 @@ export default function App() {
     png: string,
     crop?: CropFractions,
     opacityBase?: string,
+    opacityPct?: number,
   ): boolean => {
     if (target.kind === 'existing') {
       const ref = target.ref
@@ -6481,6 +6500,7 @@ export default function App() {
           },
           origAbove: ref.aboveText,
           opacityBase,
+          opacityPct,
         },
       ])
       return plan.failures.length === 0
@@ -6494,7 +6514,7 @@ export default function App() {
         ? cropRectDisplay(cur.input.pageIndex, cur.input.rect, crop)
         : cropRect(cur.input.rect, crop)
     const plan = applyEditOpsRef.current([
-      { op: 'bakeImageEdit', id: target.id, image: png, rect, opacityBase },
+      { op: 'bakeImageEdit', id: target.id, image: png, rect, opacityBase, opacityPct },
     ])
     return plan.failures.length === 0
   }
@@ -6525,6 +6545,7 @@ export default function App() {
       out,
       op.kind === 'crop' ? op.crop : undefined,
       op.kind === 'opacity' ? src : undefined,
+      op.kind === 'opacity' ? Math.round((1 - op.alpha) * 100) : undefined,
     )
     if (landed) setSelected(null)
     return landed
@@ -6572,13 +6593,19 @@ export default function App() {
           return
         }
         applyEditOpsRef.current([
-          { op: 'patchImageEdit', id: target.id, input: { image: out }, opacityBase: prior },
+          {
+            op: 'patchImageEdit',
+            id: target.id,
+            input: { image: out },
+            opacityBase: prior,
+            opacityPct: pct,
+          },
         ])
         return
       }
       const src = await bakeSourcePng(target)
       const out = src ? await transformPngPixels(src, alpha) : null
-      if (out) commitBaked(target, out, undefined, src ?? undefined)
+      if (out) commitBaked(target, out, undefined, src ?? undefined, pct)
     })()
   }
 
@@ -8155,7 +8182,12 @@ export default function App() {
         window.pdfApi.sendCloseSaveResult(false)
         return
       }
-      void save(false, flushAll).then((ok) => window.pdfApi.sendCloseSaveResult(ok))
+      // without flushAll this is the menu's Save, which the user chose
+      if (!flushAll) saveRefusedRef.current = false
+      void save(false, flushAll).then((ok) => {
+        window.pdfApi.sendCloseSaveResult(ok)
+        if (!ok && !flushAll && saveRefusedRef.current) window.pdfApi.requestSaveAs()
+      })
     })
   })
 
@@ -8227,7 +8259,7 @@ export default function App() {
         }
         if (k === 's') {
           e.preventDefault()
-          void save()
+          saveByUser()
         } else if (k === 'z') {
           e.preventDefault()
           if (e.shiftKey) redo()
@@ -8747,6 +8779,7 @@ export default function App() {
     runAiPreset,
     runRedactFind,
     save,
+    saveByUser,
     saveError,
     saveState,
     scale,
@@ -10074,6 +10107,8 @@ export default function App() {
                                               }}
                                               data-tip={t('drawColor')}
                                               aria-label={t('drawColor')}
+                                              aria-haspopup="dialog"
+                                              aria-expanded={draftColorOpen}
                                               onClick={() => setDraftColorOpen((v) => !v)}
                                             />
                                             {draftColorOpen && (
@@ -10954,6 +10989,8 @@ export default function App() {
                       type="button"
                       data-tip={t('imageOpacity')}
                       aria-label={t('imageOpacity')}
+                      aria-haspopup="menu"
+                      aria-expanded={opacityMenu}
                       onClick={() => setOpacityMenu((v) => !v)}
                     >
                       <FluentIcon name="transparency" size={16} />
@@ -10967,20 +11004,19 @@ export default function App() {
                       <FluentIcon name="changePicture" size={16} />
                     </button>
                     {opacityMenu && (
-                      <div ref={opacityMenuRef} className="pdf-opacity-menu">
-                        {[0, 15, 30, 50, 65, 80, 95].map((p) => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => {
-                              setOpacityMenu(false)
-                              applyImageOpacity(p)
-                            }}
-                          >
-                            {p}%
-                          </button>
-                        ))}
-                      </div>
+                      <OpacityMenu
+                        menuRef={opacityMenuRef}
+                        label={t('imageOpacity')}
+                        current={currentTransparency(
+                          selected.kind === 'imageEdit'
+                            ? imageEdits.find((e) => e.id === selected.id)
+                            : undefined,
+                        )}
+                        onPick={(p) => {
+                          setOpacityMenu(false)
+                          applyImageOpacity(p)
+                        }}
+                      />
                     )}
                     <span className="pdf-del-popup-sep" />
                     <button type="button" onClick={toggleImageLayer}>

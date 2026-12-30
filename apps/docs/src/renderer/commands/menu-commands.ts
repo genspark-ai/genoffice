@@ -31,6 +31,15 @@ import { resetPictureSizeOf } from '../editor/picture-size'
 import { twipsToPx } from '../units'
 import { NodeSelection, type Command } from '@tiptap/pm/state'
 import { withStepName } from './undo-names'
+import type { ShapeGradient } from '../editor/shape-svg'
+import {
+  SHAPE_ARROWS,
+  SHAPE_DASHES,
+  changeSelectedShape,
+  withShapeArrows,
+  withShapeDash,
+  withShapeFill,
+} from '../editor/shape-style'
 import { deleteRow, deleteTable, mergeCells } from '@tiptap/pm/tables'
 import { NONE, type ActionCommandId } from '../../shared/commands'
 import { PARAGRAPH_SPACINGS } from './paragraph-spacing'
@@ -127,9 +136,11 @@ import {
   POSITIONS_H,
   POSITIONS_V,
   arrangeEditor,
+  arrangeStateOf,
   flipSelectedObject,
   positionSelectedPicture,
   rotateSelectedObject,
+  wrapOnItsSide,
 } from '../editor/arrange-target'
 import { hfHasPageField, hfPageNumberOnly, hfWithoutPageMarks } from '../editor/hf-dom'
 import type { InkTool } from '../editor/ink'
@@ -417,7 +428,7 @@ export interface CommandHost {
   openAsianLayout(target: Editor, kind: 'combine' | 'vert'): void
   /** crop or background removal for that picture */
   openPictureDialog(kind: PictureDialogKind, source: PictureEditSource): void
-  pickImage(): Promise<{ mime: string; base64: string } | null>
+  pickImage(): Promise<{ dataUrl: string; vectorUrl?: string } | null>
   openFind(tab: 'find' | 'replace' | 'goto'): void
   /** moves to the next or previous match of the search in the Find panel, opening it if closed */
   findStep(dir: 1 | -1): void
@@ -563,6 +574,8 @@ export interface HeaderFooterHost {
    * edge of each. Odd and even pages get strips of their own for it.
    */
   setFacingPageNumber(kind: 'header' | 'footer', side: 'inside' | 'outside'): void
+  /** a built-in design takes the strip, as one step of the undo history */
+  applyDesign(kind: 'header' | 'footer', id: string): void
   /** opens the strip's editor */
   edit(kind: 'header' | 'footer'): void
   openPageNumberFormat(): void
@@ -707,12 +720,14 @@ const toggleEffect =
 const toggleCaps = (kind: 'all' | 'small'): Handler =>
   toggleEffect((attrs) => ({ caps: attrs.caps === kind ? 'none' : kind }))
 
+/** a w:u line on the selection, or off when it already has that one; null is the single line */
 const toggleUnderlineLine =
-  (line: 'double' | 'words'): Handler =>
+  (line: string | null): Handler =>
   (host) => {
     const target = formatTarget(host)
     if (!target) return
-    const on = target.isActive('underline') && target.getAttributes('underline').line === line
+    const on =
+      target.isActive('underline') && (target.getAttributes('underline').line ?? null) === line
     const chain = target.chain().focus()
     if (on) chain.unsetMark('underline').run()
     else chain.setMark('underline', { line }).run()
@@ -1401,6 +1416,12 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const kind = HF_KINDS.find((k) => k === payload)
     if (kind) hf.edit(kind)
   }),
+  // payload: header|footer,the design's id
+  'header-footer-design': headerFooter((hf, payload) => {
+    const [where, id] = (payload ?? '').split(',')
+    const kind = HF_KINDS.find((k) => k === where)
+    if (kind && id) hf.applyDesign(kind, id)
+  }),
   'remove-header-footer': headerFooter((hf, payload) => {
     if (payload === 'header') hf.setHeader({ text: '' })
     else if (payload === 'footer') hf.setFooter({ text: '' })
@@ -1693,6 +1714,10 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'small-caps': toggleCaps('small'),
   'double-underline': toggleUnderlineLine('double'),
   'word-underline': toggleUnderlineLine('words'),
+  // payload: the w:u value of the line
+  'underline-style': (host, payload) => {
+    if (payload) toggleUnderlineLine(payload === 'single' ? null : payload)(host)
+  },
   'hidden-text': toggleEffect((attrs) => {
     const hidden = attrs.vanish !== true
     return { vanish: hidden, vanishOwn: hidden }
@@ -2542,8 +2567,12 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   }),
   // the picture may sit in a header, footer or text box, whose editor then holds the selection
   'picture-wrap': inserting((editor, wrap) => {
-    if (wrap)
-      setFloatingWrap(arrangeEditor(editor, getActiveSubEditor()), wrap === NONE ? null : wrap)
+    if (!wrap) return
+    const sub = getActiveSubEditor()
+    setFloatingWrap(
+      arrangeEditor(editor, sub),
+      wrap === NONE ? null : wrapOnItsSide(wrap, arrangeStateOf(editor, sub)),
+    )
   }),
   // payload: the colour the selected graphic is filled with, or none
   'picture-graphics-fill': inserting((editor, payload) => {
@@ -2555,6 +2584,34 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'shape-text-direction': inserting((editor, payload) => {
     const vert = textboxDirectionOf(payload)
     if (vert !== undefined) setSelectedBoxDirection(editor, vert)
+  }),
+  // payload: the gradient as JSON
+  'shape-fill-gradient': inserting((editor, payload) => {
+    if (!payload) return
+    const gradient = JSON.parse(payload) as ShapeGradient
+    if (gradient.kind === 'gradient' && gradient.stops?.length > 0)
+      changeSelectedShape(editor, (box) => withShapeFill(box, { kind: 'gradient', gradient }))
+  }),
+  'shape-fill-picture': inserting((editor, _payload, host) => {
+    const node = selectedNodeOf(editor)
+    void host.pickImage().then((picked) => {
+      // only the shape that was asked about is filled
+      if (!picked || editor.isDestroyed || selectedNodeOf(editor) !== node) return
+      const { dataUrl } = picked
+      withStepName('shape-fill-picture', () =>
+        changeSelectedShape(editor, (box) => withShapeFill(box, { kind: 'picture', dataUrl })),
+      )
+    })
+  }),
+  // payload: solid, or an a:prstDash value of the menu
+  'shape-outline-dash': inserting((editor, payload) => {
+    const dash = SHAPE_DASHES.find((k) => k === payload)
+    if (dash) changeSelectedShape(editor, (box) => withShapeDash(box, dash))
+  }),
+  // payload: none, end, start or both
+  'shape-outline-arrows': inserting((editor, payload) => {
+    const arrows = SHAPE_ARROWS.find((k) => k === payload)
+    if (arrows) changeSelectedShape(editor, (box) => withShapeArrows(box, arrows))
   }),
   // payload: front, forward, backward or back
   'arrange-order': inserting((editor, step) => {
@@ -2584,7 +2641,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     if (!target) return
     void host.pickImage().then((picked) => {
       if (picked && !target.isDestroyed)
-        return replaceSelectedPictureBytes(target, `data:${picked.mime};base64,${picked.base64}`)
+        return replaceSelectedPictureBytes(target, picked.dataUrl, undefined, picked.vectorUrl)
     })
   }),
   // payload: the library icon that takes the picture's place; without one the icons are shown to pick from
@@ -2601,8 +2658,9 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'picture-replace-clipboard': inserting((editor) => {
     const target = changePictureEditor(editor)
     if (!target) return
-    void readClipboardPicture().then((dataUrl) => {
-      if (dataUrl && !target.isDestroyed) return replaceSelectedPictureBytes(target, dataUrl)
+    void readClipboardPicture().then((picture) => {
+      if (picture && !target.isDestroyed)
+        return replaceSelectedPictureBytes(target, picture.dataUrl, undefined, picture.vectorUrl)
     })
   }),
   // payload: crop or cutout

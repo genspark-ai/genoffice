@@ -1336,3 +1336,28 @@ export async function readOwnedAssetManifest(
     return null
   }
 }
+
+/**
+ * The file a picture path may be read from: inside an open document's folder,
+ * or in the vault. The canvas and the DOCX export share this one check, so
+ * the export embeds exactly the pictures the canvas shows.
+ */
+export async function resolveServedImagePath(
+  target: string,
+  documents: Iterable<string>,
+  vaultRoot: string,
+): Promise<string | null> {
+  for (const doc of documents) {
+    const dir = resolve(dirname(doc))
+    // isInDocDir handles filesystem-root docs ("/", "C:\") whose dir
+    // already ends in a separator — dir + sep would 403 every sibling.
+    if (!isInDocDir(target, dir)) continue
+    const safe = await resolveSafeRelativeImagePath(doc, relative(dir, target))
+    if (safe) return safe
+  }
+  // a cross-folder embed resolves through the vault root the wiki resolver
+  // walks, so the picture next to the note (vault attachments/ from a
+  // nested note, the Obsidian layout) renders too: the same root decides,
+  // realpath-resolved so a symlink escape is refused
+  return resolveSafeVaultImagePath(vaultRoot, target)
+}

@@ -646,6 +646,32 @@ const FILE_ASSOCIATIONS = [
     icon: 'whiteboard',
     mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
   },
+  {
+    // import-only, as Visio: a mind map of another app opens as an unsaved whiteboard. Offered
+    // beside the apps that own these files, never ahead of them
+    ext: 'xmind',
+    name: 'XMind Mind Map',
+    role: 'Viewer',
+    rank: 'Alternate',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.xmind.workbook',
+  },
+  {
+    ext: 'mm',
+    name: 'FreeMind Mind Map',
+    role: 'Viewer',
+    rank: 'Alternate',
+    icon: 'whiteboard',
+    mimeType: 'application/x-freemind',
+  },
+  {
+    ext: 'opml',
+    name: 'OPML Outline',
+    role: 'Viewer',
+    rank: 'Alternate',
+    icon: 'whiteboard',
+    mimeType: 'text/x-opml+xml',
+  },
 ]
 
 const config = {

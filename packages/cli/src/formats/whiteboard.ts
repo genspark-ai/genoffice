@@ -7,6 +7,10 @@ import {
   pageView,
   type Board,
 } from '../../../../apps/whiteboard/src/shared/board'
+import { MARKER_GROUPS } from '../../../../apps/whiteboard/src/shared/mind-markers'
+import { pictureSize } from '../../../../apps/whiteboard/src/shared/picture-size'
+import { decoded } from '../../../../apps/whiteboard/src/renderer/import/text'
+import { tableOf } from '../../../../apps/whiteboard/src/renderer/table-data/rows'
 import { readBoard } from '../../../../apps/whiteboard/src/shared/read-board'
 import {
   ADD_SHAPES,
@@ -63,7 +67,15 @@ export function openBoard(bytes: Uint8Array, path: string): Board {
   try {
     parsed = JSON.parse(Buffer.from(bytes).toString('utf8'))
   } catch (err) {
-    throw new CliError(EXIT.file, `${path}: not a whiteboard file (${(err as Error).message})`)
+    throw new CliError(
+      EXIT.file,
+      `${path}: not a whiteboard file (${(err as Error).message})`,
+      undefined,
+      {
+        suggestion:
+          'a drawing of another app (.xmind, .mm, .opml, .drawio, .excalidraw, .mmd, .vsdx) becomes a board with `genoffice convert <file> --to board`',
+      },
+    )
   }
   try {
     return readBoard(parsed)
@@ -110,6 +122,38 @@ export function parseBoardOps(text: string, source: string): unknown[] {
     )
   }
   return ops
+}
+
+/**
+ * The ops with what they name by `file` read in: a picture as the data URL the board keeps,
+ * a table as its rows. An op that gives the content itself is left as it is.
+ */
+export function withOpFiles(ops: unknown[], read: (path: string) => Uint8Array): unknown[] {
+  return ops.map((entry) => {
+    const op = entry as { op?: unknown; file?: unknown; src?: unknown; rows?: unknown } | null
+    if (!op || typeof op !== 'object' || typeof op.file !== 'string') return entry
+    const { file, ...rest } = op
+    if (op.op === 'picture' && op.src === undefined) {
+      const bytes = read(file)
+      const kind = pictureSize(bytes)?.kind
+      if (!kind)
+        throw new CliError(
+          EXIT.file,
+          `${file}: not a picture a board holds (png, jpeg, gif or webp)`,
+        )
+      return { ...rest, src: `data:image/${kind};base64,${Buffer.from(bytes).toString('base64')}` }
+    }
+    if (op.op === 'table' && op.rows === undefined) {
+      const table = tableOf(decoded(read(file)))
+      if (!table)
+        throw new CliError(
+          EXIT.file,
+          `${file}: not a table (at least two rows of two columns, separated by tabs, commas or semicolons)`,
+        )
+      return { ...rest, rows: table.rows }
+    }
+    return entry
+  })
 }
 
 const ALL_OPS = [...OP_CATALOG, ...PAGE_OP_CATALOG]
@@ -231,7 +275,12 @@ export function boardDetail(
 ): Record<string, unknown> {
   const page = pageView(board, pageAt(board, number).id)
   const objects = clipObjectText(
-    describeBoard(page, { maxObjects: page.shapes.length, maxText: Infinity, maxEach: Infinity }),
+    describeBoard(page, {
+      maxObjects: page.shapes.length,
+      maxText: Infinity,
+      maxEach: Infinity,
+      pages: board.pages.map((item) => item.id),
+    }),
     previewMax,
   )
   const kinds: Record<string, number> = {}
@@ -257,6 +306,30 @@ const PAGE_OP_NAMES_LIST: string[] = PAGE_OP_CATALOG.map((entry) => entry.name)
 const GROUPS: { name: string; summary: string; ops: string[] }[] = [
   { name: 'objects', summary: 'add, change, move, resize, rotate, delete', ops: [] },
   { name: 'connectors', summary: 'attach and detach connectors', ops: ['connect', 'disconnect'] },
+  {
+    name: 'diagrams',
+    summary:
+      'a whole flow, tree, swimlane, architecture or sequence diagram, laid out for you; a diagram from a table; empty swimlanes',
+    ops: ['diagram', 'sequence', 'table', 'pool', 'lane'],
+  },
+  {
+    name: 'mindmap',
+    summary:
+      'topics, structure, colour theme, markers, labels, collapse, boundary, summary, relationship',
+    ops: [
+      'topic',
+      'reparent',
+      'mindmap',
+      'structure',
+      'theme',
+      'mark',
+      'label',
+      'fold',
+      'boundary',
+      'summary',
+      'relate',
+    ],
+  },
   { name: 'style', summary: 'text, outline, line and arrowhead look', ops: ['style'] },
   { name: 'pages', summary: 'add, name, delete and change page', ops: PAGE_OP_NAMES_LIST },
   {
@@ -295,7 +368,14 @@ export const WHITEBOARD_GUIDE_NOTES = [
   `Colors are #rrggbb; the palette is ${Object.entries(OP_COLORS)
     .map(([name, hex]) => `${name} ${hex}`)
     .join(', ')}.`,
-  'Not available as ops: pictures, pen strokes, lanes and pools, free arrows.',
+  'To draw a diagram, use one "diagram" op (nodes and edges; the board lays it out) rather than add and connect with positions of your own: layout "layered" for a flow, "tree" for a hierarchy, "mindmap" for a mind map, "lanes" for a swimlane diagram, "tiers" for the layers of an architecture; "sequence" draws a sequence diagram. Its node ids name the objects for the ops after it.',
+  'A mind map is a tree whose connectors are branches: `read` marks them "branch", gives the central topic "mindMap" (its structure) and "theme" (where its colours are those of one), and every other topic its "parent". Grow one with "topic", never with add and connect, which make plain objects; "mindmap" turns a tree drawn that way into one. A collapsed topic reads "folded" and its subtopics are off the page until {"op":"fold","open":true}.',
+  `Markers of a topic ("mark"), one of a group: ${MARKER_GROUPS.map(([group, names]) => `${group}-${names.map((name) => name.slice(group.length + 1)).join('|')}`).join(', ')}.`,
+  'From the command line and the MCP tools, "picture" takes "file" (the path of a png, jpeg, gif or webp) in place of "src", and "table" takes "file" (a .csv or .tsv) in place of "rows".',
+  'A topic of a mind map can carry a picture over its words: {"op":"picture","on":<topic id>,"file":...}; it reads back as "picture" with the size it is shown at, and comes and goes with an XMind file.',
+  'Swimlanes with a flow in them are one "diagram" with "lanes"; "pool" draws empty lanes to place objects in, and an object reads the "lane" it stands in.',
+  'Not available as ops: pen strokes and arrows attached to nothing.',
   'A board has one or more pages, each its own canvas; an object id is found on its own page only. read and apply work on the first page unless --page n names another; `read` lists the pages.',
+  'To look at a board, `genoffice render <file.board> --out <dir>` writes one PNG per page (page n is <stem>-0n.png), each cropped to its objects: check a layout and the way the connectors run after an apply.',
   'Page ops in the same list: add_page (the ops after it work on the new page), rename_page, delete_page, use_page {page} (the ops after it work on that page).',
 ]

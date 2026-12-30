@@ -738,8 +738,6 @@ export const nl = {
   appVisualHintEdit:
     'Slepen om te verplaatsen · grepen om de grootte te wijzigen · dubbelklik om te bewerken',
   appVisualHint: 'Slepen om te verplaatsen · grepen om de grootte te wijzigen',
-  appVisualHintImage:
-    'Slepen om te verplaatsen · grepen om de grootte te wijzigen · dubbelklik om te bekijken',
   appDeleteVisualTitle: 'Dit object verwijderen',
   appDrawingObject: 'Tekenobject',
   appImageLoadFailed: 'Kan de afbeelding niet laden.',
@@ -1468,7 +1466,7 @@ export const nl = {
   appTableStyleLight1: 'Licht 1 (grijs)',
   appTableStyleLight9: 'Licht 9 (blauw)',
   appTableStyleMedium2: 'Gemiddeld 2 (blauw)',
-  appTableStyleMedium4: 'Gemiddeld 4 (oranje)',
+  appTableStyleMedium3: 'Gemiddeld 3 (oranje)',
   appTableStyleMedium7: 'Gemiddeld 7 (groen)',
   appTableStyleDark2: 'Donker 2 (marineblauw)',
   appCellStyles: 'Celstijlen',

@@ -18,6 +18,7 @@ import {
 } from './chart-series-fields'
 import { ColorDropdown } from './ColorDropdown'
 import { errorText } from './error-text'
+import { FormatPaneFrame, FormatPaneSection } from './format-pane-parts'
 import { useI18n, type StringKey, type TFunc } from './i18n/locale'
 import {
   comboLineIndices,
@@ -27,7 +28,6 @@ import {
 } from './WorkbookVisuals'
 import { ErrorLine, useErrorLines } from './error-slot'
 import { useModalDialog } from './modal-dialog'
-import { PanelGlyph } from './panel-glyphs'
 
 const LEGEND_OPTIONS: readonly (readonly [string, StringKey])[] = [
   ['right', 'appLegendRight'],
@@ -109,8 +109,8 @@ function BoundInput({
     }
   }
   return (
-    <label>
-      {label}
+    <label className="pfp-row">
+      <span>{label}</span>
       <NumberSpin onStep={commit}>
         <input
           ref={ref}
@@ -149,8 +149,8 @@ function BoundRange({
     if (Number.isFinite(next) && next !== value) onCommit(next)
   }
   return (
-    <label>
-      {label}
+    <label className="pfp-row">
+      <span>{label}</span>
       <input
         type="range"
         min={min}
@@ -187,18 +187,18 @@ export function ChartFormatPane({
   const { isPie, isDoughnut, isBar, hasAxes } = chartFamily(chart)
   const primary = chart.series[0]
   return (
-    <div className="chart-format-pane gs-controls gs-controls-side">
-      <header>
-        <span>{t('appFormatHeader', { target: elementLabel(t, element, chart) })}</span>
-        <button data-tip={t('appClose')} aria-label={t('appClose')} onClick={onClose}>
-          <PanelGlyph name="close" />
-        </button>
-      </header>
+    <FormatPaneFrame
+      className="chart-format-pane"
+      title={t('appFormatHeader', { target: elementLabel(t, element, chart) })}
+      onClose={onClose}
+    >
       {(element?.kind === 'series' || element?.kind === 'point') && (
-        <div className="pane-section">
-          <strong>{element.kind === 'series' ? t('appSeries') : t('appDataPoint')}</strong>
-          <label>
-            {t('appFillColor')}
+        <FormatPaneSection
+          id="chart:element"
+          title={element.kind === 'series' ? t('appSeries') : t('appDataPoint')}
+        >
+          <label className="pfp-row">
+            <span>{t('appFillColor')}</span>
             <ColorDropdown
               label={t('appFillColor')}
               value={
@@ -243,13 +243,13 @@ export function ChartFormatPane({
               }
             />
           )}
-        </div>
+        </FormatPaneSection>
       )}
-      <div className="pane-section">
-        <strong>{t('appTitle')}</strong>
+      <FormatPaneSection id="chart:title" title={t('appTitle')}>
         <input
           className="dlg-input"
           type="text"
+          aria-label={t('appTitle')}
           key={chart.title}
           defaultValue={chart.title}
           maxLength={255}
@@ -261,11 +261,10 @@ export function ChartFormatPane({
             if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
           }}
         />
-      </div>
-      <div className="pane-section">
-        <strong>{t('appLegendAndLabels')}</strong>
-        <label>
-          {t('appLegendPosition')}
+      </FormatPaneSection>
+      <FormatPaneSection id="chart:legend" title={t('appLegendAndLabels')}>
+        <label className="pfp-row">
+          <span>{t('appLegendPosition')}</span>
           <Dropdown
             ariaLabel={t('appLegendPosition')}
             value={chart.legend ?? 'right'}
@@ -273,8 +272,8 @@ export function ChartFormatPane({
             onPick={(v) => onEdit({ legend: v as NonNullable<ChartEditData['legend']> })}
           />
         </label>
-        <label>
-          {t('appDataLabels')}
+        <label className="pfp-row">
+          <span>{t('appDataLabels')}</span>
           <Dropdown
             ariaLabel={t('appDataLabels')}
             value={chart.dataLabels ?? 'none'}
@@ -285,8 +284,8 @@ export function ChartFormatPane({
           />
         </label>
         {(isBar || isPie) && chart.dataLabels !== undefined && chart.dataLabels !== 'none' && (
-          <label>
-            {t('appLabelPosition')}
+          <label className="pfp-row">
+            <span>{t('appLabelPosition')}</span>
             {/* '' is the auto placeholder (the old <option> was disabled+hidden):
                 it labels the unset state and is not pickable */}
             <Dropdown
@@ -309,8 +308,8 @@ export function ChartFormatPane({
           </label>
         )}
         {chart.dataLabels !== undefined && chart.dataLabels !== 'none' && (
-          <label>
-            {t('appLabelNumberFormat')}
+          <label className="pfp-row">
+            <span>{t('appLabelNumberFormat')}</span>
             <input
               className="dlg-input"
               type="text"
@@ -328,17 +327,16 @@ export function ChartFormatPane({
             />
           </label>
         )}
-      </div>
+      </FormatPaneSection>
       {hasAxes && (
-        <div className="pane-section">
-          <strong>{t('appValueAxis')}</strong>
-          <label>
-            {t('appGridlines')}
+        <FormatPaneSection id="chart:axis" title={t('appValueAxis')}>
+          <label className="pfp-check">
             <input
               type="checkbox"
               checked={chart.gridlines !== false}
               onChange={(event) => onEdit({ gridlines: event.target.checked })}
             />
+            {t('appGridlines')}
           </label>
           <BoundInput
             label={t('appAxisMin')}
@@ -350,11 +348,10 @@ export function ChartFormatPane({
             value={chart.valueAxis?.max}
             onCommit={(max) => onEdit({ valueAxis: { max } })}
           />
-        </div>
+        </FormatPaneSection>
       )}
       {isBar && (
-        <div className="pane-section">
-          <strong>{t('appBarSection')}</strong>
+        <FormatPaneSection id="chart:bars" title={t('appBarSection')}>
           <BoundRange
             label={t('appGapWidth')}
             min={0}
@@ -363,11 +360,13 @@ export function ChartFormatPane({
             value={chart.gapWidthPct ?? 150}
             onCommit={(next) => onEdit({ gapWidthPct: next })}
           />
-        </div>
+        </FormatPaneSection>
       )}
       {isPie && (
-        <div className="pane-section">
-          <strong>{isDoughnut ? t('appDoughnutSection') : t('appChartPie')}</strong>
+        <FormatPaneSection
+          id="chart:pie"
+          title={isDoughnut ? t('appDoughnutSection') : t('appChartPie')}
+        >
           <BoundRange
             label={t('appPieExplosion')}
             min={0}
@@ -386,9 +385,9 @@ export function ChartFormatPane({
               onCommit={(next) => onEdit({ holeSizePct: next })}
             />
           )}
-        </div>
+        </FormatPaneSection>
       )}
-    </div>
+    </FormatPaneFrame>
   )
 }
 

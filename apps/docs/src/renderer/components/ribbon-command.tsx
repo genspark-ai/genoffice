@@ -149,10 +149,13 @@ export function RbCommand({
 /** a dropdown item that stands for a command: greyed by the command's own rule */
 export function RbMenuCommand({
   cmd,
+  active,
   onRun,
   children,
 }: {
   cmd: ActionCommandId
+  /** a switch that is on */
+  active?: boolean
   onRun: () => void
   children: ReactNode
 }) {
@@ -164,7 +167,7 @@ export function RbMenuCommand({
     },
   }
   return (
-    <button disabled={disabled} onClick={command.run}>
+    <button className={active ? 'active' : undefined} disabled={disabled} onClick={command.run}>
       {children}
     </button>
   )

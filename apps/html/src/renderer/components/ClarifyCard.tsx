@@ -93,7 +93,8 @@ export function ClarifyCard({
   const q = questions[qIdx]
   const isLast = qIdx === questions.length - 1
   const selCount = picked[q.id]?.size ?? 0
-  const hasAnswer = selCount > 0 || !!other[q.id]?.trim()
+  const hasTyped = !!other[q.id]?.trim()
+  const hasAnswer = selCount > 0 || hasTyped
 
   const renderOpt = (opt: string, label: string) => (
     <button
@@ -178,6 +179,15 @@ export function ClarifyCard({
               })
             }
           }}
+          onKeyDown={(e) => {
+            // Enter that picks an input-method candidate is not an answer yet
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
+            e.preventDefault()
+            e.stopPropagation()
+            if (!hasTyped) return
+            if (isLast) submit()
+            else goTo(qIdx + 1)
+          }}
         />
       </div>
       <div className={`ai-clarify-actions${q.multi ? ' multi' : ''}`}>
@@ -193,8 +203,9 @@ export function ClarifyCard({
               {t('aiClarifySubmit')}
             </button>
           ) : (
-            /* Multi-select waits for an explicit Next; single-select advances by picking. */
-            q.multi && (
+            /* Multi-select and typed answers wait for an explicit Next; picking a
+               single-select option advances by itself. */
+            (q.multi || hasTyped) && (
               <button
                 type="button"
                 className="ai-clarify-next"

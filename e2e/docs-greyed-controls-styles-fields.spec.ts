@@ -146,11 +146,12 @@ test('Styles: Delete takes a style out of the document, Organizer copies styles 
     const pane = page.locator('.styles-pane')
     // Delete is in the menu of the current style
     const menuOfCurrent = pane.locator('.styles-pane-current .style-pane-drop')
-    const del = pane.locator('button[name="deleteStyle"]')
+    const menu = page.locator('.styles-pane-menu-backdrop')
+    const del = menu.locator('button[name="deleteStyle"]')
     await menuOfCurrent.click()
     // a built-in style cannot be deleted
     await expect(del).toBeDisabled()
-    await pane.locator('.styles-pane-menu-backdrop').click({ position: { x: 5, y: 5 } })
+    await menu.click({ position: { x: 5, y: 5 } })
     await caretAt(page, 'Quoted')
     await expect(pane.locator('.styles-pane-current')).toContainText('MyQuote')
     await menuOfCurrent.click()

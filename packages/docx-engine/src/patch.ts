@@ -1721,6 +1721,7 @@ export async function saveDocx(
         : linked
     const base = led && hf.linkFieldEdits ? applyLinkFieldEdits(led, hf.linkFieldEdits) : led
     if (base && (hf.pictureOnly || hf.keepContent)) return base
+    if (base && hf.replaces) return replacedHfPartXml(kind, hf, base, options.pageCount)
     return headerFooterPartXml(kind, hf, undefined, base, options.pageCount, basis)
   }
   const planHeaderFooter = async (
@@ -3572,24 +3573,22 @@ function headerFooterPartXml(
   const besideDrawing = new Map<number, string>()
   const textRun = (t: string) =>
     t ? `<w:r><w:t xml:space="preserve">${escapeXmlText(t)}</w:t></w:r>` : ''
-  const pageField =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-    `<w:r><w:t>${escapeXmlText(hf.fieldResults?.page || '1')}</w:t></w:r>` +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
-  const numPagesField =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> NUMPAGES </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-    `<w:r><w:t>${Math.max(1, Math.round(pageCount))}</w:t></w:r>` +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
-  const sectionPagesField =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> SECTIONPAGES </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-    `<w:r><w:t>${Math.max(1, Math.round(hf.fieldResults?.sectionPages ?? 1))}</w:t></w:r>` +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  /** a page field whose number looks like the run it stands in (`rPr`) */
+  const fieldXml = (instr: string, result: string, rPr = ''): string =>
+    `<w:r>${rPr}<w:fldChar w:fldCharType="begin"/></w:r>` +
+    `<w:r>${rPr}<w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r>` +
+    `<w:r>${rPr}<w:fldChar w:fldCharType="separate"/></w:r>` +
+    `<w:r>${rPr}<w:t>${result}</w:t></w:r>` +
+    `<w:r>${rPr}<w:fldChar w:fldCharType="end"/></w:r>`
+  const pageFieldOf = (rPr?: string) =>
+    fieldXml('PAGE', escapeXmlText(hf.fieldResults?.page || '1'), rPr)
+  const numPagesFieldOf = (rPr?: string) =>
+    fieldXml('NUMPAGES', `${Math.max(1, Math.round(pageCount))}`, rPr)
+  const sectionPagesFieldOf = (rPr?: string) =>
+    fieldXml('SECTIONPAGES', `${Math.max(1, Math.round(hf.fieldResults?.sectionPages ?? 1))}`, rPr)
+  const pageField = pageFieldOf()
+  const numPagesField = numPagesFieldOf()
+  const sectionPagesField = sectionPagesFieldOf()
   const totalMarksRe = new RegExp(`([${TOTAL_PAGES_MARK}${SECTION_PAGES_MARK}])`)
   let content: string
   /** the paragraphs of `content` place by place: each goes where a paragraph of the
@@ -3618,22 +3617,23 @@ function headerFooterPartXml(
           run.text.includes(PAGE_MARK) ||
           (!pageEmitted && run.text.includes('#'))
         ) {
+          const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(inlineRunsXml([{ ...run, text: '1' }]))?.[0]
           // SECTIONPAGES and NUMPAGES split alike: a mark between two segments is its field
           run.text.split(totalMarksRe).forEach((seg, k) => {
             if (k % 2 === 1) {
-              runs += seg === SECTION_PAGES_MARK ? sectionPagesField : numPagesField
+              runs += seg === SECTION_PAGES_MARK ? sectionPagesFieldOf(rPr) : numPagesFieldOf(rPr)
               return
             }
             if (seg.includes(PAGE_MARK)) {
               seg.split(PAGE_MARK).forEach((piece, j) => {
-                if (j > 0) runs += pageField
+                if (j > 0) runs += pageFieldOf(rPr)
                 if (piece) runs += inlineRunsXml([{ ...run, text: piece }])
               })
             } else if (!pageEmitted && seg.includes('#')) {
               const [before, ...rest] = seg.split('#')
               runs +=
                 inlineRunsXml(before ? [{ ...run, text: before }] : []) +
-                pageField +
+                pageFieldOf(rPr) +
                 inlineRunsXml(rest.join('#') ? [{ ...run, text: rest.join('#') }] : [])
               pageEmitted = true
             } else if (seg) {
@@ -3864,6 +3864,24 @@ function headerFooterPartXml(
     }
   }
   return hfNewPartXml(root, body)
+}
+
+/** the part written anew, with the watermark it carried: a gallery pick leaves that alone */
+function replacedHfPartXml(
+  kind: 'header' | 'footer',
+  hf: HeaderFooter,
+  originalXml: string,
+  pageCount: number | undefined,
+): string {
+  const fresh = headerFooterPartXml(kind, hf, undefined, null, pageCount)
+  const was = hfInnerSpan(originalXml)
+  const now = hfInnerSpan(fresh)
+  if (!was || !now) return fresh
+  const marks = splitXmlChildren(originalXml.slice(was[0], was[1])).filter(isWatermarkChild)
+  if (marks.length === 0) return fresh
+  // the watermark's bytes need the namespaces of the root they were read under
+  const kept = marks.map((child) => child.xml).join('')
+  return `${originalXml.slice(0, was[0])}${kept}${fresh.slice(now[0], now[1])}${originalXml.slice(was[1])}`
 }
 
 function hfNewPartXml(root: string, body: string): string {

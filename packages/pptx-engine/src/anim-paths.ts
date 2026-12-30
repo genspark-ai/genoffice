@@ -363,13 +363,16 @@ export function motionPathPresetFor(a: {
     : undefined
 }
 
-/** A preset's effect node without target or placement, for the player. */
-export const motionPathPresetPar = (preset: MotionPathPreset): string =>
-  `<p:par><p:cTn presetID="${preset.id}" presetClass="path" ${MOTION_PATH_EASE} fill="hold">` +
-  `<p:childTnLst><p:animMotion origin="layout" path="${preset.path}" pathEditMode="relative">` +
+/** A path effect's node without target or placement, for the player; id 0 is a path of its own. */
+export const motionPathPar = (path: string, presetId = 0): string =>
+  `<p:par><p:cTn presetID="${presetId}" presetClass="path" ${MOTION_PATH_EASE} fill="hold">` +
+  `<p:childTnLst><p:animMotion origin="layout" path="${path}" pathEditMode="relative">` +
   '<p:cBhvr><p:cTn dur="2000" fill="hold"/>' +
   '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst>' +
   '</p:cBhvr></p:animMotion></p:childTnLst></p:cTn></p:par>'
+
+export const motionPathPresetPar = (preset: MotionPathPreset): string =>
+  motionPathPar(preset.path, preset.id)
 
 type Pt = readonly [number, number]
 type Seg = { c?: readonly [Pt, Pt]; to: Pt }

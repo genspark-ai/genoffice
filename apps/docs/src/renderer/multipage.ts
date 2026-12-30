@@ -69,10 +69,11 @@ export function layoutMultipage(
   }
 }
 
-/** index of the slot containing canvas point (x, y), or the nearest row's last slot */
-export function multipageSlotAt(layout: MultipageLayout, x: number, y: number): number {
+/** index of the slot containing canvas point (x, y), or the nearest row's last slot; a point above or below the grid takes its first or last row */
+export function multipageSlotAt(layout: MultipageLayout, x: number, py: number): number {
   const { slots } = layout
   if (slots.length === 0) return 0
+  const y = Math.max(0, Math.min(layout.height - 1, py))
   let best = 0
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i]
@@ -82,4 +83,20 @@ export function multipageSlotAt(layout: MultipageLayout, x: number, y: number): 
     }
   }
   return best
+}
+
+/** the point of a block's box nearest to (x, y) that also lies on the page between client `top` and `bottom` */
+export function probeInBand(
+  x: number,
+  y: number,
+  box: { left: number; right: number; top: number; bottom: number },
+  top: number,
+  bottom: number,
+): { left: number; top: number } {
+  const lo = Math.max(box.top, top) + 1
+  const hi = Math.max(lo, Math.min(box.bottom, bottom) - 1)
+  return {
+    left: Math.min(Math.max(x, box.left + 1), Math.max(box.left + 1, box.right - 1)),
+    top: Math.min(Math.max(y, lo), hi),
+  }
 }

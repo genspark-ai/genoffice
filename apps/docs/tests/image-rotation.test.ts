@@ -232,10 +232,10 @@ describe('rotated pictures', () => {
     editor.destroy()
   })
 
-  it('swaps the footprint of a block-level inline picture', async () => {
+  it('swaps the footprint of a picture alone in its paragraph', async () => {
     const editor = await open('<w:p>' + INLINE_ROTATED + '</w:p>')
     const img = editor.view.dom.querySelector<HTMLImageElement>(
-      '.doc-protected[data-doc-protected="image"] img',
+      '.doc-p-pic-one img.doc-inline-img',
     )!
     expect(img.style.transform).toBe('rotate(90deg)')
     expect(img.style.margin).toBe('50px -50px')
@@ -246,10 +246,13 @@ describe('rotated pictures', () => {
   it('reserves the upright box of a picture turned by an odd angle, alone or in a line', async () => {
     const odd = INLINE_ROTATED.replace('rot="5400000"', 'rot="1800000"')
     const alone = await open('<w:p>' + odd + '</w:p>')
-    const block = alone.view.dom.querySelector<HTMLImageElement>(
-      '.doc-protected[data-doc-protected="image"] img',
+    const only = alone.view.dom.querySelector<HTMLImageElement>(
+      '.doc-p-pic-one img.doc-inline-img',
     )!
-    expect(block.style.margin).toBe('43.3px 11.6px')
+    expect(parseFloat(only.style.marginTop)).toBeCloseTo(43.3, 1)
+    expect(parseFloat(only.style.marginBottom)).toBeCloseTo(43.3, 1)
+    expect(parseFloat(only.style.marginLeft)).toBeCloseTo(11.6, 1)
+    expect(parseFloat(only.style.marginRight)).toBeCloseTo(11.6, 1)
     alone.destroy()
     const among = await open('<w:p><w:r><w:t>before</w:t></w:r>' + odd + '</w:p>')
     const run = among.view.dom.querySelector<HTMLImageElement>('img.doc-inline-img')!
@@ -266,9 +269,10 @@ describe('rotated pictures', () => {
       const parsed = await parseDocx(
         await buildDocx({ bodyXml: '<w:p>' + at(effect) + '</w:p>', withImage: true }),
       )
-      const image = parsed.blocks.find((b) => b.type === 'image')!
-      expect(image.imageEffectExtentTopPx).toBeUndefined()
-      expect(image.imageEffectExtentBottomPx).toBeUndefined()
+      const image = parsed.blocks.flatMap((b) => b.runs ?? []).find((r) => r.image)!.image!
+      expect(image.rotDeg).toBe(90)
+      expect(image.effectTopPx).toBeUndefined()
+      expect(image.effectBottomPx).toBeUndefined()
     }
   })
 })
@@ -343,11 +347,30 @@ describe('dragging a handle of a quarter-turned picture (genoffice#3091)', () =>
     return found as unknown as Record<string, unknown>
   }
 
-  it('sizes the side the handle is on: a picture block', async () => {
+  it('sizes the side the handle is on: a picture alone in its paragraph', async () => {
     const editor = await open(`<w:p>${INLINE_ROTATED}</w:p>`)
-    const handle = (dir: string) => editor.view.dom.querySelector(`.img-resize-handle-${dir}`)!
+    const handle = (dir: string) =>
+      editor.view.dom.querySelector(`.doc-inline-pic .img-resize-handle-${dir}`)!
     drag(handle('e'), 40, 0)
     // 200x100 turned a quarter covers 100x200: its east side is the picture's height
+    expect(pictureAttrs(editor, 'docInlineImage')).toMatchObject({
+      widthPx: 200,
+      heightPx: 140,
+      rotDeg: 90,
+    })
+    drag(handle('s'), 0, 30)
+    expect(pictureAttrs(editor, 'docInlineImage')).toMatchObject({ widthPx: 230, heightPx: 140 })
+    drag(handle('w'), 20, 0)
+    expect(pictureAttrs(editor, 'docInlineImage')).toMatchObject({ widthPx: 230, heightPx: 120 })
+    editor.destroy()
+  })
+
+  it('sizes the side the handle is on: a floating picture block', async () => {
+    const editor = await open(
+      `<w:p>${anchorRotated('<wp:wrapSquare wrapText="bothSides"/>', 914400)}</w:p>`,
+    )
+    const handle = (dir: string) => editor.view.dom.querySelector(`.img-resize-handle-${dir}`)!
+    drag(handle('e'), 40, 0)
     expect(pictureAttrs(editor, 'docProtected')).toMatchObject({
       imageWidthPx: 200,
       imageHeightPx: 140,
@@ -387,12 +410,18 @@ describe('dragging a handle of a quarter-turned picture (genoffice#3091)', () =>
 
   it('leaves the handles of an unturned picture as they were', async () => {
     const editor = await open(`<w:p>${INLINE_ROTATED.replace(' rot="5400000"', '')}</w:p>`)
-    drag(editor.view.dom.querySelector('.img-resize-handle-e')!, 40, 0)
-    expect(pictureAttrs(editor, 'docProtected')).toMatchObject({
+    drag(editor.view.dom.querySelector('.doc-inline-pic .img-resize-handle-e')!, 40, 0)
+    expect(pictureAttrs(editor, 'docInlineImage')).toMatchObject({ widthPx: 240, heightPx: 100 })
+    editor.destroy()
+    const floating = await open(
+      `<w:p>${anchorRotated('<wp:wrapSquare wrapText="bothSides"/>', 914400).replace(' rot="5400000"', '')}</w:p>`,
+    )
+    drag(floating.view.dom.querySelector('.img-resize-handle-e')!, 40, 0)
+    expect(pictureAttrs(floating, 'docProtected')).toMatchObject({
       imageWidthPx: 240,
       imageHeightPx: 100,
     })
-    editor.destroy()
+    floating.destroy()
   })
 
   it('keeps the far side of a floating picture where it is', async () => {

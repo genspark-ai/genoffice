@@ -179,6 +179,9 @@ const MOON = 'M25 18.6A5.5 5.5 0 1 0 29.5 26 4.5 4.5 0 0 1 25 18.6z'
 const FOCUS_PAGE = 'M10.5 7.5h8l3.5 3.5v13.5h-11.5z'
 const SWITCH_ARROW = 'M6.5 17.5c-2.5 3-2.5 9 2 9h4.5M10 23l3.5 3.5-3.5 3.5'
 
+/** the Language letters stand unframed: a heavier line, the same at every size */
+const LETTER_LINE = { strokeWidth: 1.25, vectorEffect: 'non-scaling-stroke' } as const
+
 export const REVIEW_VIEW_DRAW_GLYPHS = {
   // ---- Review ▸ Proofing ----
   reviewSpelling: {
@@ -221,8 +224,12 @@ export const REVIEW_VIEW_DRAW_GLYPHS = {
     // a tall thin "A", a blue Hangul syllable raised behind it
     body: () => (
       <>
-        <path className="wd-s-blue" d="M11.5 4.5h9c0 5-1.5 8.5-6 11.5M25.5 3.5v20.5M25.5 12.5h4" />
-        <path d="M2.5 29.5l7.5-17 7.5 17M5.3 23.5h9.4" />
+        <path
+          className="wd-s-blue"
+          style={LETTER_LINE}
+          d="M11.5 4.5h9c0 5-1.5 8.5-6 11.5M25.5 3.5v20.5M25.5 12.5h4"
+        />
+        <path style={LETTER_LINE} d="M2.5 29.5l7.5-17 7.5 17M5.3 23.5h9.4" />
       </>
     ),
   },
@@ -775,10 +782,10 @@ export const REVIEW_VIEW_DRAW_GLYPHS = {
             right) in our proportions - slimmer, rounded corners - over a
             plain erased line instead of Word's squiggle */}
         <g className="wd-s-purple" transform="rotate(-45 15 15)">
-          <rect className="wd-f-paper" x="3" y="10" width="24" height="10" rx="1.5" />
+          <rect className="wd-f-paper" x="4" y="10.5" width="22" height="9" rx="1.5" />
           <path
             className="wd-f-purple-soft"
-            d="M10.5 10H4.5A1.5 1.5 0 0 0 3 11.5v7A1.5 1.5 0 0 0 4.5 20h6z"
+            d="M11 10.5H5.5A1.5 1.5 0 0 0 4 12v6a1.5 1.5 0 0 0 1.5 1.5H11z"
           />
         </g>
         <path d="M18.5 27.5h10" />
@@ -816,6 +823,7 @@ export const REVIEW_VIEW_DRAW_GLYPHS = {
   // tip down-left, drawing a short ink stroke. Ours: a round-capped barrel
   // with one grip band, a straight cone and a solid nib. The stroke and nib
   // take the active pen's colour while drawing (`accent`), red otherwise.
+  // Sized against drawEraser beside it: a 7 x 23 pen to its 9 x 22 block.
   drawPen: {
     box: 32,
     body: (accent) => {
@@ -824,14 +832,14 @@ export const REVIEW_VIEW_DRAW_GLYPHS = {
       return (
         <>
           <path className={ink} style={inkStyle} d="M3.5 26.5c2-3 3.5-3 5 0s3 3 5 0" />
-          <g transform="translate(17.5 17.5) rotate(45)">
-            <path className="wd-f-paper" d="M-2.5 -13a2.5 2.5 0 0 1 5 0v13h-5z" />
-            <path d="M-2.5 -4.5h5" />
-            <path className="wd-f-paper" d="M-2.5 0 0 5.5 2.5 0z" />
+          <g transform="translate(16.5 15.5) rotate(45)">
+            <path className="wd-f-paper" d="M-3.5 -12a3.5 3.5 0 0 1 7 0v12h-7z" />
+            <path d="M-3.5 -4.5h7" />
+            <path className="wd-f-paper" d="M-3.5 0 0 7.5 3.5 0z" />
             <path
               className={accent ? undefined : 'wd-f-red'}
               style={accent ? { fill: accent, stroke: 'none' } : { stroke: 'none' }}
-              d="M-1.1 3.1h2.2L0 5.5z"
+              d="M-1.5 4.3h3L0 7.5z"
             />
           </g>
         </>

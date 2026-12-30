@@ -1,21 +1,21 @@
 /** Insert tab of the slides ribbon. Extracted from Ribbon.tsx. */
-import { Fragment } from 'react'
 import type { InsertKind } from '../../shared/ipc'
 import { platformShortcuts } from '@genoffice/i18n'
 import { WORDART_PRESETS, wordArtStrokePx } from '@genoffice/ui'
 import {
-  CHART_CATEGORIES,
   EQUATION_GALLERY,
   ICON_COLORS,
   ICON_GALLERY,
-  SHAPE_GALLERY,
+  TOOLBAR_SHAPE_GALLERY,
   SMARTART_GALLERY,
 } from '../insert-presets'
 import type { StringKey } from '../i18n/locale'
-import { ChartKindThumb } from './ChartTypeDialog'
+import { ChartTiles } from './chart-tiles'
 import { TableInsertDialog } from './InsertDialogs'
-import { ShapePreview, SmartArtPreview } from './gallery-previews'
+import { ShapePreview } from './gallery-previews'
+import { Mg } from './menu-glyphs'
 import { Og, Sg } from './ribbon-glyphs'
+import { SmartArtTiles } from './tile-galleries'
 import { saveEditSelection } from '../TextEditOverlay'
 import {
   BIG,
@@ -30,6 +30,11 @@ import {
 /** The New Slide screentip shows the platform's real chord: ⇧⌘N on mac, Ctrl+M elsewhere. */
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 
+const ZOOM_GLYPH = {
+  summary: 'zoomSummary',
+  section: 'zoomSection',
+  slide: 'zoomSlide',
+} as const
 const ZOOM_LABEL = {
   summary: 'ribbonZoomSummary',
   section: 'ribbonZoomSection',
@@ -39,7 +44,7 @@ const ZOOM_LABEL = {
 export function InsertShapeGallery({ onPick }: { onPick: (kind: InsertKind) => void }) {
   return (
     <div className="rb-shape-gallery rb-shape-gallery-filled">
-      {SHAPE_GALLERY.map((group) => (
+      {TOOLBAR_SHAPE_GALLERY.map((group) => (
         <div key={group.group}>
           <div className="rb-drop-title">{group.group}</div>
           <div className="rb-shape-grid">
@@ -190,6 +195,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
                   Array.from({ length: 10 }, (_, c) => (
                     <button
                       key={`${r}-${c}`}
+                      aria-label={t('ribbonTableSize', { r: r + 1, c: c + 1 })}
                       className={`rb-table-cell ${r < tableHover.r && c < tableHover.c ? 'on' : ''}`}
                       onMouseEnter={() => setTableHover({ r: r + 1, c: c + 1 })}
                       onClick={() => {
@@ -207,6 +213,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
                   setTableDialogOpen(true)
                 }}
               >
+                <Mg name="insertTable" />
                 {t('ribbonTableInsertDialog')}
               </button>
             </div>
@@ -324,21 +331,17 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           <Sg name="smartArt" size={BIG} />,
           'SmartArt',
           t('ribbonSmartArtTip'),
-          <div className="rb-menu rb-menu-wide">
-            {SMARTART_GALLERY.map((def) => (
-              <button
-                key={def.layout}
-                onClick={() => {
+          <div className="rb-menu rb-menu-wide rb-tiles rb-tiles-smartart">
+            <SmartArtTiles
+              items={SMARTART_GALLERY}
+              label={(def) => def.label}
+              tileProps={(def) => ({
+                onClick: () => {
                   setInsertDrop(null)
                   onInsertSmartArt(def)
-                }}
-              >
-                <span className="rb-menu-glyph rb-menu-thumb">
-                  <SmartArtPreview layout={def.layout} width={40} />
-                </span>
-                {def.label}
-              </button>
-            ))}
+                },
+              })}
+            />
           </div>,
           undefined,
           true,
@@ -348,32 +351,12 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           <Og name="chart" size={BIG} />,
           t('ribbonChart'),
           t('ribbonChartTip'),
-          <div className="rb-menu rb-menu-wide">
-            {CHART_CATEGORIES.map((category) => (
-              <Fragment key={category.title}>
-                <div className="rb-menu-cat">{t(category.title)}</div>
-                {category.groups.map((group) => (
-                  <Fragment key={group.title}>
-                    <div className="rb-menu-subhead">{t(group.title)}</div>
-                    {group.kinds.map(([kind, label]) => (
-                      <button
-                        key={kind}
-                        onClick={() => {
-                          setInsertDrop(null)
-                          onInsertChart(kind)
-                        }}
-                      >
-                        <span className="rb-menu-glyph rb-menu-thumb">
-                          <ChartKindThumb kind={kind} width={40} />
-                        </span>
-                        {t(label)}
-                      </button>
-                    ))}
-                  </Fragment>
-                ))}
-              </Fragment>
-            ))}
-          </div>,
+          <ChartTiles
+            onPick={(kind) => {
+              setInsertDrop(null)
+              onInsertChart(kind)
+            }}
+          />,
           undefined,
           true,
         )}
@@ -395,6 +378,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
                   onOpenZoom(mode)
                 }}
               >
+                <Mg name={ZOOM_GLYPH[mode]} />
                 {t(ZOOM_LABEL[mode])}
               </button>
             ))}
@@ -609,8 +593,10 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
                 onInsertMedia('audio')
               }}
             >
+              <Mg name="audioFile" />
               {t('ribbonAudioFromFile')}
             </button>
+            <div className="rb-menu-sep" />
             <button
               role="menuitem"
               onClick={() => {
@@ -618,6 +604,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
                 onCommand('record-audio')
               }}
             >
+              <Mg name="audioRecord" />
               {t('ribbonRecordAudio')}
             </button>
           </div>,

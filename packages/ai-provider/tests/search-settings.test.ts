@@ -20,6 +20,7 @@ describe('search settings', () => {
         exa: { apiKey: '' },
         firecrawl: { apiKey: '' },
         keenable: { apiKey: '' },
+        gensearch: { apiKey: '', baseUrl: '' },
       },
     })
     expect(defaultAiSettings().search?.provider).toBe('genspark')
@@ -55,6 +56,7 @@ describe('search settings', () => {
             exa: { apiKey: '' },
             firecrawl: { apiKey: '' },
             keenable: { apiKey: '' },
+            gensearch: { apiKey: '', baseUrl: '' },
           },
         },
       }),
@@ -72,6 +74,7 @@ describe('search settings', () => {
             exa: { apiKey: '' },
             firecrawl: { apiKey: '' },
             keenable: { apiKey: '' },
+            gensearch: { apiKey: '', baseUrl: '' },
           },
         },
       }),
@@ -89,6 +92,7 @@ describe('search settings', () => {
             exa: { apiKey: '' },
             firecrawl: { apiKey: '' },
             keenable: { apiKey: '' },
+            gensearch: { apiKey: '', baseUrl: '' },
           },
         },
       }),
@@ -201,6 +205,7 @@ describe('exa and firecrawl providers', () => {
           exa: { apiKey: id === 'exa' ? apiKey : '' },
           firecrawl: { apiKey: id === 'firecrawl' ? apiKey : '' },
           keenable: { apiKey: '' },
+          gensearch: { apiKey: '', baseUrl: '' },
         },
       },
     })
@@ -255,5 +260,37 @@ describe('Keenable search settings', () => {
   it('leaves the default provider on Genspark', () => {
     expect(defaultAiSearchSettings().provider).toBe('genspark')
     expect(activeSearchProvider({ search: defaultAiSearchSettings() })).toBe('genspark')
+  })
+})
+
+describe('gensearch provider', () => {
+  it('is in the catalog without image search', () => {
+    expect(AI_SEARCH_PROVIDERS.find((m) => m.id === 'gensearch')?.imageSearch).toBe(false)
+  })
+
+  it('keeps a trimmed base URL and key from stored settings', () => {
+    const s = resolveAiSearchSettings(
+      JSON.parse(
+        JSON.stringify({
+          provider: 'gensearch',
+          providers: { gensearch: { apiKey: ' k ', baseUrl: ' http://192.168.1.20:8199 ' } },
+        }),
+      ),
+    )
+    expect(s.providers.gensearch).toEqual({ apiKey: 'k', baseUrl: 'http://192.168.1.20:8199' })
+    expect(activeSearchProvider({ search: s })).toBe('gensearch')
+  })
+
+  it('is active with a base URL and no key, and stays selected without a URL', () => {
+    const withUrl = resolveAiSearchSettings({
+      provider: 'gensearch',
+      providers: { gensearch: { apiKey: '', baseUrl: 'http://127.0.0.1:8199' } } as never,
+    })
+    expect(activeSearchProvider({ search: withUrl })).toBe('gensearch')
+    const noUrl = resolveAiSearchSettings({
+      provider: 'gensearch',
+      providers: { gensearch: { apiKey: 'k', baseUrl: '  ' } } as never,
+    })
+    expect(activeSearchProvider({ search: noUrl })).toBe('gensearch')
   })
 })

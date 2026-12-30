@@ -236,11 +236,33 @@ export function pastedRunPictureAttrs(img: HTMLElement): Attrs | false {
   return attrs
 }
 
+/** a bare <img> holding its own bytes (a rich source that inlines the bitmap): a picture in the line */
+function pastedBitmapAttrs(img: HTMLElement): Attrs | false {
+  const src = img.getAttribute('src') ?? ''
+  if (!PERSISTABLE_IMAGE_URL.test(src)) return false
+  let meta: unknown
+  try {
+    meta = JSON.parse(img.getAttribute('data-image-meta') ?? 'null')
+  } catch {
+    meta = null
+  }
+  // a floating one keeps its own block
+  if (isRecord(meta) && typeof meta.imageWrap === 'string' && meta.imageWrap) return false
+  const size = (v: unknown, shown: number) => (isNumber(v) ? v : shown || null)
+  const shown = img as HTMLImageElement
+  return {
+    dataUrl: src,
+    widthPx: size(isRecord(meta) ? meta.imageWidthPx : null, shown.width),
+    heightPx: size(isRecord(meta) ? meta.imageHeightPx : null, shown.height),
+  }
+}
+
 /** parse rules of a copied picture of a line of text: ours first, and never a picture block in its place */
 export const RUN_PICTURE_PARSE_RULES = [
   { tag: 'img[data-inline-image]', getAttrs: (el: HTMLElement) => pastedRunPictureAttrs(el) },
   { tag: 'img[data-image-meta]', getAttrs: (el: HTMLElement) => pastedRunPictureAttrs(el) },
   { tag: 'img[data-inline-image]', ignore: true },
+  { tag: 'img[src]', getAttrs: (el: HTMLElement) => pastedBitmapAttrs(el) },
 ]
 
 /**

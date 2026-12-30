@@ -63,6 +63,7 @@ vi.mock('@genoffice/electron-utils', async () => ({
   atomicWriteFile: async () => {},
   recoveryCopyDiskNewer: () => false,
   rendererUrl: () => 'app://whiteboard/',
+  paintThemeSurfaceWhileLoading: () => {},
 }))
 
 import {

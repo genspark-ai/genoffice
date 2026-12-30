@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { execSync } from 'node:child_process'
-import { copyFile, mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
+import JSZip from 'jszip'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, type LaunchedApp } from './helpers'
 
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
@@ -16,7 +17,9 @@ process.env.GENOFFICE_DEBUG_HOOKS = '1'
  * at the first cell of a range, and did nothing in a cell being edited
  * (genoffice#3346). The arrow keys stopped moving the selection after a save
  * until the grid lost and took the focus again, and Select All of the Edit
- * menu left the selection on the one cell.
+ * menu left the selection on the one cell. A save in the middle of an entry
+ * committed it as Enter does, one cell down, and a workbook closed and opened
+ * again had every sheet back at A1.
  */
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-sheets.xlsx')
 
@@ -29,6 +32,9 @@ interface FacadeRange {
 interface FacadeSheet {
   getSheetId(): string
   getSheetName(): string
+  setFrozenRows(rows: number): unknown
+  setColumnWidth(column: number, width: number): unknown
+  getFreeze(): { xSplit: number; ySplit: number }
   getRange(a1: string): FacadeRange
   scrollToCell(row: number, column: number): unknown
   getSelection(): { getCurrentCell(): { actualRow: number; actualColumn: number } } | null
@@ -39,19 +45,45 @@ interface FacadeWorkbook {
   getActiveRange(): FacadeRange | null
   getSheetByName(name: string): FacadeSheet
   setActiveSheet(sheet: FacadeSheet): unknown
-  getScrollStateBySheetId(sheetId: string): { sheetViewStartRow: number } | null
+  getScrollStateBySheetId(
+    sheetId: string,
+  ): { sheetViewStartRow: number; sheetViewStartColumn: number } | null
 }
 interface DebugWindow {
   __genofficeDebug: { univerAPI: { getActiveWorkbook(): FacadeWorkbook } }
   __views: string[]
 }
 
-async function open(videoDir: string): Promise<{ launched: LaunchedApp; workbook: string }> {
+/** a copy of the fixture, with the sheetViews given for its parts and the tab it opens on */
+async function scratchWorkbook(
+  sheetViews: Record<string, string> = {},
+  activeTab?: number,
+): Promise<string> {
   const scratch = await mkdtemp(join(tmpdir(), 'genoffice-save-view-e2e-'))
   const workbook = join(scratch, 'book.xlsx')
-  await copyFile(FIXTURE, workbook)
-  const launched = await launchShell({ onboardingSeen: true, videoDir, openFile: workbook })
-  return { launched, workbook }
+  const zip = await JSZip.loadAsync(await readFile(FIXTURE))
+  const edit = async (name: string, change: (xml: string) => string): Promise<void> => {
+    zip.file(name, change(await zip.file(name)!.async('string')))
+  }
+  for (const [name, views] of Object.entries(sheetViews)) {
+    await edit(name, (xml) => xml.replace('<sheetData>', `${views}<sheetData>`))
+  }
+  if (activeTab !== undefined) {
+    await edit('xl/workbook.xml', (xml) =>
+      xml.replace(/activeTab="\d+"/, `activeTab="${activeTab}"`),
+    )
+  }
+  await writeFile(workbook, await zip.generateAsync({ type: 'nodebuffer' }))
+  return workbook
+}
+
+async function open(
+  videoDir: string,
+  workbook?: string,
+): Promise<{ launched: LaunchedApp; workbook: string }> {
+  const file = workbook ?? (await scratchWorkbook())
+  const launched = await launchShell({ onboardingSeen: true, videoDir, openFile: file })
+  return { launched, workbook: file }
 }
 
 async function sheetsPage(launched: LaunchedApp): Promise<Page> {
@@ -76,21 +108,76 @@ async function clickGrid(page: Page): Promise<void> {
   await page.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
 }
 
-async function select(page: Page, sheetName: string, a1: string, scrollRow = 0): Promise<void> {
+async function select(
+  page: Page,
+  sheetName: string,
+  a1: string,
+  scrollRow = 0,
+  scrollColumn = 0,
+): Promise<void> {
   await page.evaluate(
-    ([name, ref, row]) => {
+    ([name, ref, row, column]) => {
       const workbook = (
         window as unknown as DebugWindow
       ).__genofficeDebug.univerAPI.getActiveWorkbook()
       const sheet = workbook.getSheetByName(name)
       workbook.setActiveSheet(sheet)
       sheet.getRange(ref).activate()
-      if (row > 0) sheet.scrollToCell(row, 0)
+      if (row > 0 || column > 0) sheet.scrollToCell(row, column)
     },
-    [sheetName, a1, scrollRow] as const,
+    [sheetName, a1, scrollRow, scrollColumn] as const,
   )
   await page.waitForTimeout(400)
 }
+
+/** the sheet as it is when shown: its selection, active cell and top-left scroll position */
+async function leftAt(page: Page, sheetName: string): Promise<string> {
+  await page.evaluate((name) => {
+    const workbook = (
+      window as unknown as DebugWindow
+    ).__genofficeDebug.univerAPI.getActiveWorkbook()
+    workbook.setActiveSheet(workbook.getSheetByName(name))
+  }, sheetName)
+  await page.waitForTimeout(400)
+  const scroll = await page.evaluate(() => {
+    const workbook = (
+      window as unknown as DebugWindow
+    ).__genofficeDebug.univerAPI.getActiveWorkbook()
+    const state = workbook.getScrollStateBySheetId(workbook.getActiveSheet().getSheetId())
+    return `${state?.sheetViewStartRow ?? 0},${state?.sheetViewStartColumn ?? 0}`
+  })
+  return `${(await view(page)).range} active ${await activeCell(page)} scroll ${scroll}`
+}
+
+async function activeSheet(page: Page): Promise<string> {
+  return (await view(page)).sheet
+}
+
+async function valueOn(page: Page, sheetName: string, a1: string): Promise<unknown> {
+  return page.evaluate(
+    ([name, ref]) =>
+      (window as unknown as DebugWindow).__genofficeDebug.univerAPI
+        .getActiveWorkbook()
+        .getSheetByName(name)
+        .getRange(ref)
+        .getValue(),
+    [sheetName, a1] as const,
+  )
+}
+
+async function workbookId(page: Page): Promise<string> {
+  return page.evaluate(() =>
+    (window as unknown as DebugWindow).__genofficeDebug.univerAPI.getActiveWorkbook().getId(),
+  )
+}
+
+async function part(path: string, name: string): Promise<string> {
+  const zip = await JSZip.loadAsync(await readFile(path))
+  return (await zip.file(name)?.async('string')) ?? ''
+}
+
+const sheetViewsOf = (xml: string): string =>
+  /<sheetViews>[\s\S]*?<\/sheetViews>/.exec(xml)?.[0] ?? ''
 
 async function view(page: Page): Promise<{ sheet: string; range: string; scrollRow: number }> {
   return page.evaluate(() => {
@@ -283,6 +370,274 @@ test.describe('sheets: a save leaves the view alone', () => {
       await expect.poll(() => view(page)).toEqual({ sheet: 'Other', range: 'B4:C6', scrollRow: 20 })
     } finally {
       await closeAndSaveVideo(launched, 'sheets-save-keeps-view')
+    }
+  })
+})
+
+test.describe('sheets: a save that opens the workbook over the written file', () => {
+  test('comes back on the cell the reader moved to while it ran', async () => {
+    const { launched, workbook } = await open('sheets-save-reopen-moved')
+    try {
+      const page = await sheetsPage(launched)
+      await select(page, 'Data', 'A1')
+      await clickGrid(page)
+      await select(page, 'Data', 'F46', 40)
+      // a column width is not a cell edit: this save cannot keep the open workbook
+      await page.evaluate(() => {
+        const sheet = (window as unknown as DebugWindow).__genofficeDebug.univerAPI
+          .getActiveWorkbook()
+          .getActiveSheet()
+        sheet.getRange('F46').setValue(1)
+        sheet.setColumnWidth(2, 200)
+      })
+      await page.waitForTimeout(500)
+      const beforeSave = await workbookId(page)
+      await menu(launched, 'save')
+      // steps before, during and after the reopen: none is taken back
+      for (let step = 0; step < 60; step += 1) await page.keyboard.press('ArrowDown', { delay: 10 })
+      await expect(() => expect(savedStrings(workbook)).toContain('customWidth')).toPass({
+        timeout: 20_000,
+      })
+      await expect.poll(() => workbookId(page)).not.toBe(beforeSave)
+      await page.waitForTimeout(1_500)
+      expect(await activeCell(page)).toBe('F106')
+      await expect(page.locator('[data-u-comp="defined-name"] input')).toHaveValue('F106')
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-save-reopen-moved')
+    }
+  })
+})
+
+test.describe('sheets: a save in the middle of an entry', () => {
+  test('commits it where it is, and what is typed next goes into that cell', async () => {
+    const { launched, workbook } = await open('sheets-save-mid-entry')
+    try {
+      const page = await sheetsPage(launched)
+      await select(page, 'Data', 'A1')
+      await clickGrid(page)
+      await select(page, 'Data', 'B43', 40)
+      await page.keyboard.type('abc', { delay: 30 })
+      const beforeSave = await workbookId(page)
+      await watchView(page)
+      await menu(launched, 'save')
+      await expect(() => expect(savedStrings(workbook)).toContain('abc')).toPass({
+        timeout: 20_000,
+      })
+      await page.waitForTimeout(1_500)
+      expect(await workbookId(page)).toBe(beforeSave)
+      expect(await page.evaluate(() => (window as unknown as DebugWindow).__views)).toEqual([
+        'Data B43 row 40',
+      ])
+      expect(await value(page, 'B43')).toBe('abc')
+      await expect(page.locator('[data-u-comp="defined-name"] input')).toHaveValue('B43')
+
+      // no click in between
+      await page.keyboard.type('xyz', { delay: 30 })
+      await page.keyboard.press('Enter')
+      await expect.poll(() => value(page, 'B43')).toBe('xyz')
+      expect(await activeCell(page)).toBe('B44')
+      expect(await value(page, 'B44')).toBeFalsy()
+
+      // a cell that formulas on the other sheets read: the save recalculates them
+      await select(page, 'Data', 'A1')
+      await page.keyboard.type('77', { delay: 30 })
+      await menu(launched, 'save')
+      await expect(() => expect(savedStrings(workbook)).toContain('<v>77</v>')).toPass({
+        timeout: 20_000,
+      })
+      await page.waitForTimeout(1_500)
+      expect(await activeCell(page)).toBe('A1')
+      expect(await value(page, 'A1')).toBe(77)
+      // typed straight after the save is asked for, not once it has settled
+      await page.keyboard.type('9', { delay: 30 })
+      await menu(launched, 'save')
+      await page.keyboard.type('9', { delay: 30 })
+      await page.keyboard.press('Enter')
+      await expect.poll(() => value(page, 'A1')).toBe(9)
+      await expect.poll(() => activeCell(page)).toBe('A2')
+      await expect.poll(() => valueOn(page, 'Other', 'A1')).toBe(14)
+      expect(await value(page, 'A2')).toBe(10)
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-save-mid-entry')
+    }
+  })
+
+  test('does the same when the save is the first Save As of a new workbook', async () => {
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'sheets-save-as-mid-entry',
+    })
+    try {
+      await launched.page.locator('.quick-card').nth(1).click()
+      const page = await waitForPageWithUrl(launched.app, '://sheets/')
+      await page.waitForFunction(() => document.body.textContent?.includes('Sheet1'), null, {
+        timeout: 30_000,
+      })
+      await page.waitForTimeout(3_000)
+      const target = join(await mkdtemp(join(tmpdir(), 'genoffice-save-view-e2e-')), 'named.xlsx')
+      await launched.app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+      }, target)
+      await clickGrid(page)
+      await select(page, 'Sheet1', 'B3')
+      await page.keyboard.type('abc', { delay: 30 })
+      const beforeSave = await workbookId(page)
+      await menu(launched, 'save')
+      await expect(() => expect(savedStrings(target)).toContain('abc')).toPass({ timeout: 20_000 })
+      // Save As opens the workbook over the new file
+      await expect.poll(() => workbookId(page)).not.toBe(beforeSave)
+      await page.waitForTimeout(1_500)
+      expect(await activeCell(page)).toBe('B3')
+      expect(await value(page, 'B3')).toBe('abc')
+      await page.keyboard.type('xyz', { delay: 30 })
+      await page.keyboard.press('Enter')
+      await expect.poll(() => value(page, 'B3')).toBe('xyz')
+      expect(await activeCell(page)).toBe('B4')
+      expect(await value(page, 'B4')).toBeFalsy()
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-save-as-mid-entry')
+    }
+  })
+})
+
+test.describe('sheets: a workbook opens where it was left', () => {
+  test('every sheet has its selection and scroll position after a save, a close and a reopen', async () => {
+    const { launched, workbook } = await open('sheets-reopen-keeps-view')
+    const left: Record<string, string> = {}
+    try {
+      const page = await sheetsPage(launched)
+      await page.evaluate(() => {
+        const workbook = (
+          window as unknown as DebugWindow
+        ).__genofficeDebug.univerAPI.getActiveWorkbook()
+        const sheet = workbook.getSheetByName('My Sheet')
+        workbook.setActiveSheet(sheet)
+        sheet.setFrozenRows(2)
+      })
+      await select(page, 'My Sheet', 'C55', 50)
+      await select(page, 'Data', 'A1')
+      await clickGrid(page)
+      await select(page, 'Data', 'F45', 40)
+      await page.keyboard.type('first', { delay: 30 })
+      await page.keyboard.press('Enter')
+      await select(page, 'Other', 'D38:E39', 30, 2)
+      for (const name of ['Data', 'My Sheet', 'Other']) left[name] = await leftAt(page, name)
+      expect(left).toEqual({
+        Data: 'F46 active F46 scroll 40,0',
+        'My Sheet': 'C55 active C55 scroll 48,0',
+        Other: 'D38:E39 active D38 scroll 30,2',
+      })
+      await menu(launched, 'save')
+      await expect(() => expect(savedStrings(workbook)).toContain('first')).toPass({
+        timeout: 20_000,
+      })
+      await page.waitForTimeout(2_000)
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-reopen-keeps-view')
+    }
+
+    expect(await part(workbook, 'xl/workbook.xml')).toContain('activeTab="1"')
+    expect(sheetViewsOf(await part(workbook, 'xl/worksheets/sheet1.xml'))).toBe(
+      '<sheetViews><sheetView topLeftCell="A41" workbookViewId="0">' +
+        '<selection activeCell="F46" sqref="F46"/></sheetView></sheetViews>',
+    )
+    expect(sheetViewsOf(await part(workbook, 'xl/worksheets/sheet2.xml'))).toBe(
+      '<sheetViews><sheetView topLeftCell="C31" tabSelected="1" workbookViewId="0">' +
+        '<selection activeCell="D38" sqref="D38:E39"/></sheetView></sheetViews>',
+    )
+    expect(sheetViewsOf(await part(workbook, 'xl/worksheets/sheet3.xml'))).toBe(
+      '<sheetViews><sheetView workbookViewId="0">' +
+        '<pane ySplit="2" topLeftCell="A51" activePane="bottomLeft" state="frozen"/>' +
+        '<selection pane="bottomLeft" activeCell="C55" sqref="C55"/></sheetView></sheetViews>',
+    )
+
+    const { launched: again } = await open('sheets-reopen-keeps-view', workbook)
+    try {
+      const page = await sheetsPage(again)
+      expect(await activeSheet(page)).toBe('Other')
+      await expect(page.locator('[data-u-comp="defined-name"] input')).toHaveValue('D38:E39')
+      const reopened: Record<string, string> = {}
+      for (const name of ['Other', 'Data', 'My Sheet']) reopened[name] = await leftAt(page, name)
+      expect(reopened).toEqual(left)
+      expect(
+        await page.evaluate(() =>
+          (window as unknown as DebugWindow).__genofficeDebug.univerAPI
+            .getActiveWorkbook()
+            .getSheetByName('My Sheet')
+            .getFreeze(),
+        ),
+      ).toMatchObject({ xSplit: 0, ySplit: 2 })
+      // the rows it was left at are the ones loaded and shown
+      await expect.poll(() => valueOn(page, 'Data', 'F45')).toBe('first')
+    } finally {
+      await closeAndSaveVideo(again, 'sheets-reopen-keeps-view')
+    }
+  })
+
+  test('a workbook from Excel opens on its tab, selections and scroll positions, and keeps its frozen panes through a save', async () => {
+    // the sheetViews Excel for Mac wrote for these three positions
+    const workbook = await scratchWorkbook(
+      {
+        'xl/worksheets/sheet1.xml':
+          '<sheetViews><sheetView topLeftCell="A41" workbookViewId="0">' +
+          '<selection activeCell="F46" sqref="F46"/></sheetView></sheetViews>',
+        'xl/worksheets/sheet2.xml':
+          '<sheetViews><sheetView tabSelected="1" workbookViewId="0">' +
+          '<pane xSplit="1" ySplit="2" topLeftCell="D30" activePane="bottomRight" state="frozenSplit"/>' +
+          '<selection pane="bottomLeft" activeCell="A3" sqref="A3"/>' +
+          '<selection pane="topRight" activeCell="B1" sqref="B1"/>' +
+          '<selection pane="bottomRight" activeCell="E35" sqref="E35"/></sheetView></sheetViews>',
+        'xl/worksheets/sheet3.xml':
+          '<sheetViews><sheetView topLeftCell="B51" workbookViewId="0">' +
+          '<selection activeCell="C55" sqref="C55:D57"/></sheetView></sheetViews>',
+      },
+      1,
+    )
+    const { launched } = await open('sheets-open-excel-view', workbook)
+    try {
+      const page = await sheetsPage(launched)
+      expect(await activeSheet(page)).toBe('Other')
+      expect({
+        Other: await leftAt(page, 'Other'),
+        Data: await leftAt(page, 'Data'),
+        'My Sheet': await leftAt(page, 'My Sheet'),
+      }).toEqual({
+        Other: 'E35 active E35 scroll 27,2',
+        Data: 'F46 active F46 scroll 40,0',
+        'My Sheet': 'C55:D57 active C55 scroll 50,1',
+      })
+
+      // a cell above the frozen rows, then a save from another sheet
+      await select(page, 'Other', 'C1')
+      await select(page, 'Data', 'A1')
+      await clickGrid(page)
+      await select(page, 'Data', 'F46', 40)
+      await page.keyboard.type('kept', { delay: 30 })
+      await page.keyboard.press('Enter')
+      await menu(launched, 'save')
+      await expect(() => expect(savedStrings(workbook)).toContain('kept')).toPass({
+        timeout: 20_000,
+      })
+      await page.waitForTimeout(1_500)
+      expect(await part(workbook, 'xl/workbook.xml')).not.toContain('activeTab')
+      expect(sheetViewsOf(await part(workbook, 'xl/worksheets/sheet2.xml'))).toBe(
+        '<sheetViews><sheetView workbookViewId="0">' +
+          '<pane xSplit="1" ySplit="2" topLeftCell="D30" activePane="topRight" state="frozenSplit"/>' +
+          '<selection pane="topRight" activeCell="C1" sqref="C1"/>' +
+          '<selection pane="bottomLeft" activeCell="A3" sqref="A3"/>' +
+          '<selection pane="bottomRight" activeCell="E35" sqref="E35"/></sheetView></sheetViews>',
+      )
+      expect(sheetViewsOf(await part(workbook, 'xl/worksheets/sheet1.xml'))).toBe(
+        '<sheetViews><sheetView tabSelected="1" topLeftCell="A41" workbookViewId="0">' +
+          '<selection activeCell="F47" sqref="F47"/></sheetView></sheetViews>',
+      )
+      // a sheet left as the file had it is not rewritten
+      expect(sheetViewsOf(await part(workbook, 'xl/worksheets/sheet3.xml'))).toBe(
+        '<sheetViews><sheetView topLeftCell="B51" workbookViewId="0">' +
+          '<selection activeCell="C55" sqref="C55:D57"/></sheetView></sheetViews>',
+      )
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-open-excel-view')
     }
   })
 })

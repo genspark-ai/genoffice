@@ -45,15 +45,22 @@ async function open() {
   return { editor, save }
 }
 
+const names = (editor: Editor): string[] => {
+  const out: string[] = []
+  editor.state.doc.forEach((n) => out.push(n.textContent || n.firstChild?.type.name || n.type.name))
+  return out
+}
+
 describe('a replaced figure under Accept All / Reject All', () => {
   it('Accept All keeps the inserted figure only, without markers', async () => {
     const { editor, save } = await open()
     acceptAllRevisions(editor)
-    const pictures: string[] = []
-    editor.state.doc.forEach((n) => {
-      if (n.type.name === 'docProtected') pictures.push(String(n.attrs.blockRevision ?? 'none'))
+    const pictures: string[][] = []
+    editor.state.doc.descendants((n) => {
+      if (n.type.name === 'docInlineImage') pictures.push(n.marks.map((m) => m.type.name))
     })
-    expect(pictures).toEqual(['none'])
+    expect(pictures.map((marks) => marks.filter((m) => m === 'ins' || m === 'del'))).toEqual([[]])
+    expect(names(editor)).toEqual(['Before', 'docInlineImage', 'After'])
     const xml = await save()
     expect(xml.match(/<w:drawing>/g)?.length).toBe(1)
     expect(xml).toContain('cx="222222"')
@@ -65,6 +72,7 @@ describe('a replaced figure under Accept All / Reject All', () => {
   it('Reject All keeps the deleted figure only, without markers', async () => {
     const { editor, save } = await open()
     rejectAllRevisions(editor)
+    expect(names(editor)).toEqual(['Before', 'docInlineImage', 'After'])
     const xml = await save()
     expect(xml.match(/<w:drawing>/g)?.length).toBe(1)
     expect(xml).toContain('cx="111111"')
@@ -75,15 +83,25 @@ describe('a replaced figure under Accept All / Reject All', () => {
 
   it("marks the pictures for the Markup views, in their authors' ink", async () => {
     const { editor } = await open()
-    const blocks = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-protected')]
+    const marked = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-del, .doc-ins')]
+    expect(marked.every((span) => span.querySelector('img.doc-inline-img'))).toBe(true)
     expect(
-      blocks.map((b) => [b.dataset.blockRev, b.dataset.delAuthor, b.dataset.insAuthor]),
+      marked.map((span) => [span.className, span.dataset.delAuthor, span.dataset.insAuthor]),
     ).toEqual([
-      ['del', 'A', undefined],
-      ['ins', undefined, 'A'],
+      ['doc-del', 'A', undefined],
+      ['doc-ins', undefined, 'A'],
     ])
-    // a second author's ink and the author filter reach the picture blocks too
+    // the deleted figure's paragraph goes with it
+    const paragraphs = [...editor.view.dom.querySelectorAll<HTMLElement>('p.doc-p-pic-one')]
+    expect(paragraphs.map((p) => p.classList.contains('doc-para-mark-del'))).toEqual([true, false])
+    // a second author's ink and the author filter reach the pictures too
     const css = revisionAuthorCss(['X', 'A'], ['A'])
+    expect(css).toMatch(
+      /\.doc-del\[data-del-author="A"\]:not\(\.doc-move-from\)[^{]*\{--docs-paper-rev-ink/,
+    )
+    expect(css).toContain('.doc-del[data-del-author="A"]{display:none}')
+    expect(css).toContain('.doc-ins[data-ins-author="A"] .doc-inline-pic::after{content:none}')
+    // and the floating picture blocks
     expect(css).toContain('.doc-protected[data-del-author="A"]{--docs-paper-rev-ink')
     expect(css).toContain(`.doc-protected[data-block-rev='del'][data-del-author="A"]{display:none}`)
     editor.destroy()

@@ -74,6 +74,22 @@ function firstRow(node: XmlNode, section: string): XmlNode | undefined {
 
 const isDeleted = (node: XmlNode): boolean => node.attrs.Del === '1'
 
+function rowCellAt(
+  node: XmlNode,
+  section: string,
+  ix: string,
+  name: string,
+): CellValue | undefined {
+  const rows = node.children.find(
+    (candidate) => candidate.name === 'Section' && candidate.attrs.N === section,
+  )
+  if (!rows || rows.attrs.Del === '1') return undefined
+  const row = rows.children.find(
+    (candidate) => candidate.name === 'Row' && (candidate.attrs.IX ?? '0') === ix,
+  )
+  return row ? cellsOf(row).get(name) : undefined
+}
+
 /** One shape's cells seen through instance, then master shape, then stylesheets. */
 export class Sheet {
   constructor(
@@ -136,18 +152,14 @@ export class Sheet {
     return this.local(pick) ?? this.fromStyle('text', pick)
   }
 
+  /** A cell of the row numbered `ix` set on the shape or its master, not taken from a stylesheet. */
+  localRowEntryAt(section: string, ix: string, name: string): CellValue | undefined {
+    return this.local((node) => rowCellAt(node, section, ix, name))
+  }
+
   /** A cell of the row numbered `ix`, from the shape or else the stylesheet's row of that number. */
   rowEntryAt(section: string, ix: string, name: string): CellValue | undefined {
-    const at = (node: XmlNode): CellValue | undefined => {
-      const rows = node.children.find(
-        (candidate) => candidate.name === 'Section' && candidate.attrs.N === section,
-      )
-      if (!rows || rows.attrs.Del === '1') return undefined
-      const row = rows.children.find(
-        (candidate) => candidate.name === 'Row' && (candidate.attrs.IX ?? '0') === ix,
-      )
-      return row ? cellsOf(row).get(name) : undefined
-    }
+    const at = (node: XmlNode): CellValue | undefined => rowCellAt(node, section, ix, name)
     const first = (node: XmlNode): CellValue | undefined => {
       const row = firstRow(node, section)
       return row ? cellsOf(row).get(name) : undefined

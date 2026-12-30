@@ -119,20 +119,17 @@ test.describe('docs contextual ribbon tabs', () => {
           .chain()
           .focus()
           .insertContent({
-            type: 'docProtected',
-            attrs: {
-              docxIndex: null,
-              blockType: 'image',
-              label: 'Picture',
-              imageDataUrl: `data:image/png;base64,${png}`,
-              imageWidthPx: 120,
-              imageHeightPx: 120,
-              genImage: { base64: png, mime: 'image/png', widthPx: 120, heightPx: 120 },
-            },
+            type: 'docParagraph',
+            content: [
+              {
+                type: 'docInlineImage',
+                attrs: { dataUrl: `data:image/png;base64,${png}`, widthPx: 120, heightPx: 120 },
+              },
+            ],
           })
           .run()
       }, PNG_1X1)
-      const img = page.locator('.doc-page .doc-img-wrap img').first()
+      const img = page.locator('.doc-page img.doc-inline-img').first()
       await expect(img).toBeVisible()
 
       await after.click()

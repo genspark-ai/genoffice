@@ -12,6 +12,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo='
 
 function makeContext(visuals: WorkbookVisualObject[]) {
   const viewed: string[] = []
+  const formatted: string[] = []
   const messages: string[] = []
   const editJournal = createEditJournal()
   for (const visual of visuals) recordVisualAdd(editJournal, visual)
@@ -20,8 +21,9 @@ function makeContext(visuals: WorkbookVisualObject[]) {
     lazyWorkbookRef: { current: { editJournal, file: { sessionId: 's', visuals: [] } } },
     setMessage: (message: string) => messages.push(message),
     viewImage: (dataUrl: string) => viewed.push(dataUrl),
+    openPicturePane: (id: string) => formatted.push(id),
   } as unknown as VisualArrangeContext
-  return { ctx, viewed, messages }
+  return { ctx, viewed, formatted, messages }
 }
 
 const visual = (id: string, kind: string): WorkbookVisualObject =>
@@ -64,6 +66,18 @@ describe('view floating picture', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(viewed).toEqual([])
     expect(messages).toEqual([])
+  })
+
+  it('a double-click opens the format pane of a picture, not the viewer', async () => {
+    const { ctx, viewed, formatted } = makeContext([
+      visual('pic-1', 'image'),
+      visual('shape-1', 'shape'),
+    ])
+    handleVisualCommand(ctx, 'visual:format-picture', 'pic-1')
+    handleVisualCommand(ctx, 'visual:format-picture', 'shape-1')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(formatted).toEqual(['pic-1'])
+    expect(viewed).toEqual([])
   })
 
   it('maps a crop to the visible pixel window', () => {

@@ -212,6 +212,8 @@ export interface HtmlApi {
   consumePending(): Promise<string | null>
   /** open any shell-routed document path (an AI answer's filenav citation) */
   openSourcePath(path: string, opts?: { page?: number }): Promise<void>
+  /** the shell's own Open dialog; what is picked opens in new tabs */
+  browseFiles(): Promise<void>
   /** Headless export mode: the path and format this hidden renderer must export, null in normal use */
   consumeHeadlessExport(): Promise<HeadlessExportTarget | null>
   /** Headless export mode: report the export outcome so the main process can quit */
@@ -235,7 +237,8 @@ export interface HtmlApi {
   /** Mirror unsaved-changes state to the main process; drives the save prompt before closing a tab/window */
   setDirty(dirty: boolean): void
   /** Shell menu Save / Save As → renderer serializes and calls save() with the given mode */
-  onSaveRequest(handler: (mode: SaveMode) => void): () => void
+  /** `unattended`: a tool asked (MCP), nobody is there to answer a dialog */
+  onSaveRequest(handler: (mode: SaveMode, unattended: boolean) => void): () => void
   /** Resolves a menu-save waiter when doSave exits without ever invoking save() (busy/loading) */
   sendSaveRequestAck(ok: boolean): void
   /**

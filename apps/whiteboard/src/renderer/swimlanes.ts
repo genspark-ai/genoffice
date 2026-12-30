@@ -123,13 +123,40 @@ const within = (box: Box, around: Box): boolean =>
   box.y + box.height <= around.y + around.height
 
 /**
+ * What a selection drag over `area` picks: the objects it touches, but a frame or a pool only
+ * when all of it is inside, so a drag within one picks what lies there and leaves it be.
+ */
+export function swept(shapes: readonly Shape[], area: Box): string[] {
+  const part = (shape: Shape) => isLane(shape) || shape.type === 'pool'
+  return shapes
+    .filter((shape) => {
+      if (shape.type === 'frame') return within(extent(shape), area)
+      if (!part(shape)) return overlaps(area, extent(shape))
+      const whole = shape.group
+        ? shapes.filter((other) => part(other) && other.group === shape.group)
+        : [shape]
+      return within(bounds(whole), area)
+    })
+    .map((shape) => shape.id)
+}
+
+/** The smallest frame around the spot: the one a click on its empty inside means. */
+export function frameAt(shapes: readonly Shape[], { x, y }: Point): Shape | undefined {
+  return shapes
+    .filter(
+      (shape) => shape.type === 'frame' && within({ x, y, width: 0, height: 0 }, extent(shape)),
+    )
+    .sort((a, b) => a.width * a.height - b.width * b.height)[0]
+}
+
+/**
  * What each object lies in: the smallest of the frames wholly around it and the lane its middle
  * is in. A pool lies in a frame as a whole; an attached connector lies in nothing, since it
  * follows its ends.
  */
-function holders(shapes: readonly Shape[]): Map<string, Shape> {
+function holders(shapes: readonly Shape[], seated = true): Map<string, Shape> {
   const frames = shapes.flatMap((frame, index) => (isHolder(frame) ? [{ frame, index }] : []))
-  const lanes = shapes.filter(isLane)
+  const lanes = seated ? shapes.filter(isLane) : []
   const part = (shape: Shape) => (isLane(shape) || shape.type === 'pool') && shape.group
   const pools = new Map<string, Box>()
   for (const group of new Set(shapes.flatMap((shape) => part(shape) || [])))
@@ -137,7 +164,7 @@ function holders(shapes: readonly Shape[]): Map<string, Shape> {
   const boxOf = (shape: Shape): Box => pools.get(part(shape) || '') ?? bounds([shape])
   const roomOf = (shape: Shape) => shape.width * shape.height
   const held = new Map<string, Shape>()
-  const seated: [Shape, LaneShape[]][] = []
+  const seats: [Shape, LaneShape[]][] = []
   shapes.forEach((shape, index) => {
     if (shape.type === 'arrow' && (shape.from || shape.to)) return
     const box = boxOf(shape)
@@ -162,7 +189,7 @@ function holders(shapes: readonly Shape[]): Map<string, Shape> {
     const under = lanes
       .filter((lane) => within({ x, y, width: 0, height: 0 }, lane) && roomOf(lane) < size)
       .sort((a, b) => roomOf(a) - roomOf(b))
-    if (under.length) seated.push([shape, under])
+    if (under.length) seats.push([shape, under])
   })
   // a frame is not in a lane of a pool it is around, nor in one that lies in it by way of
   // other frames and pools: nothing lies in itself, however they are laid over each other
@@ -172,12 +199,15 @@ function holders(shapes: readonly Shape[]): Map<string, Shape> {
     for (let steps = 0; at && at !== frame && steps <= shapes.length; steps++) at = held.get(at.id)
     return at === frame
   }
-  for (const [shape, under] of seated) {
+  for (const [shape, under] of seats) {
     const lane = isHolder(shape) ? under.find((lane) => !inItself(shape, lane)) : under[0]
     if (lane) held.set(shape.id, lane)
   }
   return held
 }
+
+/** The frame or holding box each object lies wholly in, the smallest of several. */
+export const framesAround = (shapes: readonly Shape[]): Map<string, Shape> => holders(shapes, false)
 
 /**
  * What the pools and frames that `ids` touch carry, each with the outermost of them it lies in:

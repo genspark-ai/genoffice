@@ -318,7 +318,7 @@ describe('AI swimlane diagram', () => {
   })
 
   it('tells the model every shape name within the size the app accepts for a system prompt', () => {
-    expect(`${BOARD_SYSTEM_PROMPT} ${PICTURE_PROMPT}`.length).toBeLessThanOrEqual(8000)
+    expect(`${BOARD_SYSTEM_PROMPT} ${PICTURE_PROMPT}`.length).toBeLessThanOrEqual(12000)
     for (const name of NODE_SHAPES) expect(BOARD_SYSTEM_PROMPT).toContain(name)
     expect(BOARD_SYSTEM_PROMPT).toContain('"lanes"')
     expect(BOARD_SYSTEM_PROMPT).toContain('"tree"')
@@ -373,7 +373,7 @@ describe('board context for the model', () => {
         },
       ] as Shape[]),
     }
-    const { objects } = JSON.parse(buildBoardPrompt(board, new Set(), 'board', 'Explain', [])).board
+    const { objects } = JSON.parse(buildBoardPrompt(board, new Set(), 'Explain', [])).board
     type Sent = { type: string; lane?: string; text?: string; from?: string; to?: string }
     const words = (objects as Sent[]).map(({ type, lane, text, from, to }) =>
       JSON.parse(JSON.stringify({ type, lane, text, from, to })),

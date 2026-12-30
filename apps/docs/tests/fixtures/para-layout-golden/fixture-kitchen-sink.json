@@ -1,6 +1,6 @@
 {
   "source": "apps/docs/tests/pagination-corpus/docx/fixture-kitchen-sink.docx",
-  "paragraphs": 12,
+  "paragraphs": 13,
   "hashes": [
     "c5a28c2e15ca2e8f",
     "30ce89f420606184",
@@ -13,6 +13,7 @@
     "22f19d7766c35a4d",
     "2f4b31d5a3acec6a",
     "95c4ef2a7b471850",
+    "22d3e505f6e3629a",
     "b63677936cd328bd"
   ],
   "cellParagraphs": 4,

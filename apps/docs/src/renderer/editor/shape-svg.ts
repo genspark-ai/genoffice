@@ -10,6 +10,8 @@ import {
   presetPolygon,
 } from '../../../../../packages/pptx-render/src/preset-geometry'
 
+import type { TextFill } from '@genoffice/docx-engine'
+
 const R = (v: number) => Math.round(v * 100) / 100
 
 function polygonPathD(pts: number[]): string {
@@ -93,7 +95,10 @@ export interface LineRenderOpts {
   vert?: boolean
   flipH?: boolean
   flipV?: boolean
-  dash?: 'dashed' | 'dotted'
+  /** dashed / dotted, or an a:prstDash value */
+  dash?: string
+  /** the fill when it is a gradient */
+  gradient?: ShapeGradient
   /** a:ln a:pattFill: the stroke is a hatched band */
   hatch?: LineHatch
   /** a:prstGeom a:avLst guide values of a preset that is not a line */
@@ -105,6 +110,55 @@ export interface LineRenderOpts {
   /** the box draws the heads in a layer of its own that reaches past its edges
    *  (shapeBackgroundCss): the background would cut a head lying on an edge */
   headsOverlay?: boolean
+}
+
+export type ShapeGradient = Extract<TextFill, { kind: 'gradient' }>
+
+/** a:prstDash values as dash and gap lengths, in widths of the line */
+export const DASH_UNITS: Record<string, readonly number[]> = {
+  dashed: [3, 1],
+  dotted: [1, 1],
+  sysDot: [1, 1],
+  sysDash: [3, 1],
+  dot: [1, 3],
+  dash: [4, 3],
+  dashDot: [4, 3, 1, 3],
+  lgDash: [8, 3],
+  lgDashDot: [8, 3, 1, 3],
+  lgDashDotDot: [8, 3, 1, 3, 1, 3],
+  sysDashDot: [3, 1, 1, 1],
+  sysDashDotDot: [3, 1, 1, 1, 1, 1],
+}
+
+export const dashArray = (dash: string, width: number): string =>
+  (DASH_UNITS[dash] ?? DASH_UNITS.dashed).map((n) => R(n * width)).join(' ')
+
+/** the gradient as an SVG paint over a w x h outline, laid as the CSS one is (textFillGradientCss) */
+export function gradientSvg(fill: ShapeGradient, w: number, h: number): string {
+  const stops = fill.stops
+    .map(
+      ({ pos, color, alpha }) =>
+        `<stop offset="${R(pos * 100)}%" stop-color="#${color}"` +
+        `${alpha !== undefined ? ` stop-opacity="${alpha}"` : ''}/>`,
+    )
+    .join('')
+  if (!fill.path) {
+    const turn = (fill.angleDeg * Math.PI) / 180
+    const [ux, uy] = [Math.cos(turn), Math.sin(turn)]
+    const half = (Math.abs(w * ux) + Math.abs(h * uy)) / 2
+    return (
+      `<linearGradient id="sg" gradientUnits="userSpaceOnUse" x1="${R(w / 2 - ux * half)}" y1="${R(h / 2 - uy * half)}" ` +
+      `x2="${R(w / 2 + ux * half)}" y2="${R(h / 2 + uy * half)}">${stops}</linearGradient>`
+    )
+  }
+  const { l, t, r, b } = fill.fillToRect ?? { l: 0, t: 0, r: 0, b: 0 }
+  const x = (l + 100000 - r) / 200000
+  const y = (t + 100000 - b) / 200000
+  const far = (at: number) => Math.max(Math.abs(at), Math.abs(1 - at))
+  // a circle keeps round; the other two are drawn as an ellipse of the box
+  return fill.path === 'circle'
+    ? `<radialGradient id="sg" gradientUnits="userSpaceOnUse" cx="${R(x * w)}" cy="${R(y * h)}" r="${R(Math.hypot(far(x) * w, far(y) * h))}">${stops}</radialGradient>`
+    : `<radialGradient id="sg" cx="${x}" cy="${y}" r="${R(Math.hypot(far(x), far(y)))}">${stops}</radialGradient>`
 }
 
 /** Pattern-filled stroke (DrawingML preset name, background hex; the stroke color is the foreground) */
@@ -410,6 +464,7 @@ export function shapeBackgroundImage(
     drawing.mirror,
     line?.dash,
     line?.hatch,
+    line?.gradient,
   )
 }
 
@@ -441,16 +496,16 @@ function pathsBackgroundImage(
   borderHex?: string,
   strokeWidthPx?: number,
   mirror?: ShapeMirror,
-  dash?: 'dashed' | 'dotted',
+  dash?: string,
   hatch?: LineHatch,
+  gradient?: ShapeGradient,
 ): string {
-  const fill = fillHex ? `#${fillHex}` : 'none'
+  const fill = gradient ? 'url(#sg)' : fillHex ? `#${fillHex}` : 'none'
   const pattern = hatch && borderHex ? hatchPatternSvg(hatch, borderHex) : null
   const stroke = pattern ? 'url(#lh)' : borderHex ? `#${borderHex}` : 'none'
   // authored outline width (a:ln w in px); absent keeps the historical 2 / 2.5
   const strokeWidth = strokeWidthPx === undefined ? undefined : R(Math.max(0.5, strokeWidthPx))
-  const dashes = (width: number) =>
-    dash ? ` stroke-dasharray="${R((dash === 'dotted' ? 1 : 3) * width)} ${width}"` : ''
+  const dashes = (width: number) => (dash ? ` stroke-dasharray="${dashArray(dash, width)}"` : '')
   const parts: string[] = []
   if (paths.main)
     parts.push(
@@ -472,7 +527,9 @@ function pathsBackgroundImage(
   // box whose live height differs from the measured one shrank uniformly
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${-insetX} ${-insetY} ${viewW} ${viewH}" preserveAspectRatio="none">` +
-    (pattern ? `<defs>${pattern}</defs>` : '') +
+    (pattern || gradient
+      ? `<defs>${pattern ?? ''}${gradient ? gradientSvg(gradient, span.w, span.h) : ''}</defs>`
+      : '') +
     mirrored(parts.join(''), span, mirror) +
     '</svg>'
   return svgUrl(svg)
@@ -552,7 +609,8 @@ export function custGeomBackgroundCss(
   borderHex?: string,
   strokeWidthPx?: number,
   mirror?: ShapeMirror,
-  dash?: 'dashed' | 'dotted',
+  dash?: string,
+  gradient?: ShapeGradient,
 ): string {
   const span = pathSpan(w, h, borderHex, strokeWidthPx)
   const { w: sw, h: sh } = span
@@ -571,6 +629,8 @@ export function custGeomBackgroundCss(
     strokeWidthPx,
     mirror,
     dash,
+    undefined,
+    gradient,
   )
   return `background-image:${image};background-size:100% 100%;background-repeat:no-repeat`
 }
@@ -600,6 +660,7 @@ export function shapeBackgroundCss(
     drawing.mirror,
     line?.dash,
     line?.hatch,
+    line?.gradient,
   )
   return (
     `background-image:${image};background-size:100% 100%;background-repeat:no-repeat` +

@@ -13,6 +13,8 @@ import {
   useAiSidebarEnabled,
   IS_MAC_PLATFORM,
   isCommandKey,
+  isWriteRefused,
+  SAVE_REFUSED_LABELS,
 } from '@genoffice/ui'
 import {
   pollUntilReady,
@@ -170,6 +172,8 @@ export default function App() {
 
   const [dirty, setDirty] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('idle')
+  const [saveRefused, setSaveRefused] = useState(false)
+  const saveRefusedRef = useRef(false)
   const exportingImagesRef = useRef(false)
   const [imageExportStatus, setImageExportStatus] = useState<{
     key: StringKey
@@ -205,17 +209,21 @@ export default function App() {
   const pendingSourceRef = useRef<string | null>(null)
   const sourceApplyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncSourceFromEditorRef = useRef<() => void>(() => {})
-  // the source view folds long lines only when the reader asks for it (#3098);
+  // the source view folds long lines only when the reader asks for it;
   // the choice is kept with the paper theme
   const [sourceWrap, setSourceWrap] = useState(false)
+  const sourceWrapChosenRef = useRef(false)
   useEffect(() => {
     window.markdownApi
       .getSourceWrap?.()
-      .then(setSourceWrap)
+      .then((saved) => {
+        if (!sourceWrapChosenRef.current) setSourceWrap(saved)
+      })
       .catch(() => {})
   }, [])
   const toggleSourceWrap = (): void => {
     const next = !sourceWrap
+    sourceWrapChosenRef.current = true
     setSourceWrap(next)
     window.markdownApi.setSourceWrap(next).catch(() => {})
   }
@@ -628,10 +636,14 @@ export default function App() {
         return true
       }
       if (!result.ok && result.conflict) setDiskNotice('conflict')
+      saveRefusedRef.current = !result.ok && isWriteRefused(result.error)
+      setSaveRefused(saveRefusedRef.current)
       setSaveState(result.ok ? 'idle' : 'failed')
       return false
     } catch (err) {
       console.error('[markdown] save failed:', err)
+      saveRefusedRef.current = isWriteRefused(err)
+      setSaveRefused(saveRefusedRef.current)
       setSaveState('failed')
       return false
     } finally {
@@ -839,10 +851,14 @@ export default function App() {
           return true
         }
         if (!result.ok && result.conflict) setDiskNotice('conflict')
+        saveRefusedRef.current = !result.ok && isWriteRefused(result.error)
+        setSaveRefused(saveRefusedRef.current)
         setSaveState(result.ok ? 'idle' : 'failed')
         return false
       } catch (err) {
         console.error('[markdown] save failed:', err)
+        saveRefusedRef.current = isWriteRefused(err)
+        setSaveRefused(saveRefusedRef.current)
         setSaveState('failed')
         return false
       } finally {
@@ -850,6 +866,24 @@ export default function App() {
       }
     },
     [bodyMarkdown, flushSource, doSaveSource],
+  )
+
+  /**
+   * A Save the user asked for: a write the file or its folder refuses goes on
+   * to Save As. Autosave, close and tool saves stay on `doSave` and only report.
+   */
+  const saveByUser = useCallback(
+    async (mode: SaveMode): Promise<boolean> => {
+      saveRefusedRef.current = false
+      const saved = await doSave(mode)
+      if (saved || mode !== 'save' || !saveRefusedRef.current) return saved
+      // the status bar moves on as soon as the copy is written: this stays to say why a dialog opened
+      showToast(SAVE_REFUSED_LABELS[lang], 'error')
+      // a blur autosave may have started behind the failed save
+      while (savingRef.current) await new Promise((resolve) => setTimeout(resolve, 50))
+      return doSave('saveAs')
+    },
+    [doSave, lang],
   )
 
   /** another program wrote the file: swap the text in, keep caret and scroll, leave undo history alone */
@@ -997,9 +1031,9 @@ export default function App() {
           if (!result.ok) console.error('[markdown] pdf export failed:', result.error)
           return result.ok && !('canceled' in result)
         }
-        const loadImage = async (src: string) => {
+        const loadImage = async (src: string, displayWidthPx?: number) => {
           const data = decodeImageDataUrl(src) ?? (await window.markdownApi.readImage(src))
-          return data ? toDocxImage(data, DOCX_MAX_IMAGE_PX) : null
+          return data ? toDocxImage(data, DOCX_MAX_IMAGE_PX, undefined, displayWidthPx) : null
         }
         const rasterizeDiagram = async (source: string, language: DiagramLanguage) => {
           const result = await renderDiagram(language, source)
@@ -1142,14 +1176,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const offSave = window.markdownApi.onSaveRequest((mode) => {
+    const offSave = window.markdownApi.onSaveRequest((mode, unattended) => {
       void (async () => {
         // same as the close-save path: wait out an in-flight autosave instead of
         // answering false, or an MCP save-and-close during a blur autosave fails
         while (savingRef.current) {
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
-        window.markdownApi.sendSaveRequestAck(await doSave(mode))
+        window.markdownApi.sendSaveRequestAck(await (unattended ? doSave(mode) : saveByUser(mode)))
       })()
     })
     // MCP read of this open document: hand back the same serialization a save
@@ -1244,7 +1278,7 @@ export default function App() {
       if (modalHoldsShortcut(event)) return
       if (key === 's') {
         event.preventDefault()
-        void doSave(event.shiftKey ? 'saveAs' : 'save')
+        void saveByUser(event.shiftKey ? 'saveAs' : 'save')
       } else if (key === 'p' && !event.shiftKey) {
         event.preventDefault()
         void printDoc()
@@ -1285,6 +1319,7 @@ export default function App() {
   }, [
     currentFileText,
     doSave,
+    saveByUser,
     printDoc,
     zoomIn,
     zoomOut,
@@ -1460,7 +1495,9 @@ export default function App() {
     saveState === 'saving'
       ? t('saving')
       : saveState === 'failed'
-        ? t('saveFailed')
+        ? saveRefused
+          ? SAVE_REFUSED_LABELS[lang]
+          : t('saveFailed')
         : dirty
           ? t('unsaved')
           : saveState === 'saved'
@@ -1494,7 +1531,7 @@ export default function App() {
         editor={editor}
         disabled={status !== 'ready'}
         dirty={dirty}
-        onSave={() => void doSave('save')}
+        onSave={() => void saveByUser('save')}
         onFind={() => openFind(false)}
         autoSave={autoSave}
         onToggleAutoSave={setAutoSave}

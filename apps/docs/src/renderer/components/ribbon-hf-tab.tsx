@@ -4,7 +4,9 @@ import type { HfView } from '../doc-state'
 import { IconCaret, IconCheckbox, IconCheckboxChecked } from './icons'
 import { toggleDropdown, type TabProps } from './ribbon-tabs'
 import { LengthInput } from './LengthInput'
+import { HfDesignGallery } from './hf-design-gallery'
 import { WordIcon } from './word-icons'
+import { PageNumberMenu } from './ribbon-page-number-menu'
 
 /** what the contextual Header & Footer tab is looking at */
 export interface HfEditingInfo {
@@ -23,6 +25,7 @@ export interface HfEditingInfo {
 
 export type HfAction =
   | { type: 'edit'; kind: 'header' | 'footer' }
+  | { type: 'design'; kind: 'header' | 'footer'; id: string }
   | { type: 'remove'; kind: 'header' | 'footer' }
   | { type: 'goto'; kind: 'header' | 'footer' }
   | { type: 'close' }
@@ -74,23 +77,18 @@ export function HeaderFooterTab({
     </label>
   )
   const hfMenu = (kind: 'header' | 'footer') => (
-    <div data-rb-panel="" className="layout-menu">
+    <div data-rb-panel="" className="layout-menu rb-icon-menu">
+      <HfDesignGallery kind={kind} onPick={(id) => act({ type: 'design', kind, id })} />
       <button onClick={() => act({ type: 'edit', kind })}>
+        <WordIcon name={kind === 'header' ? 'headerEdit' : 'footerEdit'} />
         {t(kind === 'header' ? 'ribbonHfEditHeader' : 'ribbonHfEditFooter')}
       </button>
       <button onClick={() => act({ type: 'remove', kind })}>
+        <WordIcon name={kind === 'header' ? 'headerRemove' : 'footerRemove'} />
         {t(kind === 'header' ? 'ribbonHfRemoveHeader' : 'ribbonHfRemoveFooter')}
       </button>
     </div>
   )
-  const positions = [
-    [t('ribbonPnTopLeft'), 'header', 'left'],
-    [t('ribbonPnTopCenter'), 'header', 'center'],
-    [t('ribbonPnTopRight'), 'header', 'right'],
-    [t('ribbonPnBottomLeft'), 'footer', 'left'],
-    [t('ribbonPnBottomCenter'), 'footer', 'center'],
-    [t('ribbonPnBottomRight'), 'footer', 'right'],
-  ] as Array<[string, 'header' | 'footer', 'left' | 'center' | 'right']>
   return (
     <div className="hf-ribbon-body">
       <RibbonGroup ownItems label={t('ribbonGroupHeaderFooter')}>
@@ -135,25 +133,7 @@ export function HeaderFooterTab({
               </span>
               <span>{t('ribbonPageNumber')}</span>
             </button>
-            {dropdown === 'hf-pagenum' && (
-              <div data-rb-panel="" className="layout-menu">
-                {positions.map(([label, kind, align]) => (
-                  <button key={label} onClick={() => act({ type: 'pageNumber', kind, align })}>
-                    {label}
-                  </button>
-                ))}
-                <button onClick={() => act({ type: 'pageNumberHere' })}>
-                  {t('ribbonHfPnCurrent')}
-                </button>
-                <button onClick={() => act({ type: 'numPages' })}>{t('ribbonHfNumPages')}</button>
-                <button onClick={() => act({ type: 'pageNumberFormat' })}>
-                  {t('ribbonPnFormat')}
-                </button>
-                <button onClick={() => act({ type: 'removePageNumbers' })}>
-                  {t('ribbonPnRemove')}
-                </button>
-              </div>
-            )}
+            {dropdown === 'hf-pagenum' && <PageNumberMenu pick={act} totalPages />}
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHeaderFooter')}</div>

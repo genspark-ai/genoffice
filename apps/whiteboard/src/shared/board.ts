@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MARKER_NAME, MAX_LABEL, MAX_LABELS, MAX_MARKS } from './mind-markers'
 
 export const BOARD_EXTENSION = 'board'
 // what a board was saved as before .board; such a file opens and saves under its own name
@@ -11,6 +12,22 @@ const MAX_LINK = 2000
 export const MAX_KEY = 200
 const LINK = /^(?:https?:\/\/|mailto:)\S+$/i
 const PAGE_LINK = '#page='
+// the most a picture in a topic takes: its data as text, and its size on the board
+export const MAX_TOPIC_PICTURE = 4_000_000
+export const TOPIC_PICTURE = { width: 320, height: 240 }
+/** A picture's size in a topic: its own, brought down to what a topic shows. */
+export function topicPictureSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, TOPIC_PICTURE.width / width, TOPIC_PICTURE.height / height)
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  }
+}
+export interface TopicPicture {
+  src: string
+  width: number
+  height: number
+}
 const coordinate = z.number().min(-1e7).max(1e7)
 const size = z.number().positive().max(1e7)
 const color = z.string().regex(/^#[0-9a-f]{6}$/i)
@@ -29,7 +46,16 @@ const gradient = z.union([
   z.object({ kind: z.literal('radial'), cx: share, cy: share, stops }),
 ])
 // What an imported drawing carries beyond the board's own look; every field is optional.
+/** A font's family name, as a system knows it: nothing that would end the quotes it is written in. */
+export const fontName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^"'\\<>;{}\p{Cc}]+$/u)
 const look = {
+  // the family the text is set in; the board's own without it
+  font: fontName.optional(),
   fontSize: z.number().min(1).max(400).optional(),
   // the size was picked on the board: its padding, corners and top-anchored text stay
   roomy: z.boolean().optional(),
@@ -67,6 +93,9 @@ export const ARROW_HEADS = [
   'diamond',
   'hollowTriangle',
   'hollowDiamond',
+  'hollowOval',
+  'bar',
+  'cross',
   'one',
   'onlyOne',
   'many',
@@ -74,6 +103,15 @@ export const ARROW_HEADS = [
   'oneOrMany',
   'zeroOrMany',
 ] as const
+/**
+ * How a mind map is laid out when it is not to both sides of its central topic: to one side
+ * (a logic chart), downwards level by level (an org chart), as an indented list (a tree),
+ * along a line (a timeline), or on the bones of a fish (a fishbone).
+ */
+export const MIND_STRUCTURES = ['right', 'left', 'org', 'tree', 'timeline', 'fishbone'] as const
+export type MindStructure = (typeof MIND_STRUCTURES)[number] | 'map'
+export const SUMMARY_SIDES = ['right', 'left', 'down', 'up'] as const
+export type SummarySide = (typeof SUMMARY_SIDES)[number]
 /** An object kept in a collapsed topic: a shape of the board, checked as one. */
 export interface FoldedShape {
   id: string
@@ -101,6 +139,23 @@ const shapeBase = {
   folded: z
     .array(z.custom<FoldedShape>((value) => isShape(value)))
     .max(MAX_PAGE_OBJECTS)
+    .optional(),
+  // on the central topic of a mind map: the structure the map is laid out in
+  structure: z.enum(MIND_STRUCTURES).optional(),
+  // on a topic of a mind map: its markers, by name, drawn before its words
+  marks: z.array(z.string().regex(MARKER_NAME)).max(MAX_MARKS).optional(),
+  // on a topic of a mind map: its labels, drawn under it
+  labels: z.array(z.string().min(1).max(MAX_LABEL)).max(MAX_LABELS).optional(),
+  // on a topic of a mind map: a picture in its box, over its words, at the size given
+  picture: z
+    .object({
+      src: z
+        .string()
+        .max(MAX_TOPIC_PICTURE)
+        .regex(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/),
+      width: z.number().min(1).max(TOPIC_PICTURE.width),
+      height: z.number().min(1).max(TOPIC_PICTURE.height),
+    })
     .optional(),
   // what the object opens: a web or mail address, or a page of the board (pageLink)
   link: z
@@ -145,6 +200,9 @@ const shape = z.discriminatedUnion('type', [
       .optional(),
     // a page of a Visio drawing on a board saved before boards had pages
     page: z.boolean().optional(),
+    // a summary of a mind map: no outline but a brace on this side of what it is around,
+    // its name beyond the brace
+    summary: z.enum(SUMMARY_SIDES).optional(),
   }),
   z.object({
     ...shapeBase,
@@ -204,6 +262,8 @@ const shape = z.discriminatedUnion('type', [
         offset: z.number().min(0).max(20000),
       })
       .optional(),
+    // an elbow or curve that goes round the objects in its way instead of through them
+    avoid: z.boolean().optional(),
     // how far the middle run of an elbow is set aside from halfway between its ends: across
     // (`x`) for a run that goes up and down, up or down (`y`) for one that goes across. It
     // applies while the elbow has a run that way.
@@ -223,6 +283,8 @@ const shape = z.discriminatedUnion('type', [
     toAt: z.object({ x: share, y: share }).optional(),
     // which ends carry a head; without it, the last point does
     ends: z.enum(['none', 'both']).optional(),
+    // a branch of a mind map, from a topic to its subtopic, however the line is drawn
+    branch: z.boolean().optional(),
     // how a head is drawn; without it, as two open strokes
     head: z.enum(ARROW_HEADS).optional(),
     // the start's own mark, whatever `ends` says; without it, the start is marked as the end
@@ -269,6 +331,9 @@ export const boardSchema = z.object({
   format: z.literal('genoffice-whiteboard'),
   version: z.literal(2),
   title: z.string().max(200),
+  // the branches of its mind maps are marked on their lines (`branch`); a board saved before
+  // they were has them found by their look when it is read
+  branches: z.literal(true).optional(),
   // each a canvas of its own, without edges
   pages: z
     .array(page)
@@ -387,7 +452,13 @@ export function withColor(shape: Shape, color: string): Shape {
 }
 
 export function blankBoard(title: string, id: () => string): Board {
-  return { format: 'genoffice-whiteboard', version: 2, title, pages: [{ id: id(), shapes: [] }] }
+  return {
+    format: 'genoffice-whiteboard',
+    version: 2,
+    title,
+    branches: true,
+    pages: [{ id: id(), shapes: [] }],
+  }
 }
 
 /** The page with that id, or the first one where the board has no such page. */

@@ -45,7 +45,13 @@ import { textMirrorsBack } from '../shared/text-flip'
 import { rotationUnderFlips } from './flip-transform'
 import { MotionPathDraw } from './MotionPathDraw'
 import { MotionPathHandles } from './MotionPathHandles'
-import { motionPathFromPx, type PathDrawKind, type PathPointMenuRow } from './motion-path-edit'
+import {
+  motionPathFromPx,
+  type CanvasMotionPath,
+  type PathDrawKind,
+  type PathPointMenuRow,
+} from './motion-path-edit'
+
 import { drawPendingLayers } from './konva-hit'
 import {
   chartPickAt,
@@ -492,7 +498,7 @@ interface Props {
   /** a click on the icon of an empty picture place of the selected diagram */
   onSmartArtPicture?: (sourceId: string, path?: number[]) => void
   /** Double-click a non-text object: activate its contextual ribbon tab */
-  onOpenContextTab?: (tab: ContextTab, formatPane?: boolean, sourceId?: string) => void
+  onOpenContextTab?: (tab: ContextTab, formatPane?: boolean) => void
   /** Right-click: hit element gives sourceId, blank area gives null; table hits include cell model coordinates */
   onContextMenu: (
     sourceId: string | null,
@@ -562,9 +568,11 @@ interface Props {
   ) => void
   onEditPointsVertex?: (vertex: number | null) => void
   onEditPointsDragging?: (dragging: boolean) => void
-  /** The motion path of the effect picked on the Animations tab, drawn from its object; `editing` shows its points */
-  motionPath?: { sourceId: string; path: string; editing: boolean } | null
+  /** The slide's motion paths, each drawn from its object; the active one is dragged, `editing` shows its points */
+  motionPaths?: CanvasMotionPath[]
   onMotionPath?: (path: string) => void
+  /** a click on a motion path: the row of its effect */
+  onMotionPathPick?: (row: number) => void
   /** Edit Points on a motion path: a right-click on one of its points or on its line */
   onMotionPathMenu?: (rows: PathPointMenuRow[], x: number, y: number) => void
   /** Path Animation > Custom: the path being drawn for these objects; null from onPathDraw gives it up */
@@ -989,8 +997,9 @@ export function SlideCanvas({
   onEditPoints,
   onEditPointsVertex,
   onEditPointsDragging,
-  motionPath,
+  motionPaths,
   onMotionPath,
+  onMotionPathPick,
   onMotionPathMenu,
   pathDraw,
   onPathDraw,
@@ -2063,28 +2072,30 @@ export function SlideCanvas({
               />
             )
           })()}
-        {motionPath &&
-          onMotionPath &&
+        {onMotionPath &&
           !editingText &&
-          (() => {
-            const at = findOnSlide(slide.nodes, motionPath.sourceId)
+          motionPaths?.map((mp) => {
+            const at = findOnSlide(slide.nodes, mp.sourceId)
             if (!at) return null
             // a member's path starts from where it stands on the slide
             const n = memberOnSlide(at.node, at.groups)
             return (
               <MotionPathHandles
-                path={motionPath.path}
+                key={mp.row}
+                path={mp.path}
                 origin={{ x: n.box.x + n.box.w / 2, y: n.box.y + n.box.h / 2 }}
                 slideW={slide.widthPx}
                 slideH={slide.heightPx}
                 zoom={zoom}
                 chromeScale={chromeScale}
-                editing={motionPath.editing}
+                active={mp.active}
+                editing={mp.editing}
+                onPick={() => onMotionPathPick?.(mp.row)}
                 onChange={onMotionPath}
                 onMenu={onMotionPathMenu}
               />
             )
-          })()}
+          })}
         {onAdjust &&
           !editPoints &&
           selectedIds.length === 1 &&
@@ -2982,7 +2993,7 @@ function NodeView({
         smartArtPathAt(e) ?? undefined,
         pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : undefined,
       )
-    } else onOpenContextTab?.(action.tab, action.formatPane, node.sourceId)
+    } else onOpenContextTab?.(action.tab, action.formatPane)
   }
   // Empty placeholder: canvas draws a gray click hint (edit canvas only, not in thumbnails/export)
   const phPrompt = (() => {

@@ -63,7 +63,12 @@ import {
 } from '../editor/hf-dom'
 import { hfParasOf, PAGE_TOKEN } from '../editor/hf-text'
 import { fromHfParagraph, toStyleRecord } from '../editor/para-layout-spec'
-import { hfInEditor, mountHfEditor, type HfEditorHandle } from '../editor/hf-editor'
+import {
+  hfInEditor,
+  mountHfEditor,
+  type HfEditorHandle,
+  type HfUnstatedSpacing,
+} from '../editor/hf-editor'
 import { dkStyleProps } from '../editor/dark-page'
 import { INLINE_RULE_CLASS, inlineRuleStyle } from '../editor/inline-rule'
 import { declsStyle, pictureTurnDecls, runPicturePaintStyle } from '../editor/image-rotation'
@@ -181,6 +186,7 @@ export function HeaderFooterArea({
   editRequest,
   onEditingChange,
   blank,
+  unstatedSpacing,
   storyKey,
   pick,
 }: {
@@ -202,6 +208,8 @@ export function HeaderFooterArea({
   sectionPages?: number
   /** the paragraph a blank part starts editing with (Word: the Header / Footer style) */
   blank?: HfParagraph
+  /** what a paragraph that states no spacing resolves to in this document */
+  unstatedSpacing?: HfUnstatedSpacing
   /** the part shown: its Ignore Once words are kept under this name while it is closed */
   storyKey?: string
   /** geometry override: on differing-width sections the strip is pinned to its own section's box */
@@ -250,6 +258,7 @@ export function HeaderFooterArea({
     pageTotal,
     sectionPages,
     blank,
+    unstatedSpacing,
     storyKey,
   })
   latest.current = {
@@ -261,6 +270,7 @@ export function HeaderFooterArea({
     pageTotal,
     sectionPages,
     blank,
+    unstatedSpacing,
     storyKey,
   }
   useEffect(() => {
@@ -276,6 +286,7 @@ export function HeaderFooterArea({
       spellcheck: spellcheckEnabled(),
       storyKey: latest.current.storyKey,
       blank: latest.current.blank,
+      unstatedSpacing: latest.current.unstatedSpacing,
       // its picture lines stand between the paragraphs it holds, where they stand when it is closed
       pictureLines: hfPictureLines(latest.current.images).lines,
       onCommit: (next) => latest.current.onCommit(next),

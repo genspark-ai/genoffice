@@ -41,6 +41,14 @@ async function open(bodyXml: string) {
   return { editor, parsed, source, pos }
 }
 
+/** a picture that took a place on the page left its line: it is the selected picture block */
+function pictureBlockAttrs(editor: Editor) {
+  const { selection } = editor.state
+  const node = selection instanceof NodeSelection ? selection.node : null
+  expect(node?.type.name).toBe('docProtected')
+  return node?.attrs
+}
+
 const amongText = (docPr: string) =>
   `<w:p><w:r><w:t>Before </w:t></w:r><w:r>${picture(docPr)}</w:r><w:r><w:t> after.</w:t></w:r></w:p>`
 
@@ -97,7 +105,7 @@ describe('alternative text of a picture in a line of text', () => {
 
 describe('Size and Position on a picture alone in its paragraph', () => {
   it('says where a preset can go and moves the picture to one', async () => {
-    const { editor, pos } = await open(
+    const { editor } = await open(
       `<w:p><w:r>${picture('<wp:docPr id="1" name="Picture 1"/>')}</w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`,
     )
     const geometry = selectedPictureGeometry(editor)!
@@ -113,7 +121,7 @@ describe('Size and Position on a picture alone in its paragraph', () => {
       heightPx: 100,
       preset: { h: 'right', v: 'bottom' },
     })
-    expect(editor.state.doc.nodeAt(pos)?.attrs).toMatchObject({
+    expect(pictureBlockAttrs(editor)).toMatchObject({
       imageWidthPx: 200,
       imageHeightPx: 100,
       imageWrap: 'square-right',
@@ -132,7 +140,7 @@ describe('Size and Position on a picture alone in its paragraph', () => {
   })
 
   it('an offset typed for a picture at a preset place takes it off the preset, in the file too', async () => {
-    const { editor, parsed, pos } = await open(
+    const { editor, parsed } = await open(
       `<w:p><w:r>${picture('<wp:docPr id="1" name="Picture 1"/>')}</w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`,
     )
     const run = (place: string) =>
@@ -150,7 +158,7 @@ describe('Size and Position on a picture alone in its paragraph', () => {
       imageOffsetXEmu: 381000,
       imageOffsetYEmu: 571500,
     }
-    expect(editor.state.doc.nodeAt(pos)?.attrs).toMatchObject(placed)
+    expect(pictureBlockAttrs(editor)).toMatchObject(placed)
     expect(selectedPictureGeometry(editor)).toMatchObject({ preset: null })
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     const reparsed = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
@@ -166,14 +174,14 @@ describe('Size and Position on a picture alone in its paragraph', () => {
   })
 
   it('takes the same place from the Position gallery, against the margin on the page as in the file', async () => {
-    const { editor, parsed, pos } = await open(
+    const { editor, parsed } = await open(
       `<w:p><w:r>${picture('<wp:docPr id="1" name="Picture 1"/>')}</w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`,
     )
     MENU_COMMAND_HANDLERS['picture-position'](
       { editor, hasDoc: true } as unknown as CommandHost,
       'center,bottom',
     )
-    expect(editor.state.doc.nodeAt(pos)?.attrs).toMatchObject({
+    expect(pictureBlockAttrs(editor)).toMatchObject({
       imageWrap: 'square-left',
       imagePosH: 'center',
       imagePosV: 'bottom',

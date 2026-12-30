@@ -236,13 +236,23 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
   ) {
     settings.maxOutputTokens = Math.floor(raw.maxOutputTokens)
   }
-  // media providers carry a baseUrl that receives their api key: same gate as
-  // the chat providers; search carries only enums and api keys
+  // media providers and Gen Search carry a baseUrl that receives their api key:
+  // same gate as the chat providers; the other search providers carry only enums and api keys
   if (typeof raw.media === 'object' && raw.media !== null && !Array.isArray(raw.media)) {
     settings.media = sanitizeMediaSettings(raw.media as Record<string, unknown>)
   }
   if (typeof raw.search === 'object' && raw.search !== null && !Array.isArray(raw.search)) {
-    settings.search = raw.search as AiSettings['search']
+    settings.search = sanitizeSearchSettings(raw.search as NonNullable<AiSettings['search']>)
   }
   return settings
+}
+
+function sanitizeSearchSettings(
+  search: NonNullable<AiSettings['search']>,
+): NonNullable<AiSettings['search']> {
+  const gensearch = search.providers?.gensearch
+  if (!gensearch || typeof gensearch !== 'object') return search
+  const raw = typeof gensearch.baseUrl === 'string' ? gensearch.baseUrl.trim() : ''
+  const baseUrl = raw ? (sanitizeBaseUrl(raw) ?? '') : ''
+  return { ...search, providers: { ...search.providers, gensearch: { ...gensearch, baseUrl } } }
 }
