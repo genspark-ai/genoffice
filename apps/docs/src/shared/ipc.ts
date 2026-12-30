@@ -1,5 +1,6 @@
 import type { ActionCommandId, CommandMenuState } from './commands'
 import type { KeyOverrides } from './keybindings'
+import type { PictureFileMime } from './picture-files'
 
 export interface OpenFileResult {
   path: string
@@ -78,10 +79,6 @@ export type PickLinkFileResult = { url: string; name: string; path: string } | n
  */
 export type LinkSourceClaim = { path: string; bookmark?: string } | null
 
-/** what a linked picture can be read from: the three a file holds as they are, and those drawn again as PNG */
-export type LinkPictureMime =
-  'image/png' | 'image/jpeg' | 'image/gif' | 'image/bmp' | 'image/webp' | 'image/tiff'
-
 /** the source of a link read again: a document's bytes or a picture's, or why it could not be read */
 export type LinkSourceResult =
   | { ok: true; kind: 'document'; name: string; dataUrl: string }
@@ -90,7 +87,7 @@ export type LinkSourceResult =
       kind: 'picture'
       name: string
       base64: string
-      mime: LinkPictureMime
+      mime: PictureFileMime
     }
   | { ok: false; reason: 'missing' | 'tooLarge' | 'unsupported' | 'password' | 'failed' }
 
@@ -102,7 +99,8 @@ export type DecryptOpenResult =
 export interface PickImageResult {
   /** raw image bytes, base64 encoded */
   base64: string
-  mime: 'image/png' | 'image/jpeg' | 'image/gif'
+  /** null for a file that is none of the picture formats */
+  mime: PictureFileMime | null
   name: string
   /** where the file is, and that place as a file: URL (what a linked picture names) */
   path: string
@@ -655,7 +653,7 @@ export interface DesktopApi {
   reportMcpResult(result: McpCommandResult): void
   /** MCP bridge: announce that this tab's editor is ready for commands */
   signalMcpReady(): void
-  /** tell the shell this view has painted its first frame (issue #3457) */
+  /** tell the shell this view has painted its first frame */
   signalTabReady?(): void
   getRecentFiles(): Promise<string[]>
   pickImage(): Promise<PickImageResult | null>

@@ -13,7 +13,10 @@
 Word, Excel, PowerPoint ve PDF dosyaları; siz ve yapay zekânız tarafından düzenlenir, gerçek biçimlerinde geri kaydedilir.</p>
 
 <p align="center"><b>Yeni:</b> <a href="#voice-control"><b>sesli kontrol — OpenAI Skydive gibi, ama açık kaynak</b></a>.<br>
-Bir komut söyleyin, gerçek dosyayı düzenlesin; Mac, Windows ve Linux'ta. Deneysel ve varsayılan olarak kapalı.</p>
+Bir komut söyleyin, gerçek dosyayı düzenlesin; Mac, Windows ve Linux'ta. Varsayılan olarak kapalı.</p>
+
+<p align="center"><b>Yeni:</b> <a href="#narrated-video"><b>kendi kendini sunan slaytlar — anlatımlı video ve kısa film</b></a>.<br>
+Sunum, izleyiciye içeriği adım adım anlatan bir videoya dönüşür; hazır bir sesle ya da kendi sesinizle. Her cümle düzenlenebilir kalır.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Lisans: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Bir komut söyleyin, gerçek dosyayı düzenlesin; Mac, Windows ve Linux'ta. Den
 <p align="center">
   <a href="#download"><b>İndir</b></a> ·
   <a href="#voice-control"><b>Sesli kontrol</b></a> ·
+  <a href="#narrated-video"><b>Anlatımlı video</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -79,10 +83,14 @@ her zaman OOXML yazar, asla kaynak biçimi yazmaz.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud veya yerel sunucular dahil herhangi bir OpenAI uyumlu
   uç nokta için kendi anahtarınızı getirin.
-- **Onunla konuşun.** OpenAI Skydive'ın izinden giden, açık kaynaklı deneysel
+- **Onunla konuşun.** OpenAI Skydive'ın izinden giden, açık kaynaklı
   sesli kontrol: "make a three-slide deck from this" ya da "undo that" deyin,
   GenOffice açık dosyayı düzenlesin. Varsayılan olarak kapalı — bkz. [Sesli
   kontrol](#voice-control).
+- **Yalnızca slaytları değil, konuşmayı da gönderin.** Slides her slayt için bir
+  konuşma metni yazar, bunu seslendirir ve altyazılı, söyleneni gösteren
+  işaretçili bir video dışa aktarır — ya da sunumu kısa bir film olarak yeniden
+  kurgular. Bkz. [Kendi kendini sunan slaytlar](#narrated-video).
 - **Betiklenebilir ve ajanlara hazır.** Uygulama bir `genoffice` komut satırı
   ve Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode ve
   Windsurf için bir skill ile gelir; böylece bir kodlama ajanı, hiçbir pencere
@@ -126,15 +134,51 @@ gönderilmiştir.
 | Erişim                 | Ücretsiz uygulama; Genspark ile oturum açın ya da kendi modellerinizi kullanın | ChatGPT Pro ve Business Premium      |
 | Neyin üzerinde çalışır | GenOffice'te açık olan belge ve macOS ile Windows'taki diğer uygulamalar       | Mac'inizdeki uygulamalar             |
 
-**Deneysel ve varsayılan olarak kapalı.** **Settings › General › Experimental ›
-Voice control** altından açın; sekme çubuğunda bir mikrofon düğmesi belirir.
+**Varsayılan olarak kapalı.** **Settings › Voice** altından açın; sekme çubuğunda bir mikrofon düğmesi belirir.
 Konuşun ya da aynı komutu ses penceresine yazın. Genspark'ta oturum açtığınızda
 konuşmanız ve komut, tanınmak ve yerine getirilmek üzere Genspark'a gider; aksi
-hâlde **Settings › General › Voice control models** altında kendi modellerinizi
+hâlde **Settings › Voice › Voice control models** altında kendi modellerinizi
 girin. Her komutun nasıl yerine getirileceğine model karar verir, bu yüzden aynı
 cümle her zaman aynı yolu izlemez — bir adım istediğiniz gibi değilse "undo
 that" deyin. Diğer uygulamaları kullanmak, sistemin erişilebilirlik ve ekran
 kaydı iznini gerektirir; macOS ve Windows'ta kullanılabilir.
+
+## <a id="narrated-video"></a>Kendi kendini sunan slaytlar — anlatımlı video ve kısa film
+
+**Gönderdiğiniz sunum, siz olmadan ulaşır. Artık konuşmayı da yanında
+götürebilir.** Slides, bir sunucunun her slaytta söyleyeceklerini yazar, cümle
+cümle seslendirir ve sunumun sunulduğu bir `.mp4` dışa aktarır: slaydın altında
+altyazılar, her cümlenin sözünü ettiği grafiğin, sayının ya da satırın üzerinde
+bir işaretçi. Görüşmeden önce bir müşteriye ya da toplantıyı kaçıran iş
+arkadaşınıza gönderin, dilerseniz paylaşın — kimsenin oturup bir şey kaydetmesi
+gerekmez.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="GenOffice Slides'ın Brio One adlı hayali bir espresso makinesinin sekiz slaytlık tanıtım sunumundan anlatımlı video hazırladığı sessiz bir döngü: anlatım ayarlarında hazır bir ses, imleç işaretçisi ve yumuşak bir müzik seçilir, bir slaydın konuşma metnindeki tek bir cümle yeniden yazılır ve yalnızca o cümle yeniden seslendirilir, video dışa aktarılır, biten videoda cümle altyazı olarak görünürken bir imleç her cümlenin anlattığı yere gider ve aynı sunumdan yapılan kısa film sunumun öne çıkan rakamlarını gösterir" width="100%">
+
+Döngüdeki her şey uygulamanın kaydıdır; beklemeler hızlandırılmıştır ve döngüde
+ses yoktur.
+
+- **Kara kutu değil, bir konuşma metni.** Her slaydın konuşma metni, hemen
+  yanındaki konuşma metni bölmesinde durur. Bir cümleyi yeniden yazın, yeni bir
+  cümle ekleyin, cümleyi başka bir öğeye yönlendirin ya da yapay zekâya bir
+  slaydı yeniden yazdırın — yalnızca değişen cümleler yeniden seslendirilir.
+- **Hazır bir ses ya da kendi sesiniz.** Birkaç dildeki hazır seslerden birini ya
+  da **Settings › Voice** altında kaydettiğiniz sesi seçin. Hızı, videonun nasıl
+  işaret edeceğini — imleç, vurgu kutusu ya da spot ışığı —,
+  altyazıların görünüp görünmeyeceğini ve arka plan müziğini belirleyin.
+- **Tek sunumdan iki tür video.** **Anlatımlı video**, slaytların üzerinden sizin
+  sunacağınız gibi geçer; içeriğin önemli olduğu durumlar içindir. **Kısa
+  film**, tüm sunumu ses kuşağı eşliğinde 20 ila 40 saniyelik bir hareket olarak
+  yeniden kurgular; sunumun önce dikkat çekmesi gereken durumlar içindir.
+- **Sunum olarak kalır.** Konuşma metni ve anlatım `.pptx` içine kaydedilir; dosya
+  yine slayt olarak açılır, düzenlenir ve sunulur.
+
+İkisi de Slides'taki **Video** sekmesindedir: **Create Narrated Video**,
+ardından **Export Video**; ya da **Generate short film**. Sesler için
+Genspark'ta oturum açmak gerekir; kısa filmi ise yapay zekâ panelinde ayarlı
+model yazar. Bir terminalden ya da ajandan `genoffice slides narrate deck.pptx`
+bir sunumu aynı şekilde seslendirir — bkz. [Komut satırı ve ajan
+skill'i](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -187,7 +231,9 @@ yönlendirilmiştir.
 
 **Slide Show → Record**, sunumu slayt slayt, duraklatma ve devam etme
 desteğiyle seslendirir. Anlatım ve ölçtüğü otomatik ilerleme süreleri
-`.pptx` içine kaydedilir ve PowerPoint bunları aynı şekilde oynatır.
+`.pptx` içine kaydedilir ve PowerPoint bunları aynı şekilde oynatır. Sunumun
+sizin yerinize seslendirilmesi için bkz. [Kendi kendini sunan
+slaytlar](#narrated-video).
 
 ### 4 · PDF — PDF metnini yerinde düzenleyin, PDF'yi cihaz üzerinde Word'e dönüştürün
 

@@ -12,6 +12,7 @@ import '@genoffice/ui/ai-usage.css'
 import '@genoffice/ui/ai-skills.css'
 import '@genoffice/ui/color-picker.css'
 import '@genoffice/ui/dropdown.css'
+import '@genoffice/ui/ribbon-menu.css'
 import '@genoffice/ui/ribbon-collapse.css'
 import '@genoffice/ui/ribbon-edge-scroll.css'
 import '@genoffice/ui/markdown.css'
@@ -29,12 +30,7 @@ import './dialogs-print.css'
 import './dialogs-document.css'
 import './dialogs-sign.css'
 import './dialogs-pages.css'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@genoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
 
 installScreenTips()
 installDialogDrag()
@@ -58,9 +54,6 @@ void (async () => {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.pdfApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.pdfApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   createRoot(document.getElementById('root')!).render(
     <LocaleProvider initial={lang}>
       <App />

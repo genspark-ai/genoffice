@@ -259,8 +259,10 @@ test('Insert > Icons puts icons into a header, a footer and a text box, saved as
         [96, 96],
         [96, 96],
       ])
-    // the strip still has the caret: typing goes on after the icons
+    // the strip still has the focus, the last icon selected: past it typing goes on after the icons
     await expect(strip).toBeFocused()
+    await expect(strip.locator('.doc-inline-pic.ProseMirror-selectednode')).toHaveCount(1)
+    await page.keyboard.press('ArrowRight')
     await page.keyboard.type(' end')
     await expect(strip).toContainText('end')
     await page.screenshot({ path: test.info().outputPath('icons-in-header.png') })
@@ -509,7 +511,7 @@ test('Graphics Fill recolours an icon that floats beside text and shows the colo
   }
 })
 
-const BODY_PICTURES = '.doc-page[contenteditable="true"] img'
+const BODY_PICTURES = '.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)'
 
 test('Size and Position scales from the size a 300 dpi picture has at its own resolution', async () => {
   test.setTimeout(180_000)

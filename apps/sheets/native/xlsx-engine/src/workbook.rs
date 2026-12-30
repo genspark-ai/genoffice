@@ -238,6 +238,50 @@ pub(crate) fn scan_worksheet_metadata_batch(
     })
 }
 
+struct SheetViewSelection {
+    pane: Option<String>,
+    active_cell: Option<String>,
+    sqref: Option<String>,
+}
+
+/// The first `<sheetView>` only: later ones belong to other workbook windows.
+#[derive(Default)]
+struct SheetViewScan {
+    seen: usize,
+    closed: bool,
+    top_left_cell: Option<String>,
+    tab_selected: bool,
+    active_pane: Option<String>,
+    selections: Vec<SheetViewSelection>,
+}
+
+impl SheetViewScan {
+    fn open(&self) -> bool {
+        self.seen == 1 && !self.closed
+    }
+
+    fn position(self) -> Option<SheetViewPosition> {
+        let active_pane = self.active_pane;
+        let selection = match &active_pane {
+            Some(pane) => self
+                .selections
+                .iter()
+                .find(|selection| selection.pane.as_deref().unwrap_or("topLeft") == pane),
+            None => None,
+        }
+        .or(self.selections.first());
+        // the host's schema bounds these; an oversized one is dropped, not passed on
+        let bounded = |value: Option<String>, limit: usize| value.filter(|text| text.len() <= limit);
+        let position = SheetViewPosition {
+            top_left_cell: bounded(self.top_left_cell, 16),
+            active_cell: bounded(selection.and_then(|found| found.active_cell.clone()), 16),
+            sqref: bounded(selection.and_then(|found| found.sqref.clone()), 2_000),
+            tab_selected: self.tab_selected,
+        };
+        (position != SheetViewPosition::default()).then_some(position)
+    }
+}
+
 pub(crate) struct SheetDimensions {
     pub(crate) row_count: usize,
     pub(crate) column_count: usize,
@@ -260,6 +304,7 @@ pub(crate) struct SheetDimensions {
     pub(crate) show_row_col_headers: bool,
     pub(crate) right_to_left: bool,
     pub(crate) zoom_scale: Option<u16>,
+    pub(crate) view_position: Option<SheetViewPosition>,
     pub(crate) outline_level_row: u8,
     pub(crate) outline_level_col: u8,
     pub(crate) outline_summary_below: bool,
@@ -360,6 +405,7 @@ fn read_sheet_dimensions_inner(
     let mut show_row_col_headers = true;
     let mut right_to_left = false;
     let mut zoom_scale = None;
+    let mut view = SheetViewScan::default();
     let mut dimension_trusted = false;
     let mut stored_cell_count = 0usize;
     let mut value_cell_count = 0usize;
@@ -408,9 +454,31 @@ fn read_sheet_dimensions_inner(
                     colors,
                 );
             }
+            // a self-closing sheetView has no end of its own
+            Event::End(element)
+                if matches!(element.local_name().as_ref(), "sheetView" | "sheetViews") =>
+            {
+                view.closed = true;
+            }
+            Event::Start(element) | Event::Empty(element)
+                if element.local_name().as_ref() == "selection" && view.open() =>
+            {
+                view.selections.push(SheetViewSelection {
+                    pane: attribute_value(&reader, &element, "pane")?,
+                    active_cell: attribute_value(&reader, &element, "activeCell")?,
+                    sqref: attribute_value(&reader, &element, "sqref")?,
+                });
+            }
             Event::Start(element) | Event::Empty(element)
                 if element.local_name().as_ref() == "sheetView" =>
             {
+                view.seen += 1;
+                if view.seen == 1 {
+                    view.closed = false;
+                    view.top_left_cell = attribute_value(&reader, &element, "topLeftCell")?;
+                    view.tab_selected = attribute_value(&reader, &element, "tabSelected")?
+                        .is_some_and(|value| value == "1" || value == "true");
+                }
                 if let Some(value) = attribute_value(&reader, &element, "showGridLines")? {
                     show_grid_lines = value != "0" && value != "false";
                 }
@@ -466,7 +534,17 @@ fn read_sheet_dimensions_inner(
                 if element.local_name().as_ref() == "pane" =>
             {
                 let state = attribute_value(&reader, &element, "state")?;
-                if matches!(state.as_deref(), Some("frozen") | Some("frozenSplit")) {
+                let frozen = matches!(state.as_deref(), Some("frozen") | Some("frozenSplit"));
+                if view.open() {
+                    view.active_pane = Some(
+                        attribute_value(&reader, &element, "activePane")?
+                            .unwrap_or_else(|| "topLeft".to_string()),
+                    );
+                    if frozen {
+                        view.top_left_cell = attribute_value(&reader, &element, "topLeftCell")?;
+                    }
+                }
+                if frozen {
                     let split = |name: &str| -> Result<usize, SidecarError> {
                         Ok(attribute_value(&reader, &element, name)?
                             .and_then(|value| value.parse::<f64>().ok())
@@ -647,6 +725,7 @@ fn read_sheet_dimensions_inner(
         show_row_col_headers,
         right_to_left,
         zoom_scale,
+        view_position: view.position(),
         outline_level_row,
         outline_level_col,
         outline_summary_below,

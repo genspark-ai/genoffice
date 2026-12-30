@@ -6,7 +6,7 @@
  * stay display-only and are spliced back around the edited paragraphs.
  */
 import { Editor, Extension, Node, getSchema } from '@tiptap/core'
-import { Plugin, TextSelection, type EditorState } from '@tiptap/pm/state'
+import { Plugin, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { Node as ProseMirrorNode, ResolvedPos, Schema } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -16,6 +16,8 @@ import {
   SECTION_PAGES_MARK,
   TOTAL_PAGES_MARK,
   hfLineSlots,
+  resolveCtxOf,
+  unstatedParaSpacing,
   type HeaderFooter,
   type HfSource,
   type HfCellParaProps,
@@ -176,6 +178,10 @@ const HfParagraphNode = TextboxParagraph.extend({
       tabStops: { default: null as string | null },
       /** index of the source HfParagraph (its unmodeled fields survive the round trip) */
       hfIndex: { default: null as number | null, rendered: false },
+      /** the spacing attrs are the resolved pPr, where a 0 is not stored: read from the
+       *  part, or made in the editor (hfMadeSpacing). Without it the style rules space
+       *  the paragraph (display only, never written back) */
+      resolvedSpacing: { default: false, rendered: false },
     }
   },
   renderHTML(props) {
@@ -404,8 +410,57 @@ function fieldJoin(nodes: PmNode[]): PmNode[] {
   })
 }
 
-function cellParaNode(runs: Run[], props: HfCellParaProps | undefined): PmNode {
-  const attrs: Record<string, unknown> = {}
+export type HfUnstatedSpacing = (
+  styleId: string | null,
+) => Pick<HfParagraph, 'spaceBefore' | 'spaceAfter'>
+
+export function hfUnstatedSpacingOf(
+  parsed: Parameters<typeof resolveCtxOf>[0] | null | undefined,
+): HfUnstatedSpacing | undefined {
+  if (!parsed) return undefined
+  const ctx = resolveCtxOf(parsed)
+  return (styleId) => unstatedParaSpacing(styleId, ctx)
+}
+
+/** a paragraph made in the editor (pasted, put in by a command) states no spacing: it is
+ *  given what the saved file resolves for it, so editor, strip and reopened file agree */
+function hfMadeSpacingTr(state: EditorState, spacingOf: HfUnstatedSpacing): Transaction | null {
+  let tr: Transaction | null = null
+  state.doc.forEach((node, pos) => {
+    const { hfIndex, resolvedSpacing, styleId, spaceBefore, spaceAfter } = node.attrs
+    if (node.type.name !== 'docParagraph' || hfIndex != null || resolvedSpacing) return
+    const own = spacingOf((styleId as string | null) ?? null)
+    tr ??= state.tr
+    tr.setNodeMarkup(pos, undefined, {
+      ...node.attrs,
+      spaceBefore: spaceBefore ?? own.spaceBefore ?? null,
+      spaceAfter: spaceAfter ?? own.spaceAfter ?? null,
+      resolvedSpacing: true,
+    })
+  })
+  return tr
+}
+
+function hfMadeSpacing(spacingOf: HfUnstatedSpacing): Extension {
+  return Extension.create({
+    name: 'hfMadeSpacing',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          appendTransaction: (trs, _old, state) =>
+            trs.some((tr) => tr.docChanged) ? hfMadeSpacingTr(state, spacingOf) : null,
+        }),
+      ]
+    },
+  })
+}
+
+function cellParaNode(
+  runs: Run[],
+  props: HfCellParaProps | undefined,
+  resolvedSpacing: boolean,
+): PmNode {
+  const attrs: Record<string, unknown> = { resolvedSpacing }
   for (const key of HF_CELL_PARA_KEYS) {
     const v = props?.[key]
     if (v !== undefined && v !== null) attrs[key] = v
@@ -414,7 +469,7 @@ function cellParaNode(runs: Run[], props: HfCellParaProps | undefined): PmNode {
   return { type: 'docParagraph', attrs, content: fieldSplit(runsToInline(runs)) }
 }
 
-function cellNode(cell: HfTableCell): PmNode {
+function cellNode(cell: HfTableCell, read: boolean): PmNode {
   const geom: Record<string, unknown> = {}
   for (const key of HF_CELL_GEOM_KEYS) {
     if (cell[key] !== undefined) geom[key] = cell[key]
@@ -423,11 +478,13 @@ function cellNode(cell: HfTableCell): PmNode {
   return {
     type: 'hfCell',
     attrs: { cell: geom },
-    content: paras.map((runs, k) => cellParaNode(runs, cell.paraProps?.[k])),
+    content: paras.map((runs, k) =>
+      cellParaNode(runs, cell.paraProps?.[k], read && cell.paras.length > 0),
+    ),
   }
 }
 
-export function hfDocJson(value: HeaderFooter): PmNode {
+export function hfDocJson(value: HeaderFooter, unstatedSpacing?: HfUnstatedSpacing): PmNode {
   const paras = hfParasOf(value)
   const content: PmNode[] = []
   paras.forEach((para, i) => {
@@ -436,11 +493,12 @@ export function hfDocJson(value: HeaderFooter): PmNode {
       content.push({
         type: 'hfRow',
         attrs: { hfIndex: i, row: para.row ?? null },
-        content: para.cells.map(cellNode),
+        content: para.cells.map((cell) => cellNode(cell, !!para.source)),
       })
       return
     }
-    const attrs: Record<string, unknown> = { hfIndex: i }
+    // read from the part (HfParagraph.source), not made in this session
+    const attrs: Record<string, unknown> = { hfIndex: i, resolvedSpacing: !!para.source }
     for (const key of HF_PARA_KEYS) {
       const v = (para as unknown as Record<string, unknown>)[key]
       if (v !== undefined && v !== null) attrs[key] = v
@@ -452,7 +510,11 @@ export function hfDocJson(value: HeaderFooter): PmNode {
       content: fieldSplit(runsToInline(para.runs)),
     })
   })
-  if (content.length === 0) content.push({ type: 'docParagraph', attrs: { hfIndex: null } })
+  // the editor's own line, made here: it opens with the spacing a made paragraph is given
+  if (content.length === 0) {
+    const made = unstatedSpacing && { ...unstatedSpacing(null), resolvedSpacing: true }
+    content.push({ type: 'docParagraph', attrs: { hfIndex: null, ...made } })
+  }
   return { type: 'doc', content }
 }
 
@@ -477,10 +539,13 @@ export function hfStoryDoc(value: HeaderFooter | null | undefined): ProseMirrorN
   return doc
 }
 
-/** node JSON with the schema's null defaults dropped, so an untouched cell compares equal */
+/** node JSON with the schema's null defaults and the display-only resolvedSpacing dropped,
+ *  so an untouched cell compares equal */
 function canonical(node: PmNode): unknown {
   const attrs = Object.fromEntries(
-    Object.entries(node.attrs ?? {}).filter(([, v]) => v !== null && v !== undefined),
+    Object.entries(node.attrs ?? {}).filter(
+      ([k, v]) => v !== null && v !== undefined && k !== 'resolvedSpacing',
+    ),
   )
   return {
     type: node.type,
@@ -515,7 +580,8 @@ function cellFromNode(node: PmNode, template: HfTableCell, initial?: PmNode): Hf
     return Object.keys(props).length > 0 ? (props as HfCellParaProps) : undefined
   })
   const changed =
-    JSON.stringify(canonical(node)) !== JSON.stringify(canonical(initial ?? cellNode(template)))
+    JSON.stringify(canonical(node)) !==
+    JSON.stringify(canonical(initial ?? cellNode(template, true)))
   const propsOf = (props: HfCellParaProps | undefined) => JSON.stringify(props ?? {})
   const rewriteFormat = paraProps
     .map((props, k) => (propsOf(props) !== propsOf(template.paraProps?.[k]) ? k : -1))
@@ -1013,6 +1079,8 @@ export function mountHfEditor(
     storyKey?: string
     /** the paragraph a blank part starts with (Word: the Header / Footer style, hfBlankPara) */
     blank?: HfParagraph
+    /** what a paragraph that states no spacing resolves to in this document */
+    unstatedSpacing?: HfUnstatedSpacing
     /** the strip's pictures on lines of their own (hfPictureLines): drawn between
      *  the paragraphs where each line stands, as the strip shows them when closed */
     pictureLines?: readonly HfPictureLine[]
@@ -1028,6 +1096,7 @@ export function mountHfEditor(
     extensions: [
       ...hfSubExtensions,
       SpellMarksExtension,
+      ...(opts.unstatedSpacing ? [hfMadeSpacing(opts.unstatedSpacing)] : []),
       hfBetweenExtension(opts.pictureLines ?? [], value, (index) => {
         const strip = makeGapHfEl({
           kind: 'header',
@@ -1041,7 +1110,7 @@ export function mountHfEditor(
         return el
       }),
     ],
-    content: hfDocJson(value),
+    content: hfDocJson(value, opts.unstatedSpacing),
     editorProps: {
       // the red lines are the page's own here too, not the browser's
       attributes: { class: 'page-hf-editor', spellcheck: 'false' },

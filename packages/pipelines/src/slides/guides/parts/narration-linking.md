@@ -1,0 +1,7 @@
+- Link a sentence to the element it is about when there is one: `el` is the element's id, `paragraph` its paragraph number when the element lists paragraphs and the sentence is about one of them.
+- `action` is `appear` when the element should come onto the slide as the sentence begins (the points of a list, a chart, a picture, in the order they are talked about), `highlight` when it is on the slide already and is only pointed at.
+- The slide's title is on the slide from the start: link it with `highlight` or not at all.
+- Use each element (or paragraph) for `appear` at most once; said again, it takes `highlight`.
+- A sentence that sets two or three elements against each other (two figures, a before and an after, the columns of a comparison) names them all: the first in `el`, the others in `also` as `[{"el": …, "paragraph": …}]`. They come in, or are pointed at, together. Use it only when the sentence really is about them at once.
+- An element needs no sentence of its own: one the talk does not speak of is on the slide from the start. Do not write a sentence only to bring an element in.
+- Leave a sentence unlinked rather than force a link: an opening, a transition or a closing sentence is about no element.

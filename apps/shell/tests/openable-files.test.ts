@@ -4,6 +4,7 @@ import {
   OPENABLE_EXTENSIONS,
   OPENABLE_FAMILIES,
 } from '@genoffice/electron-utils/openable-files'
+import { MIND_MAP_EXTENSIONS } from '../../whiteboard/src/shared/mind-map'
 import { LEGACY_VISIO_RE, VISIO_EXTENSIONS } from '../../whiteboard/src/shared/visio'
 import { appForPath } from '../src/main/app-routing'
 import { TREE_FILE_EXTENSIONS } from '../src/main/folder-tree'
@@ -13,6 +14,7 @@ import { matchesExtFamily } from '../src/main/recent-files'
 describe('the one table of openable extensions', () => {
   it('holds every Visio extension the whiteboard imports, and the legacy one as unsupported', () => {
     expect(OPENABLE_FAMILIES.whiteboard).toEqual(expect.arrayContaining([...VISIO_EXTENSIONS]))
+    expect(OPENABLE_FAMILIES.whiteboard).toEqual(expect.arrayContaining([...MIND_MAP_EXTENSIONS]))
     const legacy = KNOWN_UNSUPPORTED_EXTENSIONS.filter((ext) => LEGACY_VISIO_RE.test(`a.${ext}`))
     expect(legacy).toEqual(['vsd'])
   })
@@ -32,7 +34,7 @@ describe('the one table of openable extensions', () => {
       ).toEqual([path])
       expect(TREE_FILE_EXTENSIONS.has(ext), ext).toBe(true)
     }
-    for (const ext of VISIO_EXTENSIONS) {
+    for (const ext of [...VISIO_EXTENSIONS, ...MIND_MAP_EXTENSIONS]) {
       expect(appForPath(`/x/file.${ext}`)).toBe('whiteboard')
       expect(matchesExtFamily(ext, 'whiteboard')).toBe(true)
     }

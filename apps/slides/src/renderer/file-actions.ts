@@ -4,7 +4,7 @@
  * (Printing lives in components/PrintDialog.tsx — preview + options dialog.)
  */
 import type { RenderSlide } from '@genoffice/pptx-render'
-import { shortFileError } from '@genoffice/ui'
+import { isWriteRefused, SAVE_REFUSED_LABELS, shortFileError } from '@genoffice/ui'
 import type { ExportPdfLink } from '../shared/ipc'
 import { baseName } from '../shared/base-name'
 import { modelSaveAsName } from './file-naming'
@@ -12,14 +12,34 @@ import type { ActionCtx } from './action-context'
 import { collectExportPdfLinks } from './export-links'
 import { renderSlidesToPdfPages } from './export-pages'
 import { renderSlidesToImageBase64 } from './export-render'
+import { exportFilm } from './film/export-film'
+import type { Film } from './film/generate'
 import {
   exportVideo,
   type VideoExportOptions,
   type VideoExportResult,
 } from './video-export/export-video'
-import { t } from './i18n/locale'
+import { getLang, t } from './i18n/locale'
 import { showToast } from './components/toast-bus'
 import { flushActiveEdit } from './active-edit'
+
+let refusedSave = false
+
+/** Whether the last save to fail since the last call was refused by the file or its folder. */
+export function takeRefusedSave(): boolean {
+  const refused = refusedSave
+  refusedSave = false
+  return refused
+}
+
+/** A refused write says what to do next; any other failure keeps its code. */
+const saveFailedText = (error: unknown): string => {
+  // the last failure decides: one that was not a refusal clears an earlier one
+  refusedSave = isWriteRefused(error)
+  return refusedSave
+    ? SAVE_REFUSED_LABELS[getLang()]
+    : t('appStatusSaveFailed', { error: shortFileError(error) })
+}
 
 export { flushActiveEdit }
 
@@ -102,9 +122,7 @@ export async function save(getCtx: () => ActionCtx, quiet = false): Promise<bool
       if (!quiet) showToast(saved)
     } else {
       if (r.error) console.error('[slides] save failed', r.error)
-      const failed = t('appStatusSaveFailed', {
-        error: shortFileError(r.error ?? t('appErrorCanceled')),
-      })
+      const failed = saveFailedText(r.error ?? t('appErrorCanceled'))
       ctx.setStatus(failed)
       // quiet suppresses the success toast only — a failed save (incl. the 30s
       // auto-save) must surface, or edits silently stop reaching disk
@@ -190,7 +208,7 @@ export async function saveAsWithName(getCtx: () => ActionCtx, name: string | nul
       // a canceled dialog returns ok:false without error — only real write
       // failures surface, matching the docs/sheets save-as feedback
       console.error('[slides] save failed', r.error)
-      const failed = t('appStatusSaveFailed', { error: shortFileError(r.error) })
+      const failed = saveFailedText(r.error)
       ctx.setStatus(failed)
       showToast(failed, 'error')
     }
@@ -249,6 +267,34 @@ export async function exportVideoFile(
     onProgress,
     signal,
   )
+  if (r.ok) {
+    ctx.setStatus(t('appExportVideoDone', { path: r.path }))
+    showToast(t('appExportVideoDone', { path: r.path }))
+  } else if (!r.cancelled) {
+    const msg = r.unsupported
+      ? t('appExportVideoUnsupported')
+      : t('appExportVideoFailed', { error: r.error })
+    ctx.setStatus(msg)
+    showToast(msg, 'error')
+  }
+  return r
+}
+
+/** Export the deck's short film: save dialog, then every frame of the film encoded to MP4 */
+export async function exportFilmFile(
+  ctx: ActionCtx,
+  film: Film,
+  pictures: Record<string, ImageBitmap>,
+  height: 1080 | 720,
+  onProgress: (fraction: number) => void,
+  signal: AbortSignal,
+): Promise<VideoExportResult> {
+  const path = await window.slidesApi.pickExportVideoPath(`${exportBaseName(ctx)}-film.mp4`)
+  if (!path) {
+    for (const p of Object.values(pictures)) p.close()
+    return { ok: false, cancelled: true }
+  }
+  const r = await exportFilm(film, pictures, { path, short: height }, onProgress, signal)
   if (r.ok) {
     ctx.setStatus(t('appExportVideoDone', { path: r.path }))
     showToast(t('appExportVideoDone', { path: r.path }))

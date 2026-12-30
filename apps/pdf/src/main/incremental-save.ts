@@ -1,4 +1,4 @@
-import { appendFile, stat } from 'node:fs/promises'
+import { appendFile, chmod, stat } from 'node:fs/promises'
 import {
   PDFArray,
   PDFBool,
@@ -278,10 +278,13 @@ async function writeBehindSource(
 ): Promise<void> {
   await atomicWriteVia(targetPath, async (temp) => {
     await copyFileExclusive(sourcePath, temp)
+    const copied = await stat(temp)
     // the offsets in the update are only right behind exactly the bytes that were read
-    if ((await stat(temp)).size !== sourceSize) {
+    if (copied.size !== sourceSize) {
       throw new Error('incremental save: the source file changed while it was being saved')
     }
+    // the copy takes the mode of a read-only source and would refuse the update
+    if (update.length > 0 && !(copied.mode & 0o200)) await chmod(temp, copied.mode | 0o200)
     if (update.length > 0) await appendFile(temp, update)
     await check(temp)
   })

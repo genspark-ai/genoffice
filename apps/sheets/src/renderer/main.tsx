@@ -1,11 +1,6 @@
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@genoffice/i18n'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@genoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
 
 import '@genoffice/ui/tokens.css'
 // the drawn ribbon glyphs' colour classes (read the --wd-ico-* tokens above)
@@ -19,6 +14,7 @@ import '@genoffice/ui/color-picker.css'
 import '@genoffice/ui/dropdown.css'
 import '@genoffice/ui/ribbon-collapse.css'
 import '@genoffice/ui/ribbon-edge-scroll.css'
+import '@genoffice/ui/ribbon-menu.css'
 import '@genoffice/ui/markdown.css'
 import 'katex/dist/katex.min.css'
 import '@genoffice/ui/ai-panel-prefs.css'
@@ -143,9 +139,6 @@ async function bootstrap(): Promise<void> {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.desktopApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.desktopApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   ReactDOM.createRoot(root!).render(
     <LocaleProvider initial={lang}>
       <App queuedWorkbookAtBoot={queuedWorkbookAtBoot === true} />

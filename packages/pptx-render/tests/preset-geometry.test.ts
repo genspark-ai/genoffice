@@ -338,6 +338,26 @@ describe('presetPath', () => {
     }
   })
 
+  it('callout tips are not pinned: a tail longer than twice the box is drawn to its tip (genoffice#3520)', () => {
+    const adjust = { adj1: 450000, adj2: -730000 }
+    const tip = [50 + 450, 50 - 730]
+    expect(presetPolygon('wedgeRectCallout', 100, 100, adjust)).toEqual(expect.arrayContaining(tip))
+    for (const p of ['wedgeRoundRectCallout', 'wedgeEllipseCallout']) {
+      const v = nums(presetPath(p, 100, 100, adjust)!.path!)
+      expect(Math.max(...v.filter((_, i) => i % 2 === 0)), p).toBeCloseTo(tip[0]!, 6)
+      expect(Math.min(...v.filter((_, i) => i % 2 === 1)), p).toBeCloseTo(tip[1]!, 6)
+    }
+    const near = nums(presetPath('cloudCallout', 100, 100, { adj1: 200000, adj2: 0 })!.path!)
+    const far = nums(presetPath('cloudCallout', 100, 100, { adj1: 450000, adj2: 0 })!.path!)
+    expect(Math.max(...far)).toBeGreaterThan(Math.max(...near) + 200)
+  })
+
+  it('smileyFace mouth stays within its pin for out-of-range adj', () => {
+    const mouth = (adj: number) => presetPath('smileyFace', 100, 100, { adj })!.strokePath!
+    expect(mouth(900000)).toBe(mouth(7000))
+    expect(mouth(-900000)).toBe(mouth(-6750))
+  })
+
   it('blockArc respects inner radius adj3', () => {
     const r = presetPath('blockArc', 100, 100, { adj1: 10800000, adj2: 0, adj3: 50000 })!
     const v = nums(r.path!)

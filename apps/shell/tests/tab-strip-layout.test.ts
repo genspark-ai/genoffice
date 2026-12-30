@@ -8,16 +8,16 @@ import {
   TAB_ELLIPSIS_ROOM,
   TAB_GAP,
   TAB_ICON_WIDTH,
-  TAB_MAX_WIDTH,
   TAB_MIN_TEXT_WIDTH,
   TAB_ONE_CHAR,
+  TAB_RENAME_WIDTH,
   TAB_TIGHT_CHROME,
   TAB_TWO_CHARS,
   TAB_TWO_CHAR_WIDTH,
+  TAB_WIDTH,
   fitTabName,
   holdAfterClose,
   layoutTabStrip,
-  levelCap,
   stripIndexForSlot,
   tabNameRoom,
   tabTightness,
@@ -36,17 +36,17 @@ import {
 const HOME_FULL = 108
 const HOME_ICON = 36
 
-/** document tabs t1..tn with the given natural widths; `active` is 1-based, 0 = Home is current */
-function tabs(naturals: readonly number[], active = 1): StripTab[] {
-  return naturals.map((natural, i) => ({ id: `t${i + 1}`, natural, active: active === i + 1 }))
+/** document tabs t1..tn; `active` is 1-based, 0 = Home is current */
+function tabs(count: number, active = 1): StripTab[] {
+  return Array.from({ length: count }, (_, i) => ({ id: `t${i + 1}`, active: active === i + 1 }))
 }
 
-function layout(naturals: readonly number[], available: number, active = 1, lastPlaceId?: string) {
+function layout(count: number, available: number, active = 1, lastPlaceId?: string) {
   const input: StripInput = {
     available,
     homeFull: HOME_FULL,
     homeIcon: HOME_ICON,
-    tabs: tabs(naturals, active),
+    tabs: tabs(count, active),
     lastPlaceId,
   }
   return layoutTabStrip(input)
@@ -55,98 +55,59 @@ function layout(naturals: readonly number[], available: number, active = 1, last
 const widths = (result: ReturnType<typeof layout>) => result.shown.map((tab) => tab.width)
 const ids = (result: ReturnType<typeof layout>) => result.shown.map((tab) => tab.id)
 
-describe('levelCap', () => {
-  it('cuts only the long widths, to one common size', () => {
-    // 100 stays whole; the two long ones share what is left
-    expect(levelCap([100, 240, 240], 400)).toBe(150)
-  })
-
-  it('cuts every width once the room is below the shortest share', () => {
-    expect(levelCap([100, 240, 240], 240)).toBe(80)
-  })
-
-  it('has no cap when everything fits', () => {
-    expect(levelCap([100, 120], 300)).toBe(Infinity)
-    expect(levelCap([], 10)).toBe(Infinity)
-  })
-})
-
 describe('layoutTabStrip — while there is room', () => {
-  it('gives every tab the width of its own name and Home its label', () => {
-    const result = layout([120, 240, 150], 1000)
+  it('gives every document tab the same width and Home its label', () => {
+    const result = layout(3, 1000)
     expect(result.homeCollapsed).toBe(false)
     expect(result.homeWidth).toBe(HOME_FULL)
-    expect(widths(result)).toEqual([120, 240, 150])
+    expect(widths(result)).toEqual([TAB_WIDTH, TAB_WIDTH, TAB_WIDTH])
+    expect(TAB_WIDTH).toBe(160)
     expect(result.hidden).toEqual([])
     expect(result.lastPlaceId).toBeNull()
   })
 
-  it('never lets a name stretch a tab past the maximum', () => {
-    expect(widths(layout([900], 2000))).toEqual([TAB_MAX_WIDTH])
-  })
-
   it('does not change any width when another tab becomes the current one', () => {
-    const naturals = [120, 240, 150]
-    expect(widths(layout(naturals, 1000, 1))).toEqual(widths(layout(naturals, 1000, 3)))
+    expect(widths(layout(3, 1000, 1))).toEqual(widths(layout(3, 1000, 3)))
   })
 })
 
 describe('layoutTabStrip — what gives way, in order', () => {
-  it('1. Home drops its label before any name is cut', () => {
-    // 120 + 240 + 150 + 3 gaps = 519; with the Home label 627, with the icon 555
-    const result = layout([120, 240, 150], 600)
+  it('1. Home drops its label before any tab narrows', () => {
+    // 3 × 160 + 3 gaps = 489; with the Home label 597, with the icon 525
+    const result = layout(3, 540)
     expect(result.homeCollapsed).toBe(true)
     expect(result.homeWidth).toBe(HOME_ICON)
-    expect(widths(result)).toEqual([120, 240, 150])
+    expect(widths(result)).toEqual([160, 160, 160])
   })
 
-  it('2. long names shorten first and short ones stay whole', () => {
-    // current tab t1 keeps 120; 500 - 36 - 12 - 120 = 332 for t2..t4
-    const result = layout([120, 240, 100, 240], 500)
-    expect(widths(result)).toEqual([120, 116, 100, 116])
-    expect(result.shown.every((tab) => tab.mode === 'full')).toBe(true)
+  it('2. then all tabs narrow together, the current one with them', () => {
+    // 954 - 36 - 18 = 900 over six tabs
+    for (const active of [0, 1, 4])
+      expect(widths(layout(6, 954, active))).toEqual([150, 150, 150, 150, 150, 150])
+    // 918 - 36 - 18 = 864 = 6 × 144: as far as the current tab goes with them
+    expect(widths(layout(6, 918))).toEqual(Array(6).fill(TAB_ACTIVE_MIN_WIDTH))
   })
 
-  it('2. then background tabs narrow together', () => {
-    const result = layout([120, 240, 100, 240], 420)
-    // 420 - 36 - 12 - 120 = 252 over three background tabs
-    expect(widths(result)).toEqual([120, 84, 84, 84])
+  it('3. then the current tab holds about six characters while the others narrow on', () => {
+    // 734 - 36 - 18 - 144 = 536 over five
+    expect(widths(layout(6, 734, 3))).toEqual([108, 107, 144, 107, 107, 107])
   })
 
-  it('2. the current tab keeps its whole name while the others are cut', () => {
-    const result = layout([240, 240, 240, 240], 600, 3)
-    expect(result.shown[2]!.width).toBe(TAB_MAX_WIDTH)
-    for (const tab of result.shown.filter((t) => t.id !== 't3'))
-      expect(tab.width).toBeLessThan(TAB_MAX_WIDTH)
+  it('no tab jumps on the way: a pixel less room never takes more than a pixel off a name', () => {
+    for (const active of [0, 3])
+      for (let available = 1300; available > 465; available--) {
+        const wider = widths(layout(6, available, active))
+        const narrower = widths(layout(6, available - 1, active))
+        wider.forEach((width, i) => expect(Math.abs(width - narrower[i]!)).toBeLessThanOrEqual(1))
+      }
   })
 
-  it('3. the current tab shortens only once the others are down to a name that still reads', () => {
-    // five background tabs at 96 = 480; 734 - 36 - 18 = 680 leaves 200 for the current one
-    const result = layout([240, 240, 240, 240, 240, 240], 734, 1)
-    expect(widths(result)).toEqual([200, 96, 96, 96, 96, 96])
-    expect(TAB_COMFORT_WIDTH).toBe(96)
-  })
-
-  it('3. the current tab stops at its floor', () => {
-    // 678 - 36 - 18 = 624 = 5 × 96 + 144
-    expect(widths(layout([240, 240, 240, 240, 240, 240], 678, 1))).toEqual([
-      TAB_ACTIVE_MIN_WIDTH,
-      96,
-      96,
-      96,
-      96,
-      96,
-    ])
-  })
-
-  it('4. then the others narrow together again, down to two whole characters', () => {
+  it('3. down to two whole characters', () => {
     // one pixel less: the current tab holds about six characters, the others give
     // (whole pixels: the four left over go to the leading tabs, so the strip stays full)
-    expect(widths(layout([240, 240, 240, 240, 240, 240], 677, 1))).toEqual([
-      144, 96, 96, 96, 96, 95,
-    ])
+    expect(widths(layout(6, 677, 1))).toEqual([144, 96, 96, 96, 96, 95])
     // 493 - 36 - 18 = 439 = 144 + 5 × 59: icon and two characters
-    const twoChars = layout([240, 240, 240, 240, 240, 240], 493, 1)
+    const twoChars = layout(6, 493, 1)
     expect(widths(twoChars)).toEqual([144, 59, 59, 59, 59, 59])
     expect(TAB_TWO_CHAR_WIDTH).toBe(59)
     for (const tab of twoChars.shown.slice(1)) {
@@ -155,35 +116,24 @@ describe('layoutTabStrip — what gives way, in order', () => {
     }
   })
 
-  it('5. then the current tab gives a little more, so the others keep two characters', () => {
+  it('4. then the current tab gives a little more, so the others keep two characters', () => {
     // one pixel less than the last case: it comes off the current tab, not off the two characters
-    expect(widths(layout([240, 240, 240, 240, 240, 240], 492, 1))).toEqual([
-      143, 59, 59, 59, 59, 59,
-    ])
+    expect(widths(layout(6, 492, 1))).toEqual([143, 59, 59, 59, 59, 59])
     // … down to its floor: 465 - 36 - 18 = 411 = 116 + 5 × 59
-    expect(widths(layout([240, 240, 240, 240, 240, 240], 465, 1))).toEqual([
-      TAB_ACTIVE_FLOOR,
-      59,
-      59,
-      59,
-      59,
-      59,
-    ])
+    expect(widths(layout(6, 465, 1))).toEqual([TAB_ACTIVE_FLOOR, 59, 59, 59, 59, 59])
     expect(TAB_ACTIVE_FLOOR).toBe(116)
   })
 
-  it('6. then the others go down to one whole character', () => {
-    expect(widths(layout([240, 240, 240, 240, 240, 240], 464, 1))).toEqual([
-      116, 59, 59, 59, 59, 58,
-    ])
+  it('5. then the others go down to one whole character', () => {
+    expect(widths(layout(6, 464, 1))).toEqual([116, 59, 59, 59, 59, 58])
     // 400 - 36 - 18 = 346 = 116 + 5 × 46: the narrowest name
-    const narrowest = layout([240, 240, 240, 240, 240, 240], 400, 1)
+    const narrowest = layout(6, 400, 1)
     expect(widths(narrowest)).toEqual([116, 46, 46, 46, 46, 46])
     expect(narrowest.shown.every((tab) => tab.mode === 'full')).toBe(true)
     for (const tab of narrowest.shown.slice(1))
       expect(tab.nameRoom).toBeGreaterThanOrEqual(TAB_ONE_CHAR)
     // and one pixel less turns them into icons
-    const icons = layout([240, 240, 240, 240, 240, 240], 399, 1)
+    const icons = layout(6, 399, 1)
     expect(icons.shown[0]!.width).toBe(TAB_ACTIVE_FLOOR)
     expect(icons.shown.slice(1).every((tab) => tab.mode === 'icon')).toBe(true)
   })
@@ -191,7 +141,7 @@ describe('layoutTabStrip — what gives way, in order', () => {
   it('keeps names on twelve tabs in a window 1100 wide, where they used to be icons', () => {
     // the strip of a 1100px window has about 851px for its tabs; the rule this
     // replaced took a name off every tab under 64px, which here was all of them
-    const result = layout(Array(12).fill(200), 851, 5)
+    const result = layout(12, 851, 5)
     const background = result.shown.filter((tab) => tab.id !== 't5')
     expect(background.every((tab) => tab.mode === 'full')).toBe(true)
     expect(background.every((tab) => tab.width >= TAB_TWO_CHAR_WIDTH && tab.width < 64)).toBe(true)
@@ -199,13 +149,8 @@ describe('layoutTabStrip — what gives way, in order', () => {
     expect(result.hidden).toEqual([])
   })
 
-  it('a current tab with a short name is never widened to the floor', () => {
-    const result = layout([90, 240, 240, 240, 240, 240, 240, 240], 420, 1)
-    expect(result.shown[0]!.width).toBe(90)
-  })
-
-  it('7. a tab that cannot show one whole character is its icon alone', () => {
-    const result = layout(Array(12).fill(200), 640, 4)
+  it('5. a tab that cannot show one whole character is its icon alone', () => {
+    const result = layout(12, 640, 4)
     const background = result.shown.filter((tab) => tab.id !== 't4')
     expect(background.every((tab) => tab.mode === 'icon' && tab.nameRoom === 0)).toBe(true)
     // still narrowing together (whole pixels, so at most one apart), between
@@ -221,11 +166,7 @@ describe('layoutTabStrip — what gives way, in order', () => {
   it('never shows a name in less room than one whole character', () => {
     for (let available = 200; available <= 2400; available += 7) {
       for (const active of [0, 1, 9]) {
-        const result = layout(
-          [130, 240, 110, 240, 240, 95, 180, 240, 240, 150, 240, 120],
-          available,
-          active,
-        )
+        const result = layout(12, available, active)
         for (const tab of result.shown) {
           if (tab.mode === 'full') expect(tab.nameRoom).toBeGreaterThanOrEqual(TAB_ONE_CHAR)
           else expect(tab.nameRoom).toBe(0)
@@ -235,10 +176,10 @@ describe('layoutTabStrip — what gives way, in order', () => {
   })
 
   it('with Home current there is no wide tab: the documents share the room evenly', () => {
-    const named = layout(Array(12).fill(200), 700, 0)
+    const named = layout(12, 700, 0)
     expect(Math.max(...widths(named)) - Math.min(...widths(named))).toBeLessThanOrEqual(1)
     expect(named.shown.every((tab) => tab.mode === 'full')).toBe(true)
-    const result = layout(Array(12).fill(200), 560, 0)
+    const result = layout(12, 560, 0)
     const each = Math.min(...widths(result))
     expect(result.shown.every((tab) => tab.width - each <= 1 && tab.mode === 'icon')).toBe(true)
     expect(result.hidden).toEqual([])
@@ -246,32 +187,28 @@ describe('layoutTabStrip — what gives way, in order', () => {
 })
 
 describe('a narrow tab draws its insets in', () => {
-  it('not at all while the tab has its own width or a name that still reads', () => {
-    expect(tabTightness(240, 240)).toBe(0)
-    expect(tabTightness(TAB_COMFORT_WIDTH, 240)).toBe(0)
-    // a short name at its own width is roomy, however narrow that is
-    expect(tabTightness(80, 80)).toBe(0)
+  it('not at all while about four characters fit', () => {
+    expect(tabTightness(TAB_WIDTH)).toBe(0)
+    expect(tabTightness(TAB_COMFORT_WIDTH)).toBe(0)
   })
 
   it('all the way at two characters, and evenly on the way there', () => {
-    expect(tabTightness(TAB_TWO_CHAR_WIDTH, 240)).toBe(1)
-    expect(tabTightness(40, 240)).toBe(1)
+    expect(tabTightness(TAB_TWO_CHAR_WIDTH)).toBe(1)
+    expect(tabTightness(40)).toBe(1)
     let last = 0
     for (let width = TAB_COMFORT_WIDTH; width >= TAB_TWO_CHAR_WIDTH; width--) {
-      const tight = tabTightness(width, 240)
+      const tight = tabTightness(width)
       expect(tight).toBeGreaterThanOrEqual(last)
       // no step the eye could catch: under a tenth of the way per pixel
       expect(tight - last).toBeLessThan(0.1)
       last = tight
     }
-    expect(tabTightness(70, 80)).toBeGreaterThan(0)
-    expect(tabTightness(TAB_TWO_CHAR_WIDTH, 80)).toBe(1)
   })
 
   it('so the name keeps growing with the tab, never the other way', () => {
     let last = -1
-    for (let width = TAB_MIN_TEXT_WIDTH; width <= TAB_MAX_WIDTH; width++) {
-      const room = tabNameRoom(width, false, tabTightness(width, 240))
+    for (let width = TAB_MIN_TEXT_WIDTH; width <= TAB_WIDTH; width++) {
+      const room = tabNameRoom(width, false, tabTightness(width))
       expect(room).toBeGreaterThan(last)
       last = room
     }
@@ -279,10 +216,10 @@ describe('a narrow tab draws its insets in', () => {
   })
 
   it('the layout reports it for background tabs only', () => {
-    const result = layout([240, 240, 240, 240, 240, 240], 465, 1)
+    const result = layout(6, 465, 1)
     expect(result.shown[0]!.tight).toBe(0)
     expect(result.shown.slice(1).every((tab) => tab.tight === 1)).toBe(true)
-    expect(layout([120, 240, 150], 1000).shown.every((tab) => tab.tight === 0)).toBe(true)
+    expect(layout(3, 1000).shown.every((tab) => tab.tight === 0)).toBe(true)
   })
 })
 
@@ -389,18 +326,18 @@ describe('fitTabName — a name is cut at a whole character', () => {
 })
 
 describe('layoutTabStrip — a tab being renamed', () => {
-  const renaming = (naturals: number[], active: number, renamed: string, available: number) =>
+  const renaming = (count: number, active: number, renamed: string, available: number) =>
     layoutTabStrip({
       available,
       homeFull: HOME_FULL,
       homeIcon: HOME_ICON,
-      tabs: tabs(naturals, active).map((tab) => ({ ...tab, wide: tab.id === renamed })),
+      tabs: tabs(count, active).map((tab) => ({ ...tab, wide: tab.id === renamed })),
     })
 
   it('holds its full width while the current tab is at its floor, so the box has room', () => {
     // 860 - 36 - 36 = 788: the renamed tab 240, the current one 116, ten icons share 432
-    const result = renaming(Array(12).fill(240), 4, 't9', 860)
-    expect(result.shown[8]!.width).toBe(TAB_MAX_WIDTH)
+    const result = renaming(12, 4, 't9', 860)
+    expect(result.shown[8]!.width).toBe(TAB_RENAME_WIDTH)
     expect(result.shown[8]!.mode).toBe('full')
     expect(result.shown[3]!.width).toBe(TAB_ACTIVE_FLOOR)
     expect(result.shown[0]!.mode).toBe('icon')
@@ -410,21 +347,21 @@ describe('layoutTabStrip — a tab being renamed', () => {
   it('holds its full width on a strip collapsed into the list — a rename switches to its tab first', () => {
     // the strip with the least room: the box still gets its 240
     for (const available of [469, 320, 300]) {
-      const result = renaming(Array(25).fill(240), 20, 't20', available)
+      const result = renaming(25, 20, 't20', available)
       const renamed = result.shown.find((tab) => tab.id === 't20')!
-      expect(renamed.width).toBe(TAB_MAX_WIDTH)
+      expect(renamed.width).toBe(TAB_RENAME_WIDTH)
       expect(renamed.mode).toBe('full')
     }
   })
 
   it('holds its full width when it is the current tab too', () => {
-    const result = renaming(Array(12).fill(240), 4, 't4', 800)
-    expect(result.shown[3]!.width).toBe(TAB_MAX_WIDTH)
+    const result = renaming(12, 4, 't4', 800)
+    expect(result.shown[3]!.width).toBe(TAB_RENAME_WIDTH)
   })
 
   it('in the background with no room even for icons, it is an icon like the rest', () => {
     // the strip then closes the box: see TabBar
-    const result = renaming(Array(25).fill(240), 2, 't5', 469)
+    const result = renaming(25, 2, 't5', 469)
     expect(result.shown[4]!.mode).toBe('icon')
   })
 })
@@ -432,25 +369,25 @@ describe('layoutTabStrip — a tab being renamed', () => {
 describe('layoutTabStrip — the close button', () => {
   it('is offered on hover only where the icon, one character with "…" and the button all fit', () => {
     // 420 - 36 - 12 - 144 = 228 → 76 each: a name, but no room for the button beside it
-    const result = layout([240, 240, 240, 240], 420, 1)
+    const result = layout(4, 420, 1)
     expect(result.shown.slice(1).every((tab) => tab.mode === 'full' && !tab.closeOnHover)).toBe(
       true,
     )
-    const roomy = layout([240, 240, 240, 240], 700, 1)
+    const roomy = layout(4, 700, 1)
     expect(roomy.shown[1]!.width).toBeGreaterThanOrEqual(TAB_CLOSE_MIN_WIDTH)
     expect(roomy.shown[1]!.closeOnHover).toBe(true)
     // with the button over its end, the name box still holds a character and the "…"
     const least = TAB_CLOSE_MIN_WIDTH
-    expect(tabNameRoom(least, false, tabTightness(least, 240)) - 23.5).toBeGreaterThanOrEqual(26)
+    expect(tabNameRoom(least, false, tabTightness(least)) - 23.5).toBeGreaterThanOrEqual(26)
   })
 
   it('is not a hover matter for the current tab, which always shows it', () => {
-    expect(layout([240, 240], 2000, 1).shown[0]!.closeOnHover).toBe(false)
+    expect(layout(2, 2000, 1).shown[0]!.closeOnHover).toBe(false)
   })
 })
 
 describe('layoutTabStrip — collapsing into the tab list', () => {
-  const many = Array(25).fill(200) as number[]
+  const many = 25
   const leading = (count: number) => Array.from({ length: count }, (_, i) => `t${i + 1}`)
 
   it('keeps the leading tabs and reports the rest, in strip order', () => {
@@ -527,24 +464,24 @@ describe('layoutTabStrip — collapsing into the tab list', () => {
 describe('layoutTabStrip — squeezed', () => {
   it('fills the room to the pixel while names are being cut, so "+" does not wander', () => {
     for (let available = 500; available <= 1500; available += 7) {
-      const result = layout(Array(12).fill(200), available, 3)
+      const result = layout(12, available, 3)
       if (result.squeezed && result.shown.every((tab) => tab.mode === 'full'))
         expect(available - result.used).toBeLessThan(1)
     }
   })
 
-  it('is off while every tab has the width of its name, and on from the first cut', () => {
-    expect(layout([120, 240, 150], 1000).squeezed).toBe(false)
-    // Home without its label is not a cut tab
-    expect(layout([120, 240, 150], 600).squeezed).toBe(false)
-    expect(layout([120, 240, 100, 240], 500).squeezed).toBe(true)
-    expect(layout(Array(25).fill(200), 469, 2).squeezed).toBe(true)
+  it('is off while every tab has its full width, and on from the first pixel less', () => {
+    expect(layout(3, 1000).squeezed).toBe(false)
+    // Home without its label is not a narrowed tab
+    expect(layout(3, 540).squeezed).toBe(false)
+    expect(layout(3, 500).squeezed).toBe(true)
+    expect(layout(25, 469, 2).squeezed).toBe(true)
   })
 
   it('fills the room to the pixel once tabs are icons, so "+" does not wander', () => {
     let checked = 0
     for (let available = 700; available <= 1500; available += 7) {
-      const result = layout(Array(25).fill(200), available, 3)
+      const result = layout(25, available, 3)
       const icons = result.shown.filter((tab) => tab.mode === 'icon')
       if (icons.length === 0 || result.hidden.length > 0) continue
       checked++
@@ -559,10 +496,9 @@ describe('layoutTabStrip — squeezed', () => {
 
 describe('layoutTabStrip — the strip never overflows', () => {
   it('uses no more than the room it has, at any width, so "+" and the drag blank stay', () => {
-    const naturals = [130, 240, 110, 240, 240, 95, 180, 240, 240, 150, 240, 120, 240, 100, 240]
     for (let available = 200; available <= 3000; available += 11) {
       for (const active of [0, 1, 8, 15]) {
-        const result = layout(naturals, available, active)
+        const result = layout(15, available, active)
         expect(result.used).toBeLessThanOrEqual(available)
         expect(result.used).toBe(
           result.homeWidth +
@@ -574,10 +510,9 @@ describe('layoutTabStrip — the strip never overflows', () => {
   })
 
   it('never collapses a tab that would fit: fewer are hidden as the room grows', () => {
-    const naturals = Array(25).fill(180) as number[]
     let hidden = Infinity
     for (let available = 200; available <= 3000; available += 9) {
-      const count = layout(naturals, available, 1).hidden.length
+      const count = layout(25, available, 1).hidden.length
       expect(count).toBeLessThanOrEqual(hidden)
       hidden = count
     }
@@ -611,25 +546,21 @@ describe('holdAfterClose — the strip holds still after a close with the mouse'
     return edges
   }
   /** the tabs left once `closed` is gone, `active` (an id, or null for Home) being current */
-  const without = (
-    naturals: readonly number[],
-    closed: string,
-    active: string | null,
-  ): StripTab[] =>
-    naturals
-      .map((natural, i) => ({ id: `t${i + 1}`, natural, active: `t${i + 1}` === active }))
+  const without = (count: number, closed: string, active: string | null): StripTab[] =>
+    tabs(count, 0)
+      .map((tab) => ({ ...tab, active: tab.id === active }))
       .filter((tab) => tab.id !== closed)
 
-  const six = [240, 240, 240, 240, 240, 240]
+  const six = 6
 
   it('slides the next tab into the closed one’s place, its × where the last one was', () => {
-    // [200, 96, 96, 96, 96, 96] with t1 current; the pointer is on t3's ×
+    // [144, 108, 107, 107, 107, 107] with t1 current; the pointer is on t3's ×
     const before = layout(six, 734, 1)
     const held = holdAfterClose(before, 't3', true, false, without(six, 't3', 't1'))!
     expect(ids(held)).toEqual(['t1', 't2', 't4', 't5', 't6'])
     expect(rightEdges(held).get('t4')).toBe(rightEdges(before).get('t3'))
     // nothing to the left moved, nothing was re-measured
-    expect(widths(held)).toEqual([200, 96, 96, 96, 96])
+    expect(widths(held)).toEqual([144, 108, 107, 107, 107])
     expect(held.shown[2]!.closeOnHover).toBe(true)
     // five in a row: each next × is under the same spot
     let strip = held
@@ -644,55 +575,57 @@ describe('holdAfterClose — the strip holds still after a close with the mouse'
   })
 
   it('gives the tab that slides in the closed tab’s width when they differ', () => {
-    // [120, 116, 100, 116] with t1 current: t3 has a short name
-    const naturals = [120, 240, 100, 240]
-    const before = layout(naturals, 500)
-    const held = holdAfterClose(before, 't2', true, false, without(naturals, 't2', 't1'))!
-    expect(widths(held)).toEqual([120, 116, 116])
+    // [108, 107, 144, 107, 107, 107] with t3 current: it slides into t2's place
+    const before = layout(six, 734, 3)
+    const held = holdAfterClose(before, 't2', true, false, without(six, 't2', 't3'))!
+    expect(widths(held)).toEqual([108, 107, 107, 107, 107])
     expect(rightEdges(held).get('t3')).toBe(rightEdges(before).get('t2'))
-    // and narrower, when the closed one was: its × still lands in place
-    const narrower = holdAfterClose(before, 't3', true, false, without(naturals, 't3', 't1'))!
-    expect(widths(narrower)).toEqual([120, 116, 100])
-    expect(narrower.shown[2]!.closeOnHover).toBe(true)
   })
 
   it('after a middle click only makes sure a tab is under the pointer: no tab is narrowed', () => {
-    const naturals = [120, 240, 100, 240]
-    const before = layout(naturals, 500)
-    const held = holdAfterClose(before, 't3', false, false, without(naturals, 't3', 't1'))!
-    expect(widths(held)).toEqual([120, 116, 116])
+    const before = layout(six, 734, 3)
+    const held = holdAfterClose(before, 't2', false, false, without(six, 't2', 't3'))!
+    expect(widths(held)).toEqual([108, 144, 107, 107, 107])
     // the current tab that slides under a middle click on an icon stays whole
-    const icons = layout(Array(12).fill(200), 640, 5)
-    const after = holdAfterClose(
-      icons,
-      't4',
-      false,
-      false,
-      without(Array(12).fill(200), 't4', 't5'),
-    )!
+    const icons = layout(12, 640, 5)
+    const after = holdAfterClose(icons, 't4', false, false, without(12, 't4', 't5'))!
     expect(after.shown.find((tab) => tab.id === 't5')!.width).toBe(TAB_ACTIVE_FLOOR)
   })
 
-  it('closing the current tab: the tab on its left takes over, grown to the same right edge', () => {
-    // [96, 96, 200, 96, 96, 96] with t3 current; the shell makes t2 current
+  it('closing the current tab of a crowded strip: the tab on its left takes over, grown to the same right edge', () => {
+    // t3 is current and wider than the rest; the shell makes t2 current
     const before = layout(six, 734, 3)
-    expect(widths(before)).toEqual([96, 96, 200, 96, 96, 96])
+    expect(widths(before)).toEqual([108, 107, 144, 107, 107, 107])
     const held = holdAfterClose(before, 't3', true, true, without(six, 't3', 't2'))!
     expect(rightEdges(held).get('t2')).toBe(rightEdges(before).get('t3'))
-    expect(held.shown[1]!.width).toBe(96 + TAB_GAP + 200)
+    expect(held.shown[1]!.width).toBe(107 + TAB_GAP + 144)
     // no other tab moved
     for (const id of ['t1', 't4', 't5', 't6'])
       expect(rightEdges(held).get(id)).toBe(rightEdges(before).get(id))
     // five in a row from the right-hand end of a full strip
     let strip = before
-    let left = [...six.keys()].map((i) => `t${i + 1}`)
+    let left = tabs(six).map((tab) => tab.id)
     for (const closing of ['t3', 't2']) {
       left = left.filter((id) => id !== closing)
       const current = `t${Number(closing.slice(1)) - 1}`
-      const tabsNow = left.map((id) => ({ id, natural: 240, active: id === current }))
+      const tabsNow = left.map((id) => ({ id, active: id === current }))
       const again = holdAfterClose(strip, closing, true, true, tabsNow)!
       expect(rightEdges(again).get(current)).toBe(rightEdges(before).get('t3'))
       strip = again
+    }
+  })
+
+  it('closing the current tab while all are one width: the next tab slides in, none grows', () => {
+    for (const available of [2000, 954]) {
+      const before = layout(six, available, 3)
+      const held = holdAfterClose(before, 't3', true, true, without(six, 't3', 't2'))!
+      expect(widths(held)).toEqual(widths(before).slice(1))
+      expect(rightEdges(held).get('t4')).toBe(rightEdges(before).get('t3'))
+      expect(held.shown.find((tab) => tab.id === 't4')!.closeOnHover).toBe(true)
+      // the last tab on the strip has none after it: the strip is laid out afresh
+      expect(
+        holdAfterClose(layout(six, available, 6), 't6', true, true, without(six, 't6', 't5')),
+      ).toBeNull()
     }
   })
 
@@ -704,7 +637,7 @@ describe('holdAfterClose — the strip holds still after a close with the mouse'
   })
 
   it('keeps the collapsed tabs collapsed and the room it took as it was', () => {
-    const many = Array(25).fill(200) as number[]
+    const many = 25
     const before = layout(many, 469, 2)
     const held = holdAfterClose(before, 't2', true, true, without(many, 't2', 't1'))!
     expect(held.hidden).toEqual(before.hidden)
@@ -718,7 +651,7 @@ describe('holdAfterClose — the strip holds still after a close with the mouse'
     // the strip re-fills to the same right edge by itself
     const before = layout(six, 734, 1)
     expect(holdAfterClose(before, 't6', true, false, without(six, 't6', 't1'))).toBeNull()
-    const refilled = layout([240, 240, 240, 240, 240], 734, 1)
+    const refilled = layout(5, 734, 1)
     expect(refilled.used).toBe(before.used)
   })
 
@@ -728,7 +661,7 @@ describe('holdAfterClose — the strip holds still after a close with the mouse'
     expect(
       holdAfterClose(before, 't4', true, false, [
         ...without(six, 't4', 't3'),
-        { id: 't7', natural: 240, active: false },
+        { id: 't7', active: false },
       ]),
     ).toBeNull()
     // two are gone

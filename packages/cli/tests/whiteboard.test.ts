@@ -396,7 +396,7 @@ describe('guide whiteboard', () => {
     )
     expect(ops.find((o) => o.op === 'use_page')!.schema.required).toEqual(['op', 'page'])
     const connect = ops.find((o) => o.op === 'connect')!
-    expect(connect.signature).toBe('{from, to, label?, route?, color?}')
+    expect(connect.signature).toBe('{from, to, label?, route?, avoid?, color?}')
     expect(connect.schema.required).toEqual(['op', 'from', 'to'])
     const text = (await run(['guide', 'whiteboard'])).stdout
     for (const entry of OP_CATALOG) expect(text).toContain(`  ${entry.name} {${entry.fields}}`)

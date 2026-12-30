@@ -16,6 +16,9 @@ const api: WhiteboardApi = {
     onPanelPrefsChanged: (listener) => subscribe(ai.panelPrefsChanged, listener),
     gskStatus: () => ipcRenderer.invoke(ai.status),
     gskLogin: () => ipcRenderer.invoke(ai.login),
+    skillsList: () => ipcRenderer.invoke(ai.skillsList),
+    skillText: (name) => ipcRenderer.invoke(ai.skillText, name),
+    openSkillsSettings: () => ipcRenderer.invoke(ai.skillsSettings),
     openModelSettings: () => ipcRenderer.invoke(ai.modelSettings),
     stream: (request) => ipcRenderer.invoke(ai.stream, request),
     cancel: (requestId) => ipcRenderer.invoke(ai.cancel, requestId),
@@ -31,6 +34,7 @@ const api: WhiteboardApi = {
   getAutoSaveDefault: () => ipcRenderer.invoke(ipc.autoSaveDefault),
   onAutoSaveDefaultChanged: (listener) => subscribe(ipc.autoSaveDefaultChanged, listener),
   exportPdf: (sheets) => ipcRenderer.invoke(ipc.exportPdf, sheets),
+  headlessDrawn: (result) => ipcRenderer.send(ipc.headlessDrawn, result),
   exportVisio: (only) => ipcRenderer.invoke(ipc.exportVisio, only),
   insertPicture: (target, dataUrl, width, height) =>
     ipcRenderer.invoke(ipc.insertPicture, target, dataUrl, width, height),

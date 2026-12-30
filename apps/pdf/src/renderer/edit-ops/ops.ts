@@ -482,6 +482,7 @@ register({
       ...(typeof op.origAbove === 'boolean' ? { origAbove: op.origAbove } : {}),
       ...(op.staticFill ? { staticFill: op.staticFill as StaticFormFillRecord } : {}),
       ...(typeof op.opacityBase === 'string' ? { opacityBase: op.opacityBase } : {}),
+      ...(typeof op.opacityPct === 'number' ? { opacityPct: op.opacityPct } : {}),
     }
     return { imageEdits: [...s.imageEdits, added] }
   },
@@ -518,16 +519,18 @@ register({
     const image = op.image as string
     const r = op.rect as Rect
     const opacityBase = typeof op.opacityBase === 'string' ? op.opacityBase : undefined
+    const opacityPct = typeof op.opacityPct === 'number' ? op.opacityPct : undefined
     return {
       imageEdits: s.imageEdits.map((e) => {
         if (e.id !== op.id) return e
         if (e.input.kind === 'insertImage')
-          return { ...e, opacityBase, input: { ...e.input, image, rect: r } }
+          return { ...e, opacityBase, opacityPct, input: { ...e.input, image, rect: r } }
         if (e.input.kind !== 'transformImage' && e.input.kind !== 'replaceImage') return e
         // Transform ops morph into a replace with their quarter turns baked in
         return {
           ...e,
           opacityBase,
+          opacityPct,
           input: {
             kind: 'replaceImage' as const,
             pageIndex: e.input.pageIndex,
@@ -561,8 +564,13 @@ register({
       imageEdits: s.imageEdits.map((e) => {
         if (e.id !== op.id || e.input.kind === 'deleteImage') return e
         const next: LocalImageEdit = { ...e, input: { ...e.input, ...patch } as ImageEditInput }
+        // the level belongs to its base: a new or cleared base never keeps the old one
+        if (op.opacityBase !== undefined) delete next.opacityPct
         if (op.opacityBase === null) delete next.opacityBase
-        else if (typeof op.opacityBase === 'string') next.opacityBase = op.opacityBase
+        else if (typeof op.opacityBase === 'string') {
+          next.opacityBase = op.opacityBase
+          if (typeof op.opacityPct === 'number') next.opacityPct = op.opacityPct
+        }
         return next
       }),
     }

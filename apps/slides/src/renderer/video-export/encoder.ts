@@ -13,8 +13,8 @@ export interface Mp4WriterOptions {
   width: number
   height: number
   fps: number
-  /** Add a mono AAC track */
-  audio: boolean
+  /** Add an AAC track: mono, or stereo when asked */
+  audio: boolean | 'stereo'
 }
 
 export class EncoderUnsupportedError extends Error {}
@@ -53,6 +53,7 @@ export class Mp4Writer {
   private failure: unknown = null
   private frames = 0
   private audioSamples = 0
+  private channels = 1
   private readonly frameUs: number
 
   private constructor(private readonly opts: Mp4WriterOptions) {
@@ -64,11 +65,12 @@ export class Mp4Writer {
     const videoConfig = await pickVideoConfig(opts.width, opts.height, opts.fps)
     let audioConfig: AudioEncoderConfig | null = null
     if (opts.audio) {
+      const stereo = opts.audio === 'stereo'
       audioConfig = {
         codec: 'mp4a.40.2',
         sampleRate: AUDIO_SAMPLE_RATE,
-        numberOfChannels: 1,
-        bitrate: 96_000,
+        numberOfChannels: stereo ? 2 : 1,
+        bitrate: stereo ? 160_000 : 96_000,
       }
       const r = await AudioEncoder.isConfigSupported(audioConfig).catch(() => null)
       if (!r?.supported) audioConfig = null
@@ -97,7 +99,11 @@ export class Mp4Writer {
         frameRate: this.opts.fps,
       },
       audio: audioConfig
-        ? { codec: 'aac', sampleRate: AUDIO_SAMPLE_RATE, numberOfChannels: 1 }
+        ? {
+            codec: 'aac',
+            sampleRate: AUDIO_SAMPLE_RATE,
+            numberOfChannels: audioConfig.numberOfChannels,
+          }
         : undefined,
       fastStart: false,
     })
@@ -112,6 +118,7 @@ export class Mp4Writer {
         error: (e) => (this.failure ??= e),
       })
       this.audio.configure(audioConfig)
+      this.channels = audioConfig.numberOfChannels
     }
   }
 
@@ -135,7 +142,7 @@ export class Mp4Writer {
   }
 
   /** Append one frame; `canvas` must be the output size. */
-  async addFrame(canvas: HTMLCanvasElement): Promise<void> {
+  async addFrame(canvas: HTMLCanvasElement | ImageBitmap): Promise<void> {
     this.throwIfFailed()
     if (this.video.encodeQueueSize > MAX_QUEUE) {
       await new Promise<void>((r) =>
@@ -154,8 +161,11 @@ export class Mp4Writer {
     this.frames++
   }
 
-  /** Append mono PCM at AUDIO_SAMPLE_RATE; consecutive calls are laid end to end. */
-  async addAudio(samples: Float32Array<ArrayBuffer>): Promise<void> {
+  /** Append PCM at AUDIO_SAMPLE_RATE (`right` on a stereo track); consecutive calls are laid end to end. */
+  async addAudio(
+    samples: Float32Array<ArrayBuffer>,
+    right?: Float32Array<ArrayBuffer>,
+  ): Promise<void> {
     if (!this.audio || samples.length === 0) return
     this.throwIfFailed()
     if (this.audio.encodeQueueSize > MAX_QUEUE) {
@@ -163,13 +173,19 @@ export class Mp4Writer {
         this.audio!.addEventListener('dequeue', () => r(), { once: true }),
       )
     }
+    let planes = samples
+    if (this.channels === 2) {
+      planes = new Float32Array(samples.length * 2)
+      planes.set(samples, 0)
+      planes.set(right ?? samples, samples.length)
+    }
     const data = new AudioData({
       format: 'f32-planar',
       sampleRate: AUDIO_SAMPLE_RATE,
       numberOfFrames: samples.length,
-      numberOfChannels: 1,
+      numberOfChannels: this.channels,
       timestamp: Math.round((this.audioSamples * 1_000_000) / AUDIO_SAMPLE_RATE),
-      data: samples,
+      data: planes,
     })
     try {
       this.audio.encode(data)

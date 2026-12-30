@@ -13,7 +13,10 @@
 Word-, Excel-, PowerPoint- en PDF-bestanden, bewerkt door jou en je AI, opgeslagen in de echte formaten.</p>
 
 <p align="center"><b>Nieuw:</b> <a href="#voice-control"><b>spraakbesturing — zoals OpenAI Skydive, maar open source</b></a>.<br>
-Spreek een opdracht uit en het echte bestand wordt bewerkt, op Mac, Windows en Linux. Experimenteel, en standaard uitgeschakeld.</p>
+Spreek een opdracht uit en het echte bestand wordt bewerkt, op Mac, Windows en Linux. Standaard uitgeschakeld.</p>
+
+<p align="center"><b>Nieuw:</b> <a href="#narrated-video"><b>slides die zichzelf presenteren — ingesproken video en korte film</b></a>.<br>
+Een deck wordt een video die de kijker erdoorheen praat, met een kant-en-klare stem of je eigen stem. Elke zin blijft bewerkbaar.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Licentie: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Spreek een opdracht uit en het echte bestand wordt bewerkt, op Mac, Windows en L
 <p align="center">
   <a href="#download"><b>Download</b></a> ·
   <a href="#voice-control"><b>Spraakbesturing</b></a> ·
+  <a href="#narrated-video"><b>Ingesproken video</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -79,10 +83,15 @@ bronformaat.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, of elk OpenAI-compatibel endpoint,
   inclusief lokale servers.
-- **Praat ertegen.** Experimentele spraakbesturing, in de geest van OpenAI
+- **Praat ertegen.** Spraakbesturing, in de geest van OpenAI
   Skydive en open source: zeg "make a three-slide deck from this" of "undo
   that" en GenOffice bewerkt het geopende bestand. Standaard uitgeschakeld —
   zie [Spraakbesturing](#voice-control).
+- **Stuur het verhaal mee, niet alleen de slides.** Slides schrijft voor elke
+  slide een script, spreekt het in en exporteert een video met ondertitels en
+  een aanwijzer op datgene waarover wordt gesproken — of stelt het deck opnieuw
+  samen tot een korte film. Zie [Slides die zichzelf
+  presenteren](#narrated-video).
 - **Scriptbaar en klaar voor agents.** De app levert een
   `genoffice`-opdrachtregel en een skill voor Claude Code, Codex, Cursor,
   Gemini CLI, GitHub Copilot, OpenCode en Windsurf mee, zodat een coding
@@ -127,16 +136,54 @@ een script naar het spraakvenster gestuurd.
 | Toegang           | Gratis app; log in met Genspark of gebruik je eigen modellen                        | ChatGPT Pro en Business Premium |
 | Waar het op werkt | Het document dat in GenOffice geopend is, en andere applicaties op macOS en Windows | De applicaties op je Mac        |
 
-**Experimenteel, en standaard uitgeschakeld.** Zet het aan onder **Settings ›
-General › Experimental › Voice control**; er verschijnt een microfoonknop op
+**Standaard uitgeschakeld.** Zet het aan onder **Settings › Voice**; er verschijnt een microfoonknop op
 de tabbalk. Spreek, of typ dezelfde opdracht in het spraakvenster. Als je bij
 Genspark bent ingelogd, gaan je spraak en de opdracht naar Genspark om te
 worden herkend en uitgevoerd; vul anders je eigen modellen in onder **Settings
-› General › Voice control models**. Het model bepaalt hoe elke opdracht wordt
+› Voice › Voice control models**. Het model bepaalt hoe elke opdracht wordt
 uitgevoerd, dus dezelfde zin volgt niet altijd dezelfde route — zeg "undo
 that" als een stap niet is wat je bedoelde. Het bedienen van andere
 applicaties vereist de toegankelijkheids- en schermopnamerechten van het
 systeem en is beschikbaar op macOS en Windows.
+
+## <a id="narrated-video"></a>Slides die zichzelf presenteren — ingesproken video en korte film
+
+**Een deck dat je verstuurt, komt aan zonder jou. Nu kan het het verhaal
+meenemen.** Slides schrijft wat een presentator bij elke slide zou zeggen,
+spreekt het zin voor zin in en exporteert een `.mp4` waarin het deck wordt
+gepresenteerd: ondertitels onder de slide, en een aanwijzer op de grafiek, het
+getal of de regel waar elke zin over gaat. Stuur de video naar een klant vóór
+het gesprek, naar de collega die de vergadering miste, of post hem — niemand
+hoeft ervoor te gaan zitten om iets op te nemen.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Een stille loop waarin GenOffice Slides een ingesproken video maakt van een lanceringsdeck van acht slides voor een verzonnen espressomachine met de naam Brio One: in de instellingen voor de voice-over worden een kant-en-klare stem, de cursor als aanwijzer en zachte muziek gekozen, één zin uit het script van een slide wordt opnieuw getypt en alleen die zin wordt opnieuw ingesproken, de video wordt geëxporteerd, de voltooide video toont een cursor die beweegt naar waar elke zin over gaat, met de zin als ondertitel, en een korte film van hetzelfde deck toont de belangrijkste cijfers ervan" width="100%">
+
+Alles in de loop is een opname van de app; de wachttijden zijn versneld en de
+loop heeft geen geluid.
+
+- **Een script, geen black box.** Het script van elke slide staat ernaast in
+  het Script-paneel. Typ een zin opnieuw, voeg er een toe, laat hem naar een
+  ander element wijzen, of laat de AI een slide herschrijven — alleen de
+  gewijzigde zinnen worden opnieuw ingesproken.
+- **Een kant-en-klare stem, of je eigen stem.** Kies een van de kant-en-klare
+  stemmen in verschillende talen, of de stem die je hebt opgenomen onder
+  **Settings › Voice**. Kies het tempo, hoe de video aanwijst — een cursor, een
+  markeerkader of een spotlight —, of er ondertitels te zien zijn, en de
+  achtergrondmuziek.
+- **Twee soorten video uit één deck.** De **ingesproken video** loopt de slides
+  door zoals jij ze zou presenteren, voor als het om de inhoud gaat. De **korte
+  film** stelt het hele deck opnieuw samen tot 20 tot 40 seconden beweging met
+  een soundtrack, voor als het deck eerst de aandacht moet verdienen.
+- **Het blijft een deck.** Het script en de voice-over worden in de `.pptx`
+  opgeslagen, dus het bestand is nog steeds als slides te openen, te bewerken
+  en te presenteren.
+
+Beide staan op het tabblad **Video** in Slides: **Create Narrated Video** en
+daarna **Export Video**; of **Generate short film**. Voor de stemmen moet je
+bij Genspark zijn ingelogd, en de korte film wordt geschreven door het model
+dat in het AI-paneel is ingesteld. Vanuit een terminal of een agent spreekt
+`genoffice slides narrate deck.pptx` een deck op dezelfde manier in — zie
+[Opdrachtregel en agent-skill](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -190,7 +237,8 @@ prompt die je in het paneel kunt lezen.
 **Slide Show → Record** spreekt het deck slide voor slide in, met pauzeren en
 hervatten. De voice-over en de tijden voor automatisch doorschakelen die hij
 meet, worden in de `.pptx` opgeslagen, en PowerPoint speelt ze op dezelfde
-manier af.
+manier af. Wil je het deck liever voor je laten inspreken, zie dan [Slides die
+zichzelf presenteren](#narrated-video).
 
 ### 4 · PDF — bewerk PDF-tekst direct op de pagina, converteer PDF naar Word on-device
 

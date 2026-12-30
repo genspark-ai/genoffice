@@ -1507,7 +1507,8 @@ describe('genoffice docs: comments, revisions, header/footer, images, charts', (
 
     const read = await run(['docs', 'read', path, '--json'])
     const items = read.json().detail.items
-    expect(items[1]).toMatchObject({ type: 'protected', kind: 'image' })
+    // the picture is a character of a paragraph of its own
+    expect(items[1]).toMatchObject({ type: 'paragraph', kind: 'image' })
     expect(items[2]).toMatchObject({
       type: 'protected',
       kind: 'chart',
@@ -1524,6 +1525,13 @@ describe('genoffice docs: comments, revisions, header/footer, images, charts', (
       kind: 'chart',
       chart: { kind: 'pie', title: 'Share', categories: ['A', 'B'] },
     })
+
+    // Markdown has no form for the picture: it is dropped and said so, not left as a reference
+    const md = join(dir, 'out.md')
+    const converted = await run(['convert', path, '--to', 'md', '--out', md, '--json'])
+    expect(converted.json().detail.skipped.images).toBe(1)
+    expect(converted.json().warnings[0].code).toBe('images_dropped')
+    expect(readFileSync(md, 'utf-8')).not.toContain('doc:')
 
     const missing = join(dir, 'missing.json')
     writeFileSync(missing, JSON.stringify([{ op: 'insert_image', url: 'nope.png' }]))

@@ -99,6 +99,9 @@ const starInner = (def: number): AdjustHandleSpec =>
     },
   )
 
+// ECMA-376 presetShapeDefinitions: the callout tip handle (ahXY) runs over the whole coordinate range
+const CALLOUT_TIP_RANGE = 2147483647
+
 /** Callout tail tip: one handle drives adj1 (x, width fraction) + adj2 (y, height fraction). */
 const calloutTip = (): AdjustHandleSpec => ({
   keys: [
@@ -110,8 +113,8 @@ const calloutTip = (): AdjustHandleSpec => ({
     y: h / 2 + (h * val('adj2', 62500)) / 100000,
   }),
   values: (w, h, x, y) => ({
-    adj1: clampRound(((x - w / 2) / w) * 100000, -200000, 200000),
-    adj2: clampRound(((y - h / 2) / h) * 100000, -200000, 200000),
+    adj1: clampRound(((x - w / 2) / w) * 100000, -CALLOUT_TIP_RANGE, CALLOUT_TIP_RANGE),
+    adj2: clampRound(((y - h / 2) / h) * 100000, -CALLOUT_TIP_RANGE, CALLOUT_TIP_RANGE),
   }),
 })
 

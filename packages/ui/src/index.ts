@@ -9,7 +9,8 @@ export {
   IconSidebarCollapse,
   IconNewChat,
 } from './GensparkPanel'
-export { shortFileError } from './file-error'
+export { isWriteRefused, shortFileError } from './file-error'
+export { SAVE_REFUSED_LABELS } from './strings-save-refused'
 export { AiComposer } from './AiComposer'
 export {
   AiAskBox,
@@ -20,6 +21,15 @@ export {
   type AiAskBoxProps,
 } from './AiAskBox'
 export { AiAskIcon, type AiAskIconName } from './ai-ask-icons'
+export {
+  AttachedPictures,
+  AttachedPicturesNotice,
+  SentPictures,
+  useAttachedPictures,
+  type AttachedPicturesState,
+} from './AttachedPictures'
+export type { AttachedPicture } from './attached-picture'
+export { AI_PICTURE_LABELS, type AiPictureLabels } from './strings-ai-pictures'
 export { AiQueueStrip } from './AiQueueStrip'
 export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './chat-run-queue'
 export { useAiStreamScroll } from './ai-stream-scroll'
@@ -57,14 +67,11 @@ export {
   applyAiPanelPrefs,
   aiPanelInitiallyOpen,
   aiReplyStyleSuffix,
-  registerAiPanelPrefsWriter,
   rememberAiPanelOpen,
-  setAiPanelReplyStyle,
   useAiPanelPrefs,
   useAiSidebarEnabled,
   aiPanelWidthAtPointer,
 } from './ai-panel-prefs-store'
-export { ReplyStylePicker } from './reply-style'
 export { AI_REPLY_STYLE_LABELS, type AiReplyStyleLabels } from './ai-reply-style'
 export {
   ColorPicker,
@@ -112,6 +119,7 @@ export { Dropdown, type DropdownOption } from './dropdown'
 export { ColorDropdown } from './color-dropdown'
 export { SpinField, stepOnGrid, type StepDirection } from './spin-field'
 export { NumberSpin } from './number-spin'
+export { PaneResizer, usePaneWidth } from './pane-resizer'
 export { dialogTitle, fieldLabel } from './dialog-labels'
 export { rangeAt } from './range-at'
 export {

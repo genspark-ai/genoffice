@@ -200,6 +200,74 @@ describe('linked pictures outside the picture blocks', () => {
     expect(out.xml).not.toContain('aidocs-')
   })
 
+  it('Update Now from an SVG shows the SVG and saves it next to the PNG drawn from it', async () => {
+    const { parsed, editor } = await opened(BODY, RELS)
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEElEQVR42mNkYGD4z8DAwAAABQABAfmB5wAAAABJRU5ErkJggg=='
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect/></svg>'
+    const svgUrl = `data:image/svg+xml;base64,${btoa(svg)}`
+    const env = globalThis as unknown as Record<string, unknown>
+    ;(env.window as { desktop?: unknown }).desktop = {
+      readLinkSource: async () => ({
+        ok: true,
+        kind: 'picture',
+        mime: 'image/svg+xml',
+        base64: btoa(svg),
+      }),
+    }
+    // jsdom draws nothing: every picture loads, and the canvas gives the PNG above
+    class LoadedImage {
+      naturalWidth = 20
+      naturalHeight = 10
+      onload: (() => void) | null = null
+      set src(_: string) {
+        queueMicrotask(() => this.onload?.())
+      }
+      async decode() {}
+    }
+    const kept = {
+      image: env.Image,
+      context: HTMLCanvasElement.prototype.getContext,
+      toDataURL: HTMLCanvasElement.prototype.toDataURL,
+    }
+    env.Image = LoadedImage
+    HTMLCanvasElement.prototype.getContext = (() => ({
+      drawImage: () => {},
+    })) as unknown as typeof kept.context
+    HTMLCanvasElement.prototype.toDataURL = () => `data:image/png;base64,${png}`
+    const links = () => collectLinks(editor.state.doc, parsed.blocks)
+    const results = []
+    try {
+      for (const i of [2, 0])
+        results.push(await updateLink(editor, links()[i], { list: () => [], add: () => {} }))
+    } finally {
+      env.Image = kept.image
+      HTMLCanvasElement.prototype.getContext = kept.context
+      HTMLCanvasElement.prototype.toDataURL = kept.toDataURL
+    }
+    expect(results.map((r) => r.status)).toEqual(['updated', 'updated'])
+    // in the line the page draws the SVG, for the bitmap it was drawn as
+    const vectors: unknown[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'docInlineImage') vectors.push(node.attrs.vector)
+    })
+    expect(vectors).toEqual([{ for: `data:image/png;base64,${png}`, url: svgUrl }, null])
+    const out = await saved(editor, parsed)
+    expect(linkedTargets(out)).toHaveLength(3)
+    expect(out.xml).not.toContain('aidocs-')
+    // the line picture and the text box picture each name the SVG beside their bitmap
+    const zip = await JSZip.loadAsync(out.bytes)
+    const svgRIds = [...out.xml.matchAll(/svgBlip\b[^>]*r:embed="([^"]+)"/g)].map((m) => m[1])
+    expect(svgRIds).toHaveLength(2)
+    for (const rId of svgRIds) {
+      const target = new RegExp(`<Relationship\\b[^>]*Id="${rId}"[^>]*Target="([^"]+)"`).exec(
+        out.rels,
+      )?.[1]
+      expect(target).toMatch(/\.svg$/)
+      expect(await zip.file(`word/${target}`)!.async('string')).toBe(svg)
+    }
+  })
+
   it('Update Now from a BMP, a WebP or a TIFF keeps the picture as the PNG it is drawn again as', async () => {
     const { parsed, editor } = await opened(BODY, RELS)
     const fresh =

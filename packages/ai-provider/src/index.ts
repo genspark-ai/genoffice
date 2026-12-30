@@ -94,6 +94,7 @@ export type {
 export {
   AI_PROVIDER_ADAPTERS,
   getProviderAdapter,
+  isUnsupportedImageInputError,
   modelLacksVision,
   normalizeBaseUrl,
 } from './registry'

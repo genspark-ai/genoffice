@@ -101,9 +101,9 @@ async function settle(page: Page): Promise<void> {
         '.page-gap:not(.page-gap-carry):not(.page-cut-overlay), .page-gap-cut:not(.page-cut-overlay)',
       )
       const root = document.querySelector('.doc-page')
-      const imgs = Array.from(document.querySelectorAll('.doc-page img')).every(
-        (i) => (i as HTMLImageElement).complete,
-      )
+      const imgs = Array.from(
+        document.querySelectorAll('.doc-page img:not(.ProseMirror-separator)'),
+      ).every((i) => (i as HTMLImageElement).complete)
       return `${gaps.length}:${root ? Math.round(root.getBoundingClientRect().height) : 0}:${imgs}`
     })
     if (cur !== prev) {

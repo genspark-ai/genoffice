@@ -32,6 +32,7 @@ const IMAGE_WAIT_MS = 3000
 export function loadImages(
   slides: RenderSlide[],
   have?: ReadonlyMap<string, HTMLImageElement>,
+  waitMs = IMAGE_WAIT_MS,
 ): Promise<Map<string, HTMLImageElement>> {
   const images = new Map(have)
   const loader = createImageLoader(
@@ -42,7 +43,7 @@ export function loadImages(
     0,
   )
   loader.load([...collectSlideImageUrls(slides)].filter((url) => !images.has(url)))
-  const deadline = performance.now() + IMAGE_WAIT_MS
+  const deadline = performance.now() + waitMs
   return new Promise((resolve) => {
     const settle = () => {
       if (loader.pending() > 0 && performance.now() < deadline) return void setTimeout(settle, 30)

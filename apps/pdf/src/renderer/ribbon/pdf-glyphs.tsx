@@ -68,11 +68,22 @@ const SPARKLE_BR = 'M25 18.5c.5 3 2 4.5 5 5-3 .5-4.5 2-5 5-.5-3-2-4.5-5-5 3-.5 4
 const PLUS_BR = 'M24 18.5v11M18.5 24h11'
 const CROSS_BR = 'M20 20l8 8M28 20l-8 8'
 const DOWN_BR = 'M24 17.5v11M20 24.5l4 4 4-4'
-// the rotation arrows, drawn round the page's centre (16, 16)
-const ROT_CCW = 'M9 7.5a11 11 0 1 1-4.5 9.5'
-const ROT_CCW_HEAD = 'M4.5 10v-5h5'
-const ROT_CW = 'M23 7.5a11 11 0 1 0 4.5 9.5'
-const ROT_CW_HEAD = 'M27.5 10v-5h-5'
+// the rotation arrows: clockwise over the lower-right corner, round (24, 24),
+// and its mirror image over the lower-left one, round (8, 24)
+const ROT_CW = 'M29.5 24a5.5 5.5 0 1 1-1.6-3.9M27.9 16.6v3.5h-3.5'
+const ROT_CCW = 'M2.5 24a5.5 5.5 0 1 0 1.6-3.9M4.1 16.6v3.5h3.5'
+
+function RotateMark({ d }: { d: string }) {
+  return <path className="wd-s-blue" style={{ strokeWidth: 1.5 }} d={d} />
+}
+function RotateClear({ d, cx }: { d: string; cx: number }) {
+  return (
+    <>
+      <circle cx={cx} cy="24" r="7.5" />
+      <Clear w={1.5} d={d} />
+    </>
+  )
+}
 
 export const PDF_GLYPHS = {
   // ---- Home / Annotate ▸ text markup ----
@@ -184,14 +195,28 @@ export const PDF_GLYPHS = {
       </>
     ),
   },
-  // Colour: a drop of ink (the colour bar under it is the chosen colour)
+  // Colour of the drawn line: a pencil over a bar of the chosen colour. The bar
+  // is part of the drawing, so the two keep their gap at every size
   drawColor: {
     box: 32,
-    body: () => (
-      <path
-        className="wd-f-paper"
-        d="M16 3.5c4.5 6 9 9.5 9 14.5a9 9 0 0 1-18 0c0-5 4.5-8.5 9-14.5z"
-      />
+    body: (accent) => (
+      <>
+        <g transform="translate(8.5 21.5) rotate(45)">
+          <path
+            className="wd-f-paper"
+            d="M0 0-3.5-6.5v-15a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v15z"
+          />
+          <path d="M-3.5-6.5h7M-3.5-19h7" />
+          <path style={{ fill: 'currentColor', stroke: 'none' }} d="M-1.3-2.4h2.6L0 0z" />
+        </g>
+        <rect
+          x="3.5"
+          y="25.5"
+          width="25"
+          height="4"
+          style={{ fill: accent, stroke: 'var(--pdf-swatch-ring)' }}
+        />
+      </>
     ),
   },
   // Edit Image: Docs' Insert ▸ Pictures (the same picture, full size), a
@@ -228,37 +253,42 @@ export const PDF_GLYPHS = {
     ),
   },
   // ---- Pages ▸ rotate ----
+  // the page, a rotation arrow over the corner it turns towards
   rotateLeft: {
     box: 32,
     body: () => (
       <>
-        <path className="wd-f-paper" d="M11.5 10.5h7l3 3v9h-10z" />
-        <path d="M18.5 10.5v3h3" />
-        <path className="wd-s-blue" d={`${ROT_CCW}${ROT_CCW_HEAD}`} />
+        <Page />
+        <path style={GREY} d="M10.5 11.5h11M14.5 15.5h7" />
       </>
     ),
+    knock: () => <RotateClear d={ROT_CCW} cx={8} />,
+    badge: () => <RotateMark d={ROT_CCW} />,
   },
   rotateRight: {
     box: 32,
     body: () => (
       <>
-        <path className="wd-f-paper" d="M10.5 10.5h7l3 3v9h-10z" />
-        <path d="M17.5 10.5v3h3" />
-        <path className="wd-s-blue" d={`${ROT_CW}${ROT_CW_HEAD}`} />
+        <Page />
+        <path style={GREY} d="M10.5 11.5h11M10.5 15.5h7" />
       </>
     ),
+    knock: () => <RotateClear d={ROT_CW} cx={24} />,
+    badge: () => <RotateMark d={ROT_CW} />,
   },
-  // Rotate all pages: two pages stacked inside the clockwise arrow
+  // Rotate all pages: a second page behind the first, the clockwise arrow
   rotateAll: {
     box: 32,
     body: () => (
       <>
-        <path className="wd-f-paper" d="M9.5 9.5h7l2.5 2.5v8.5h-9.5z" />
-        <path className="wd-f-paper" d="M12.5 12.5h7l2.5 2.5v8.5h-9.5z" />
-        <path d="M19.5 12.5v2.5h2.5" />
-        <path className="wd-s-blue" d={`${ROT_CW}${ROT_CW_HEAD}`} />
+        <path className="wd-f-paper" d="M9.5 25.5h-4v-23h10.5l4 4" />
+        <path className="wd-f-paper" d="M9.5 6.5h10.5l5.5 5.5v17.5h-16z" />
+        <path d="M20 6.5v5.5h5.5" />
+        <path style={GREY} d="M13 15.5h4" />
       </>
     ),
+    knock: () => <RotateClear d={ROT_CW} cx={24} />,
+    badge: () => <RotateMark d={ROT_CW} />,
   },
   // ---- Pages ▸ insert / delete / extract / replace ----
   deletePage: {
@@ -669,7 +699,7 @@ export const PDF_GLYPHS = {
     body: () => (
       <path
         className="wd-f-paper"
-        d="M16 13.5 23.5 6 26 8.5 18.5 16 26 23.5 23.5 26 16 18.5 8.5 26 6 23.5 13.5 16 6 8.5 8.5 6z"
+        d="M16 13.5 25 4.5 27.5 7 18.5 16 27.5 25 25 27.5 16 18.5 7 27.5 4.5 25 13.5 16 4.5 7 7 4.5z"
       />
     ),
   },
@@ -723,7 +753,7 @@ export const PDF_GLYPHS = {
     body: () => (
       <path
         transform="rotate(35 16 16)"
-        d="M20.5 10.5V23a4.5 4.5 0 0 1-9 0V7.5a3 3 0 0 1 6 0v14a1.5 1.5 0 0 1-3 0V10.5"
+        d="M21.5 9.5V24a5.5 5.5 0 0 1-11 0V6a3.75 3.75 0 0 1 7.5 0v16.5a1.75 1.75 0 0 1-3.5 0V9.5"
       />
     ),
   },

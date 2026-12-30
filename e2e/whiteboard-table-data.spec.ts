@@ -144,7 +144,7 @@ test('cells copied from a spreadsheet become a diagram that a later copy updates
 
     // the diagram as a table, on the clipboard and as a file a spreadsheet opens
     await launched.app.evaluate(({ clipboard }) => clipboard.clear())
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     await board.getByRole('button', { name: 'Copy diagram as table' }).click()
     await expect
       .poll(() => launched.app.evaluate(({ clipboard }) => clipboard.readText()))
@@ -154,7 +154,7 @@ test('cells copied from a spreadsheet become a diagram that a later copy updates
     expect(copied).toContain('Warehouse')
     const csv = (
       await downloaded(board, async () => {
-        await board.locator('button[aria-label="Export board"]').click()
+        await board.locator('button[aria-label="Export"]').click()
         await board.getByRole('button', { name: 'Table of the diagram (CSV)' }).click()
       })
     ).toString('utf8')

@@ -13,7 +13,10 @@
 File Word, Excel, PowerPoint e PDF, modificati da te e dalla tua AI, salvati negli stessi formati reali.</p>
 
 <p align="center"><b>Novità:</b> <a href="#voice-control"><b>controllo vocale — come OpenAI Skydive, ma open source</b></a>.<br>
-Pronuncia un comando e GenOffice modifica il file reale, su Mac, Windows e Linux. Sperimentale e disattivato per impostazione predefinita.</p>
+Pronuncia un comando e GenOffice modifica il file reale, su Mac, Windows e Linux. Disattivato per impostazione predefinita.</p>
+
+<p align="center"><b>Novità:</b> <a href="#narrated-video"><b>slide che si presentano da sole — video narrato e cortometraggio</b></a>.<br>
+Una presentazione diventa un video che accompagna chi guarda dall'inizio alla fine, con una voce predefinita o con la tua. Ogni frase resta modificabile.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Pronuncia un comando e GenOffice modifica il file reale, su Mac, Windows e Linux
 <p align="center">
   <a href="#download"><b>Download</b></a> ·
   <a href="#voice-control"><b>Controllo vocale</b></a> ·
+  <a href="#narrated-video"><b>Video narrato</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -79,10 +83,14 @@ formato di origine.
   GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper,
   Cheaper Inference, Atlas Cloud o qualsiasi endpoint compatibile con OpenAI,
   inclusi i server locali.
-- **Parlagli.** Controllo vocale sperimentale, nello spirito di OpenAI Skydive
+- **Parlagli.** Controllo vocale, nello spirito di OpenAI Skydive
   e open source: di' "make a three-slide deck from this" o "undo that" e
   GenOffice modifica il file aperto. Disattivato per impostazione predefinita
   — vedi [Controllo vocale](#voice-control).
+- **Invia il discorso, non solo le slide.** Slides scrive un copione per ogni
+  slide, gli dà voce ed esporta un video con i sottotitoli e un puntatore su
+  ciò di cui si sta parlando — oppure ricompone la presentazione in un
+  cortometraggio. Vedi [Slide che si presentano da sole](#narrated-video).
 - **Scriptabile e pronto per gli agenti.** L'app include una riga di comando
   `genoffice` e uno skill per Claude Code, Codex, Cursor, Gemini CLI, GitHub
   Copilot, OpenCode e Windsurf, così un agente di coding può creare,
@@ -127,17 +135,58 @@ stati inviati alla finestra vocale da uno script.
 | Accesso         | App gratuita; accedi con Genspark o usa i tuoi modelli                   | ChatGPT Pro e Business Premium |
 | Su cosa agisce  | Il documento aperto in GenOffice e altre applicazioni su macOS e Windows | Le applicazioni sul tuo Mac    |
 
-**Sperimentale e disattivato per impostazione predefinita.** Attivalo in
-**Settings › General › Experimental › Voice control**; sulla barra delle
+**Disattivato per impostazione predefinita.** Attivalo in
+**Settings › Voice**; sulla barra delle
 schede compare un pulsante con il microfono. Parla, oppure digita lo stesso
 comando nella finestra vocale. Quando hai effettuato l'accesso a Genspark, la
 tua voce e il comando vengono inviati a Genspark per essere riconosciuti ed
-eseguiti; altrimenti indica i tuoi modelli in **Settings › General › Voice
-control models**. È il modello a decidere come eseguire ogni comando, quindi
+eseguiti; altrimenti indica i tuoi modelli in **Settings › Voice ›
+Voice control models**. È il modello a decidere come eseguire ogni comando, quindi
 la stessa frase non segue sempre lo stesso percorso — di' "undo that" quando
 un passaggio non è quello che intendevi. Per operare su altre applicazioni
 servono i permessi di accessibilità e di registrazione dello schermo del
 sistema; la funzione è disponibile su macOS e Windows.
+
+## <a id="narrated-video"></a>Slide che si presentano da sole — video narrato e cortometraggio
+
+**Una presentazione che invii arriva senza di te. Ora può portarsi dietro anche
+il discorso.** Slides scrive quello che un relatore direbbe su ogni slide, gli
+dà voce frase per frase ed esporta un `.mp4` in cui la presentazione viene
+presentata: i sottotitoli sotto la slide e un puntatore sul grafico, sul numero
+o sulla riga di cui parla ogni frase. Invialo a un cliente prima della call, al
+collega che ha saltato la riunione, oppure pubblicalo — nessuno deve mettersi
+lì a registrare nulla.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Un loop senza audio di GenOffice Slides che crea un video narrato da una presentazione di lancio di otto slide per una macchina per espresso inventata chiamata Brio One: nelle impostazioni della narrazione vengono scelti una voce predefinita, il puntatore a cursore e una musica delicata, una frase del copione di una slide viene riscritta e solo a quella frase viene data di nuovo voce, il video viene esportato, il video finito mostra un cursore che si sposta su ciò di cui parla ogni frase, con la frase come sottotitolo, e un cortometraggio ricavato dalla stessa presentazione mostra i suoi numeri chiave" width="100%">
+
+Tutto ciò che si vede nel loop è una registrazione dell'app; le attese sono
+accelerate e il loop è senza audio.
+
+- **Un copione, non una scatola nera.** Il copione di ogni slide sta accanto
+  alla slide, nel riquadro Script. Riscrivi una frase, aggiungine una, puntala
+  su un altro elemento o chiedi all'AI di riscrivere una slide — viene data di
+  nuovo voce solo alle frasi cambiate.
+- **Una voce predefinita, o la tua.** Scegli una delle voci predefinite in
+  diverse lingue, oppure la voce che hai registrato in **Settings › Voice**.
+  Scegli la velocità, il modo in cui il video indica — un cursore, un riquadro
+  di evidenziazione o un riflettore —, se mostrare i sottotitoli e la musica di
+  sottofondo.
+- **Due tipi di video da una sola presentazione.** Il **video narrato**
+  percorre le slide come le presenteresti tu, per quando conta il contenuto. Il
+  **cortometraggio** ricompone l'intera presentazione in 20-40 secondi di
+  animazione con colonna sonora, per quando la presentazione deve prima
+  guadagnarsi l'attenzione.
+- **Resta una presentazione.** Il copione e la narrazione vengono salvati nel
+  `.pptx`, quindi il file continua ad aprirsi, a essere modificato e a essere
+  presentato come slide.
+
+Entrambi si trovano nella scheda **Video** di Slides: **Create Narrated
+Video**, poi **Export Video**; oppure **Generate short film**. Le voci
+richiedono l'accesso a Genspark, e il cortometraggio è scritto dal modello
+impostato nel pannello AI. Da un terminale o da un agente,
+`genoffice slides narrate deck.pptx` dà voce a una presentazione allo stesso
+modo — vedi [Riga di comando e skill per
+agenti](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -189,7 +238,9 @@ prompt che puoi leggere nel pannello.
 
 **Slide Show → Record** narra la presentazione slide per slide, con pausa e
 ripresa. La narrazione e i tempi di avanzamento automatico che misura vengono
-salvati nel `.pptx`, e PowerPoint li riproduce allo stesso modo.
+salvati nel `.pptx`, e PowerPoint li riproduce allo stesso modo. Se invece vuoi
+che la presentazione venga narrata al posto tuo, vedi [Slide che si presentano
+da sole](#narrated-video).
 
 ### 4 · PDF — modifica il testo dei PDF sul posto, converti PDF in Word in locale
 

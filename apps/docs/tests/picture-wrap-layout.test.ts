@@ -8,7 +8,7 @@ import { parseDocx, saveDocx, type Run } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { WRAP_OPTIONS } from '../src/renderer/components/ContextMenu'
-import { arrangeStateOf } from '../src/renderer/editor/arrange-target'
+import { arrangeStateOf, wrapModeOf, wrapOnItsSide } from '../src/renderer/editor/arrange-target'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { setFloatingWrap } from '../src/renderer/editor/floating-z-order'
@@ -86,22 +86,26 @@ describe('Wrap Text menu', () => {
   it('lists Tight and Through after Square, as Word does, for pictures only', () => {
     expect(WRAP_OPTIONS.map((o) => o.value)).toEqual([
       null,
-      'square-left',
-      'square-right',
-      'tight-left',
-      'tight-right',
-      'through-left',
-      'through-right',
+      'square',
+      'tight',
+      'through',
       'topBottom',
       'behind',
       'front',
     ])
     expect(WRAP_OPTIONS.filter((o) => o.picturesOnly).map((o) => o.value)).toEqual([
-      'tight-left',
-      'tight-right',
-      'through-left',
-      'through-right',
+      'tight',
+      'through',
     ])
+  })
+
+  it('keeps the picture on its side when the mode changes, and starts a new one on the left', () => {
+    const at = (wrap: string | null, posH: string | null = null) => ({ wrap, posH })
+    expect(wrapOnItsSide('tight', at('square-right'))).toBe('tight-right')
+    expect(wrapOnItsSide('square', at('through-left', 'right'))).toBe('square-left')
+    expect(wrapOnItsSide('square', at('front', 'right'))).toBe('square-right')
+    expect(wrapOnItsSide('through', at(null))).toBe('through-left')
+    expect(wrapOnItsSide('behind', at('square-right'))).toBe('behind')
   })
 
   it('names the wrap of a picture the file already wraps tight', async () => {
@@ -111,7 +115,7 @@ describe('Wrap Text menu', () => {
       wrap: 'tight-left',
     })
     expect(
-      WRAP_OPTIONS.filter((o) => o.value === arrangeStateOf(run.editor, null).wrap),
+      WRAP_OPTIONS.filter((o) => o.value === wrapModeOf(arrangeStateOf(run.editor, null).wrap)),
     ).toHaveLength(1)
     run.editor.destroy()
     const block = await open(

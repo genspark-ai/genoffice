@@ -46,4 +46,9 @@ describe('documentSkeleton', () => {
   it('ends with a newline, so appending to it does not join lines', () => {
     expect(documentSkeleton('en').endsWith('\n')).toBe(true)
   })
+
+  it('starts with the markup it is given, dollar signs included', () => {
+    expect(documentSkeleton('en')).toContain('<body></body>')
+    expect(documentSkeleton('en', "<p>$& $'</p>")).toContain("<body>\n<p>$& $'</p>\n  </body>")
+  })
 })

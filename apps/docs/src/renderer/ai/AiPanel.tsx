@@ -1953,7 +1953,6 @@ export function AiPanel({
           onFocus={(qid) => onQueueFocus?.(qid)}
         />
         <GensparkComposer
-          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

@@ -120,6 +120,7 @@ function TextTools(p: Props) {
           className={`hx-float-btn${colorOpen ? ' on' : ''}`}
           data-tip={t('color')}
           aria-label={t('color')}
+          aria-haspopup="dialog"
           aria-expanded={colorOpen}
           onMouseDown={stop}
           onClick={() => setColorOpen((v) => !v)}
@@ -128,6 +129,7 @@ function TextTools(p: Props) {
         </button>
         {colorOpen && (
           <ColorPop
+            label={t('color')}
             popRef={popRef}
             track={`${p.left}:${p.top}`}
             anchor={colorRef.current}

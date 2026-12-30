@@ -26,6 +26,8 @@ export const COLOR_NAME_KEYS: Record<string, StringKey> = {
 }
 
 interface PopProps {
+  /** the popover's accessible name: the control it belongs to */
+  label: string
   /** current #rrggbb, '' when unset / transparent */
   value: string
   /** show the "None" button (emits null) */
@@ -76,6 +78,8 @@ export function ColorPop(p: PopProps) {
         else if (p.popRef) p.popRef.current = el
       }}
       className="hx-color-pop"
+      role="dialog"
+      aria-label={p.label}
       style={pos}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -135,6 +139,7 @@ export function ColorField(p: FieldProps) {
           type="button"
           className="gs-dd-btn"
           aria-label={p.label}
+          aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
@@ -157,6 +162,7 @@ export function ColorField(p: FieldProps) {
       </label>
       {open && (
         <ColorPop
+          label={p.label}
           popRef={popRef}
           anchor={btnRef.current}
           value={p.value}

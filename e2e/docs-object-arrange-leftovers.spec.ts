@@ -263,7 +263,9 @@ test('Auto Crop trims a picture the file already crops inside the part the crop 
   try {
     const { app } = launched
     const page = await waitForPageWithUrl(app, '://docs/')
-    const img = page.locator('.doc-page[contenteditable="true"] img').first()
+    const img = page
+      .locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)')
+      .first()
     await expect(img).toBeVisible({ timeout: 30_000 })
     await img.click({ button: 'right' })
     const item = page.locator('.ctx-menu .ctx-item', { hasText: /^Auto Crop$/ })
@@ -347,24 +349,23 @@ test('Auto Crop on a picture drawn from an SVG part writes the crop and leaves b
   try {
     const { app } = launched
     const page = await waitForPageWithUrl(app, '://docs/')
-    const img = page.locator('.doc-page[contenteditable="true"] img').first()
+    const img = page
+      .locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)')
+      .first()
     await expect(img).toBeVisible({ timeout: 30_000 })
     await expect(img).toHaveAttribute('src', /^data:image\/svg\+xml/)
     await img.click({ button: 'right' })
     const item = page.locator('.ctx-menu .ctx-item', { hasText: /^Auto Crop$/ })
     await expect(item).toBeEnabled()
     await item.click()
-    // a window on the red box at the scale it was shown, over the same SVG at its old size
-    const shownAt = async (selector: string) => {
-      const box = await page
-        .locator(`.doc-page[contenteditable="true"] ${selector}`)
-        .first()
-        .boundingBox()
-        .catch(() => null)
+    // a window on the red box at the scale it was shown, over the same SVG
+    const shown = async () => {
+      const box = await img.boundingBox().catch(() => null)
       return box ? [Math.round(box.width), Math.round(box.height)] : null
     }
-    await expect.poll(() => shownAt('.doc-img-crop')).toEqual([40, 30])
-    expect(await shownAt('.doc-img-crop img')).toEqual([160, 60])
+    const window = /object-view-box: inset\(16\.667% 37\.5% 33\.333%\)/
+    await expect.poll(shown).toEqual([40, 30])
+    await expect(img).toHaveAttribute('style', window)
     await expect(img).toHaveAttribute('src', /^data:image\/svg\+xml/)
     await page.screenshot({ path: test.info().outputPath('auto-cropped-vector.png') })
 
@@ -397,7 +398,8 @@ test('Auto Crop on a picture drawn from an SVG part writes the crop and leaves b
         svgBlip: true,
       })
     // the file read back shows the same window
-    await expect.poll(() => shownAt('.doc-img-crop')).toEqual([40, 30])
+    await expect.poll(shown).toEqual([40, 30])
+    await expect(img).toHaveAttribute('style', window)
   } finally {
     await closeAndSaveVideo(launched, VIDEO)
     rmSync(dir, { recursive: true, force: true })

@@ -1,5 +1,5 @@
 export const zh = {
-  windowTitle: '语音控制（实验性）',
+  windowTitle: '语音控制',
   takeoverBadge: '语音控制正在操作 · 按 Esc 停止',
   takeoverPaused: '你在操作，语音控制先等着 · 按 Esc 停止',
   micTurnOn: '开启麦克风',
@@ -13,11 +13,11 @@ export const zh = {
   micOffState: '麦克风已关，点击开启',
   noDocument: '没有打开的文档',
   fastNotReady:
-    '快速处理模型还没有设置好。请登录 Genspark，或到 设置 \u203a 通用 \u203a 语音控制模型 里填写。',
+    '快速处理模型还没有设置好。请登录 Genspark，或到 设置 \u203a 语音 \u203a 语音控制模型 里填写。',
   asrNotReady:
-    '语音识别还没有设置好，目前只能输入文字指令。请登录 Genspark，或到 设置 \u203a 通用 \u203a 语音控制模型 里填写。',
+    '语音识别还没有设置好，目前只能输入文字指令。请登录 Genspark，或到 设置 \u203a 语音 \u203a 语音控制模型 里填写。',
   ttsNotReady:
-    '语音播报还没有设置好，回复只显示文字。请登录 Genspark，或到 设置 \u203a 通用 \u203a 语音控制模型 里填写。',
+    '语音播报还没有设置好，回复只显示文字。请登录 Genspark，或到 设置 \u203a 语音 \u203a 语音控制模型 里填写。',
   micDenied: '麦克风权限被拒绝。',
   micMissing: '没有找到麦克风。请接上麦克风后重试。',
   micBusy: '无法打开麦克风，可能正被其他应用占用。',
@@ -34,6 +34,7 @@ export const zh = {
   send: '发送',
   stop: '停止当前任务',
   clear: '清空对话',
+  openSettings: '语音控制设置',
   stopped: '已停止。',
   done: '已完成。',
   nothingDone: '没有做任何修改，换个说法再试一次。',
@@ -83,4 +84,33 @@ export const zh = {
   notes: '需要记住的事',
   notesHint:
     '每条指令都会照着做：怎么称呼你、用什么语言回答、习惯用哪些应用。说“记住……”也能用语音加一条。',
+  ownVoice: '我的声音',
+  ownVoiceDesc:
+    '朗读下面这段话录一段音，Genspark 会据此生成你自己的声音，可用于语音回复和幻灯片讲解配音。',
+  ownVoiceReady: '你的声音已就绪，可用于语音回复和幻灯片讲解配音。',
+  ownVoiceLost: '你的声音已经失效，相关功能暂时改用默认声音。请重新录制。',
+  ownVoiceSignIn: '登录 Genspark 后可以录制自己的声音。',
+  ownVoiceUse: '用我的声音播报回复',
+  ownVoiceCurrent: '当前声音',
+  ownVoiceListen: '试听',
+  ownVoiceStopListening: '停止试听',
+  ownVoiceReplace: '重新录制',
+  ownVoiceDelete: '删除',
+  ownVoiceReadThis: '请在安静的地方，用平常的语速朗读：',
+  ownVoiceScript:
+    '大家好，很高兴认识你们。我平时喜欢读书和散步，也喜欢和朋友一起喝咖啡聊天。今天天气不错，阳光很好，街上的人比昨天多了一些。下午三点我有一个会议，结束以后打算去超市买些水果和牛奶。希望你今天过得愉快，我们下次再见。',
+  ownVoiceNew: '录制新的声音',
+  ownVoiceCost: '只能使用你本人的声音。生成声音会消耗 Genspark 积分。',
+  ownVoiceRecord: '开始录音',
+  ownVoiceLanguage: '朗读语言',
+  ownVoiceRecording: '正在录音 {seconds} 秒',
+  ownVoiceStop: '停止录音',
+  ownVoiceSample: '录音已就绪',
+  ownVoiceMaking: '正在生成你的声音…',
+  ownVoiceAgain: '重录',
+  ownVoiceMake: '生成我的声音',
+  ownVoiceTooShort: '录音太短，至少需要 10 秒。',
+  ownVoiceBadFile: '无法读取这段音频。',
+  ownVoiceNoPreview: '暂时无法试听，请稍后再试。',
+  ownVoicePreviewText: '你好，这是我的声音，听起来像我吗？',
 }

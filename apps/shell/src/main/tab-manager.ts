@@ -53,7 +53,11 @@ import {
   setActiveSlidesWebContents,
   slidesIsDirty,
 } from '../../../slides/src/main/slides-main'
-import { rendererUrl, safeExternalUrl } from '@genoffice/electron-utils'
+import {
+  paintThemeSurfaceWhileLoading,
+  rendererUrl,
+  safeExternalUrl,
+} from '@genoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
 import { mostRecentlyActive } from './whiteboard-insert'
@@ -93,6 +97,8 @@ interface TabRecord {
   dormant?: boolean
   /** file open waiting for the new WebContentsView to paint before it replaces the old one */
   loading?: boolean
+  /** `view` is not a child of the window yet (its page is still loading) */
+  unattached?: boolean
 }
 
 const HOME_ID = 'home'
@@ -127,7 +133,7 @@ export class TabManager {
   private spareSheetsView: WebContentsView | null = null
   private spareSheetsAttached = false
   private spareSheetsTimer: ReturnType<typeof setTimeout> | null = null
-  /** a file-backed Docs tab waiting for its renderer's first paint (issue #3457) */
+  /** a file-backed Docs tab waiting for its renderer's first paint */
   private pendingDocsReveal: {
     tabId: string
     wcId: number
@@ -423,7 +429,7 @@ export class TabManager {
       aiContent?: AiDocContent
       resultDoc?: ResultDoc
       afterTabId?: string
-      /** hold the previous view visible until this renderer paints (OS file drops, #3457) */
+      /** hold the previous view visible until this renderer paints (OS file drops) */
       deferReveal?: boolean
     },
   ): string {
@@ -432,7 +438,8 @@ export class TabManager {
     if (options?.newBlank) markDocsNewBlank(view.webContents.id)
     if (options?.aiContent) queueDocsAiContent(view.webContents.id, options.aiContent)
     if (options?.resultDoc) queueDocsResultDoc(view.webContents.id, options.resultDoc)
-    this.shellWindow.contentView.addChildView(view)
+    const deferReveal = !!openPath && !!options?.deferReveal
+    if (!deferReveal) this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
     const afterTabId = options?.afterTabId
@@ -447,24 +454,28 @@ export class TabManager {
       view,
       title: openPath ? basename(openPath) : this.untitled('docs', 'GenOffice Docs'),
       filePath: openPath,
-      ...(openPath && options?.deferReveal ? { loading: true } : {}),
+      ...(deferReveal ? { loading: true, unattached: true } : {}),
     })
-    if (openPath && options?.deferReveal) {
+    if (deferReveal) {
       // Opening a file from the OS (drop / File > Open) creates a brand-new
       // WebContentsView. Showing it before its first paint flashes a blank
       // white screen, so keep the previous view on screen and reveal this one
-      // as soon as the Docs renderer says it has painted (issue #3457).
-      // A multi-file drop calls this once per file: cancel the previous
-      // pending reveal so its loading flag and fallback timer do not leak.
+      // as soon as the Docs renderer says it has painted. Until then the
+      // previous tab stays the active one: resize, focus, menus and sleep all
+      // follow activeId and must keep meaning the document on screen.
       this.cancelPendingDocsReveal()
-      this.activeId = id
+      // attached only once loaded, so it cannot take keyboard focus (see the
+      // sheets spare)
+      view.webContents.once('did-finish-load', () => {
+        const tab = this.tabs.find((t) => t.view === view)
+        if (tab && !this.shellWindow.isDestroyed()) this.attachView(tab)
+      })
       const wcId = view.webContents.id
       this.pendingDocsReveal = {
         tabId: id,
         wcId,
         timer: setTimeout(() => this.revealReadyTab(wcId), 8000),
       }
-      this.refreshActiveTargets()
       this.onChanged()
       return id
     }
@@ -472,16 +483,20 @@ export class TabManager {
     return id
   }
 
+  private attachView(tab: TabRecord): void {
+    if (!tab.unattached || !tab.view) return
+    delete tab.unattached
+    this.shellWindow.contentView.addChildView(tab.view)
+    tab.view.setVisible(false)
+    const bounds = this.contentBounds()
+    if (isSettledRect(bounds)) tab.view.setBounds(bounds)
+  }
+
   /** Reveal a file-backed Docs tab once its renderer has painted; no-op if the
    *  user already switched away or the fallback timer fired first. */
   revealReadyTab(wcId: number): void {
     const pending = this.pendingDocsReveal
-    if (!pending || pending.wcId !== wcId) return
-    clearTimeout(pending.timer)
-    this.pendingDocsReveal = null
-    const tab = this.tabs.find((t) => t.id === pending.tabId)
-    if (!tab || tab.view === null) return
-    delete tab.loading
+    if (!pending || pending.wcId !== wcId || this.shellWindow.isDestroyed()) return
     this.activateTab(pending.tabId)
   }
 
@@ -687,12 +702,12 @@ export class TabManager {
   }
 
   activateTab(id: string): void {
-    if (this.pendingDocsReveal && this.pendingDocsReveal.tabId !== id) {
-      this.cancelPendingDocsReveal()
-    }
+    // activating the tab already on screen is not a switch away
+    if (id !== this.activeId) this.cancelPendingDocsReveal()
     const target = this.tabs.find((t) => t.id === id)
     if (!target) return
     if (target.dormant) this.reviveTab(target)
+    this.attachView(target)
     const now = Date.now()
     const previous = this.tabs.find((t) => t.id === this.activeId)
     if (previous) previous.lastActiveAt = now
@@ -960,7 +975,7 @@ export class TabManager {
     }
     if (removed.view) {
       removed.view.setVisible(false)
-      this.shellWindow.contentView.removeChildView(removed.view)
+      if (!removed.unattached) this.shellWindow.contentView.removeChildView(removed.view)
       destroyView(removed.kind, removed.view)
     }
   }
@@ -995,7 +1010,8 @@ export class TabManager {
     tab.view = null
     tab.dormant = true
     view.setVisible(false)
-    this.shellWindow.contentView.removeChildView(view)
+    if (!tab.unattached) this.shellWindow.contentView.removeChildView(view)
+    delete tab.unattached
     destroyView(tab.kind, view)
     this.onChanged()
     return true
@@ -1005,6 +1021,7 @@ export class TabManager {
     return (
       tab.id !== this.activeId &&
       this.isLive(tab) &&
+      !tab.loading &&
       !tab.pinned &&
       !tab.present &&
       !!tab.filePath &&
@@ -1108,7 +1125,7 @@ export class TabManager {
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const view = tab.view
     view.setVisible(false)
-    this.shellWindow.contentView.removeChildView(view)
+    if (!tab.unattached) this.shellWindow.contentView.removeChildView(view)
     if (this.activeId === id) {
       const fallback = this.tabs[idx - 1] ?? this.tabs[0]
       this.activateTab(fallback.id)
@@ -1307,6 +1324,7 @@ function createHelpView(): WebContentsView {
       backgroundThrottling: false,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
   view.webContents.setWindowOpenHandler(({ url }) => {
     const target = safeExternalUrl(url)
     if (target) void shell.openExternal(target)

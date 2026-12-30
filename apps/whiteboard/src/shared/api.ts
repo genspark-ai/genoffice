@@ -39,6 +39,8 @@ export interface Snapshot {
   aiPictures?: boolean
   // objects copied on some board are waiting to be pasted
   copied?: boolean
+  // no editor: the pages are drawn and handed back as pictures
+  headless?: boolean
 }
 /** Objects copied on a board: `picked` are the ids that were selected, `own` that it was this board. */
 export interface CopiedObjects {
@@ -63,6 +65,8 @@ export interface WhiteboardApi {
   onAutoSaveDefaultChanged(listener: (value: AutoSaveDefault) => void): () => void
   /** one sheet for each picture */
   exportPdf(sheets: PdfSheet[]): Promise<Uint8Array<ArrayBuffer>>
+  // a board opened without an editor: a sheet for each of its pages, or why there are none
+  headlessDrawn(result: { sheets?: PdfSheet[]; error?: string }): void
   // the board as the main process last received it, as a Visio drawing
   // `only` keeps the drawing to those objects
   exportVisio(only?: string[]): Promise<Uint8Array<ArrayBuffer>>
@@ -102,6 +106,7 @@ export const WHITEBOARD_CHANNELS = {
   save: 'whiteboard:save',
   autoSave: 'whiteboard:auto-save',
   exportPdf: 'whiteboard:export-pdf',
+  headlessDrawn: 'whiteboard:headless-drawn',
   exportVisio: 'whiteboard:export-visio',
   insertPicture: 'whiteboard:insert-picture',
   copyPicture: 'whiteboard:copy-picture',
@@ -133,6 +138,10 @@ export interface WhiteboardAiApi {
   onPanelPrefsChanged(listener: (prefs: AiPanelPrefs) => void): () => void
   gskStatus(): Promise<{ loggedIn: boolean }>
   gskLogin(): Promise<void>
+  /** the installed skills, for the message box's add menu */
+  skillsList(): Promise<{ name: string; description: string }[]>
+  skillText(name: string): Promise<string>
+  openSkillsSettings(): Promise<void>
   openModelSettings(): Promise<void>
   stream(request: AiStreamRequest): Promise<void>
   cancel(requestId: string): Promise<void>
@@ -154,4 +163,7 @@ export const AI_CHANNELS = {
   stream: 'ai:stream',
   chunk: 'ai:stream-chunk',
   cancel: 'ai:stream-cancel',
+  skillsList: 'ai:skills-list',
+  skillText: 'ai:skill-text',
+  skillsSettings: 'ai:open-skills-settings',
 } as const

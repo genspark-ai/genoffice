@@ -23,7 +23,8 @@ const DOMAINS: readonly GuideDomain[] = ['slides', 'docs', 'sheets', 'whiteboard
 export const guideCommand: CommandDef = {
   name: 'guide',
   summary: 'Print the op reference and design guides an agent needs before writing ops or specs.',
-  usage: 'guide <slides|docs|sheets|whiteboard> [group|op|design|spec] [--index] [--fingerprint]',
+  usage:
+    'guide <slides|docs|sheets|whiteboard> [group|op|design|spec|narration] [--index] [--fingerprint]',
   options: [
     { name: 'index', description: 'one-line signature of every op instead of a group guide' },
     {
@@ -49,7 +50,7 @@ export const guideCommand: CommandDef = {
         },
       )
     }
-    if (domain === 'slides' && (topic === 'design' || topic === 'spec')) {
+    if (domain === 'slides' && (topic === 'design' || topic === 'spec' || topic === 'narration')) {
       const { SLIDES_GUIDES } = await import('@genoffice/pipelines/slides')
       return { summary: SLIDES_GUIDES[topic].content }
     }
@@ -132,6 +133,7 @@ async function load(
         docs.opGuideCatalog(),
         '',
         'Building a new deck: `genoffice guide slides design` (the staged workflow: deck style, outline, one page file at a time, build, QC) and `genoffice guide slides spec` (the outline and page spec JSON for `genoffice slides check` and `genoffice create --type pptx --spec`).',
+        "Narrating a deck: `genoffice guide slides narration` (writing each slide's script, linking sentences to elements, pacing, voicing).",
         '',
         'Every op: { "op": "<name>", "target": { "slide": <index|"s_n">, "el"?: "e_*" }, ...fields }.',
         'Units are EMU (914400 per inch; suffixes in/cm/mm/pt/px accepted); font sizes are pt. `genoffice slides read <file>` lists ids and geometry.',

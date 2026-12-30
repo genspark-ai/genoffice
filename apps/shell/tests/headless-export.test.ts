@@ -43,6 +43,7 @@ function stubExporters(): { exporters: HeadlessExporters; calls: string[] } {
       slides: make('slides'),
       markdown: make('markdown'),
       html: make('html'),
+      whiteboard: make('whiteboard'),
     },
   }
 }
@@ -144,6 +145,7 @@ describe('runHeadlessExport', () => {
     ['/a.pptx', 'slides'],
     ['/a.md', 'markdown'],
     ['/a.html', 'html'],
+    ['/a.board', 'whiteboard'],
   ])('routes %s to the %s exporter', async (input, module) => {
     const { exporters, calls } = stubExporters()
     await runHeadlessExport(request(input), exporters, fsWith([input, '/out', '/out/a.pdf']))

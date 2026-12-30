@@ -70,6 +70,23 @@ describe('slides double-click action', () => {
     })
   })
 
+  it('treats a shape filled with a picture as a picture until it holds text', () => {
+    const fill = { kind: 'image' }
+    const editable = { ...topLevel, editable: true }
+    const pane = { kind: 'openTab', tab: 'shapeFormat', formatPane: true }
+    expect(dblClickActionFor(node({ type: 'shape', fill }), editable)).toEqual(pane)
+    expect(
+      dblClickActionFor(node({ type: 'shape', fill }), { ...editable, insideGroup: true }),
+    ).toEqual(pane)
+    const text = { lines: [{ runs: [{ text: 'Caption' }] }] }
+    expect(dblClickActionFor(node({ type: 'shape', fill, text }), editable)).toEqual({
+      kind: 'editText',
+    })
+    expect(dblClickActionFor(node({ type: 'shape', fill: { kind: 'solid' } }), editable)).toEqual({
+      kind: 'editText',
+    })
+  })
+
   it('opens Table Design when the double-click misses every cell', () => {
     expect(dblClickActionFor(node({ type: 'table' }), { ...topLevel, hitCell: false })).toEqual({
       kind: 'openTab',

@@ -692,15 +692,17 @@ describe('style conversion', () => {
     expect(toNeutralStyle({ va: null })).toEqual({ vertAlign: null })
     expect(fromNeutralStyle({ vertAlign: 'subscript' })).toEqual({ va: 2 })
     expect(fromNeutralStyle({ vertAlign: null })).toEqual({ va: null })
-    expect(toNeutralStyle({ tr: { a: 45 } })).toEqual({ textRotation: 45 })
-    expect(toNeutralStyle({ tr: { a: -45 } })).toEqual({ textRotation: 135 })
+    expect(toNeutralStyle({ tr: { a: -45 } })).toEqual({ textRotation: 45 })
+    expect(toNeutralStyle({ tr: { a: 45 } })).toEqual({ textRotation: 135 })
     expect(toNeutralStyle({ tr: { a: 0, v: 1 } })).toEqual({ textRotation: 255 })
     expect(toNeutralStyle({ tr: null })).toEqual({ textRotation: 0 })
     expect(toNeutralStyle({ ul: { s: 1, t: 10 } })).toEqual({
       underline: true,
       underlineStyle: 'double',
     })
-    expect(fromNeutralStyle({ textRotation: 135 })).toEqual({ tr: { a: -45 } })
+    expect(fromNeutralStyle({ textRotation: 135 })).toEqual({ tr: { a: 45 } })
+    for (const textRotation of [1, 45, 90, 91, 135, 180, 255])
+      expect(toNeutralStyle(fromNeutralStyle({ textRotation }))).toEqual({ textRotation })
     expect(fromNeutralStyle({ textRotation: 255 })).toEqual({ tr: { a: 0, v: 1 } })
     expect(fromNeutralStyle({ textRotation: 0 })).toEqual({ tr: null })
     expect(fromNeutralStyle({ underline: true, underlineStyle: 'double' })).toEqual({

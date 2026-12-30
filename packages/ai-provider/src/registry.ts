@@ -12,7 +12,12 @@ import type { AiProviderConfig, AiProviderId, AiProviderMeta } from './types'
 
 /** The shipped model-family guesses live in ./model-heuristics; re-exported for callers. */
 export { normalizeBaseUrl } from './url-compose'
-export { modelEchoesReasoning, modelHasFixedSampling, modelLacksVision } from './model-heuristics'
+export {
+  isUnsupportedImageInputError,
+  modelEchoesReasoning,
+  modelHasFixedSampling,
+  modelLacksVision,
+} from './model-heuristics'
 
 /** Wire protocols every provider maps onto, including the official Codex app-server bridge. */
 export type AiProtocol =

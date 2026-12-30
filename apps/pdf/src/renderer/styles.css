@@ -100,7 +100,6 @@
   --pdf-shadow-toast: 0 4px 16px rgb(0 0 0 / 25%);
   --pdf-shadow-page: 0 1px 4px rgb(0 0 0 / 18%);
   --pdf-shadow-pin: 0 1px 4px rgb(0 0 0 / 30%);
-  --pdf-shadow-drop: 0 6px 20px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 8%);
 }
 
 [data-theme='dark'] {
@@ -854,11 +853,21 @@ button {
   transform: translateX(-50%);
   display: flex;
   gap: 2px;
-  padding: 4px;
+  padding: 5px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: var(--pdf-shadow-popup);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
+}
+
+.pdf-del-popup .pdf-opacity-menu button {
+  padding: 6px 9px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.pdf-del-popup .pdf-opacity-menu button.active {
+  background: var(--active-bg);
 }
 
 /* ── Transient toast (deleted annotation + undo) ── */
@@ -2486,6 +2495,27 @@ button {
   max-width: 130px;
 }
 
+/* the font list wears the ribbon menus' look; .gs-dd in each selector outranks
+   the dialog lists' rules .gs-controls brings (dialog.css loads later) */
+.pdf-textedit-bar.gs-controls .gs-dd .gs-dd-pop {
+  padding: 5px;
+  border-color: var(--border-strong);
+  border-radius: 6px;
+}
+
+.pdf-textedit-bar.gs-controls .gs-dd .gs-dd-item {
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.pdf-textedit-bar.gs-controls .gs-dd .gs-dd-item.active {
+  background: var(--hover);
+}
+
+.pdf-textedit-bar.gs-controls .gs-dd .gs-dd-item.selected {
+  background: var(--active-bg);
+}
+
 .pdf-textedit-toggle {
   display: inline-flex;
   align-items: center;
@@ -2780,61 +2810,39 @@ button {
      ribbon-body scroll clip while still tracking its trigger. */
   position: fixed;
   position-anchor: --rb-drop-wrap;
-  top: calc(anchor(bottom) + 6px);
+  top: calc(anchor(bottom) + 4px);
   left: anchor(left);
   position-try-fallbacks: flip-inline;
   position-visibility: anchors-visible;
   z-index: 60;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: var(--pdf-shadow-drop);
-  padding: 8px;
 }
 
-/* Plain command list inside a ribbon dropdown (converter menu) */
-.rb-menu {
-  display: flex;
-  flex-direction: column;
-  min-width: 148px;
-  padding: 4px;
-}
-
-.rb-menu button {
-  border: none;
-  background: none;
-  text-align: left;
-  font-size: 12.5px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--text);
+/* The menus' panel and rows are @genoffice/ui/ribbon-menu.css */
+.rb-icon-menu > button {
   white-space: nowrap;
 }
 
-.rb-menu button:hover:not(:disabled) {
-  background: var(--hover);
+/* a one-click AI action's glyph, in the AI brand colour */
+.rb-icon-menu .rb-menu-glyph {
+  width: 16px;
+  height: 16px;
+  color: var(--color-brand-secondary);
 }
 
-.rb-menu button:disabled {
-  opacity: 0.4;
-  cursor: default;
+.rb-icon-menu .rb-menu-glyph > svg {
+  width: 16px;
+  height: 16px;
 }
 
-.rb-menu .rb-width-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.rb-menu .rb-width-item.active {
-  background: var(--accent-soft);
+/* Thickness: the check, a sample of the line, its width */
+.rb-icon-menu > .rb-width-item {
+  grid-template-columns: 16px 64px minmax(0, 1fr);
 }
 
 .rb-width-line {
   width: 64px;
   border-radius: 4px;
-  background: currentcolor;
+  background: var(--text);
 }
 
 .pdf-page-menu-check {
@@ -2845,23 +2853,21 @@ button {
   flex: none;
 }
 
-.rb-menu-sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--border);
-}
-
 /* Shared color picker anchored to a ribbon trigger: the .rb-drop rules give it
    the fixed anchor positioning; drop the popover's own right-pin so the two
    inset systems don't fight (matters in RTL) */
-/* Ribbon-anchored variant: .rb-drop supplies the anchor positioning; strip its
-   panel chrome so only the shared picker's own chrome shows. */
 .rb-drop.pdf-color-popover {
   right: auto;
-  padding: 0;
-  border: none;
-  background: none;
-  box-shadow: none;
+}
+
+/* the picker's panel takes the ribbon menus' corners and shadow */
+.pdf-color-popover .gcp-palette {
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
+}
+
+.pdf-color-popover .gcp-palette.gcp-palette .gcp-more {
+  border-radius: 0 0 5px 5px;
 }
 
 /* ── Link annotation hit areas ── */
@@ -4242,24 +4248,6 @@ button {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
-}
-
-/* ---- menus opened from the band: Docs' 16px glyph + name rows ---- */
-.rb-menu.rb-menu-glyphs button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rb-menu .rb-menu-glyph {
-  display: inline-flex;
-  width: 16px;
-  height: 16px;
-}
-
-.rb-menu .rb-menu-glyph > svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* ---- the page / zoom block ----

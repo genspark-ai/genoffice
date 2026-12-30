@@ -13,7 +13,10 @@
 Fail Word, Excel, PowerPoint dan PDF, disunting oleh anda dan AI anda, disimpan semula dalam format sebenar.</p>
 
 <p align="center"><b>Baharu:</b> <a href="#voice-control"><b>kawalan suara — seperti OpenAI Skydive, tetapi sumber terbuka</b></a>.<br>
-Sebut satu arahan dan ia menyunting fail sebenar, pada Mac, Windows dan Linux. Eksperimen, dan dimatikan secara lalai.</p>
+Sebut satu arahan dan ia menyunting fail sebenar, pada Mac, Windows dan Linux. Dimatikan secara lalai.</p>
+
+<p align="center"><b>Baharu:</b> <a href="#narrated-video"><b>slaid yang membentangkan dirinya sendiri — video bernarasi dan filem pendek</b></a>.<br>
+Deck menjadi video yang membimbing penonton melaluinya, dengan suara pratetap atau suara anda sendiri. Setiap ayat kekal boleh disunting.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Sebut satu arahan dan ia menyunting fail sebenar, pada Mac, Windows dan Linux. E
 <p align="center">
   <a href="#download"><b>Muat Turun</b></a> ·
   <a href="#voice-control"><b>Kawalan suara</b></a> ·
+  <a href="#narrated-video"><b>Video bernarasi</b></a> ·
   <a href="#skills"><b>Skill</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -81,10 +85,15 @@ format sumber.
   OpenAI, Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral,
   OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud, atau mana-mana
   titik akhir yang serasi dengan OpenAI, termasuk pelayan setempat.
-- **Bercakap dengannya.** Kawalan suara eksperimen, dalam semangat OpenAI
+- **Bercakap dengannya.** Kawalan suara, dalam semangat OpenAI
   Skydive dan bersumber terbuka: sebut "make a three-slide deck from this"
   atau "undo that" dan GenOffice menyunting fail yang sedang dibuka. Dimatikan
   secara lalai — lihat [Kawalan suara](#voice-control).
+- **Hantar pembentangannya, bukan sekadar slaid.** Slides menulis skrip untuk
+  setiap slaid, menyuarakannya, dan mengeksport video dengan sari kata serta
+  penunjuk pada perkara yang sedang diperkatakan — atau menggubah semula deck
+  itu menjadi filem pendek. Lihat
+  [Slaid yang membentangkan dirinya sendiri](#narrated-video).
 - **Boleh dijalankan melalui skrip dan sedia untuk agen.** Aplikasi ini
   disertakan dengan baris arahan `genoffice` dan skill untuk Claude Code,
   Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode dan Windsurf, jadi agen
@@ -130,17 +139,54 @@ suara oleh satu skrip.
 | Akses                    | Aplikasi percuma; log masuk dengan Genspark atau gunakan model anda sendiri   | ChatGPT Pro dan Business Premium  |
 | Apa yang dikendalikannya | Dokumen yang dibuka dalam GenOffice, dan aplikasi lain pada macOS dan Windows | Aplikasi pada Mac anda            |
 
-**Eksperimen, dan dimatikan secara lalai.** Hidupkannya di bawah **Settings ›
-General › Experimental › Voice control**; butang mikrofon muncul pada bar tab.
+**Dimatikan secara lalai.** Hidupkannya di bawah **Settings › Voice**; butang mikrofon muncul pada bar tab.
 Bercakap, atau taip arahan yang sama ke dalam tetingkap suara. Apabila anda
 log masuk ke Genspark, pertuturan dan arahan anda dihantar ke Genspark untuk
 dikenali dan dilaksanakan; jika tidak, isikan model anda sendiri di bawah
-**Settings › General › Voice control models**. Model yang menentukan cara
+**Settings › Voice › Voice control models**. Model yang menentukan cara
 melaksanakan setiap arahan, jadi ayat yang sama tidak semestinya melalui
 laluan yang sama — sebut "undo that" apabila sesuatu langkah bukan seperti
 yang anda maksudkan. Mengendalikan aplikasi lain memerlukan kebenaran
 kebolehcapaian dan rakaman skrin daripada sistem, dan tersedia pada macOS dan
 Windows.
+
+## <a id="narrated-video"></a>Slaid yang membentangkan dirinya sendiri — video bernarasi dan filem pendek
+
+**Deck yang anda hantar tiba tanpa anda. Kini ia boleh membawa pembentangannya
+sekali.** Slides menulis apa yang akan diperkatakan oleh pembentang pada
+setiap slaid, menyuarakannya ayat demi ayat, dan mengeksport `.mp4` yang
+membentangkan deck itu: sari kata di bawah slaid, dan penunjuk pada carta,
+angka atau baris yang dimaksudkan oleh setiap ayat. Hantar kepada pelanggan
+sebelum panggilan, kepada rakan sekerja yang terlepas mesyuarat, atau
+siarkannya — tiada sesiapa perlu duduk dan merakam apa-apa.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Gelung senyap GenOffice Slides menghasilkan video bernarasi daripada deck pelancaran lapan slaid untuk mesin espreso rekaan bernama Brio One: suara pratetap, penunjuk kursor dan muzik lembut dipilih dalam tetapan narasi, satu ayat dalam skrip sebuah slaid ditaip semula dan hanya ayat itu disuarakan semula, video dieksport, video yang siap menunjukkan kursor bergerak ke perkara yang dimaksudkan oleh setiap ayat dengan ayat itu sebagai sari kata, dan filem pendek yang dihasilkan daripada deck yang sama memaparkan angka-angka utamanya" width="100%">
+
+Semua dalam gelung ini ialah rakaman aplikasi; masa menunggu dipercepatkan,
+dan gelung ini tiada bunyi.
+
+- **Skrip, bukan kotak hitam.** Skrip setiap slaid terletak di sebelahnya
+  dalam panel Script. Taip semula satu ayat, tambah satu ayat, halakannya ke
+  elemen lain, atau minta AI menulis semula sesebuah slaid — hanya ayat yang
+  berubah disuarakan semula.
+- **Suara pratetap, atau suara anda sendiri.** Pilih salah satu suara pratetap
+  dalam beberapa bahasa, atau suara yang anda rakam di bawah **Settings ›
+  Voice**. Pilih kelajuan, cara video menunjuk — kursor, kotak serlahan atau
+  lampu sorot — sama ada sari kata dipaparkan, dan muzik latar.
+- **Dua jenis video daripada satu deck.** **Video bernarasi** melalui slaid
+  demi slaid seperti cara anda membentangkannya, untuk masa kandungan itu yang
+  penting. **Filem pendek** menggubah semula seluruh deck menjadi 20 hingga 40
+  saat gerakan dengan runut bunyi, untuk masa deck itu perlu meraih perhatian
+  dahulu.
+- **Ia kekal sebuah deck.** Skrip dan narasi disimpan dalam `.pptx`, jadi fail
+  itu masih dibuka, disunting dan dibentangkan sebagai slaid.
+
+Kedua-duanya terdapat pada tab **Video** dalam Slides: **Create Narrated
+Video**, kemudian **Export Video**; atau **Generate short film**. Suara
+memerlukan log masuk Genspark, dan filem pendek ditulis oleh model yang
+ditetapkan dalam panel AI. Dari terminal atau agen,
+`genoffice slides narrate deck.pptx` menyuarakan deck dengan cara yang sama —
+lihat [Baris arahan dan skill agen](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -194,7 +240,8 @@ oleh gesaan yang boleh anda baca dalam panel.
 **Slide Show → Record** merakamkan narasi bagi deck itu slaid demi slaid,
 dengan jeda dan sambung semula. Narasi itu serta masa peralihan automatik
 yang diukurnya disimpan ke dalam `.pptx`, dan PowerPoint memainkannya semula
-dengan cara yang sama.
+dengan cara yang sama. Jika anda mahu deck itu dinarasikan untuk anda, lihat
+[Slaid yang membentangkan dirinya sendiri](#narrated-video).
 
 ### 4 · PDF — sunting teks PDF di tempatnya, tukar PDF ke Word di peranti sendiri
 

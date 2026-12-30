@@ -10,23 +10,35 @@ import {
 import { IconCaret } from './icons'
 import { useRunCommand } from './ribbon-command'
 import { toggleDropdown, type SetDropdown } from './ribbon-tabs'
-import { WordIcon } from './word-icons'
+import { WordIcon, type WordIconName } from './word-icons'
 
 /** Word's Align menu, in its order; `rule` starts a new block */
 const ALIGN_ITEMS: Array<{
   mode: AlignMode
   labelKey: StringKey
+  icon: WordIconName
   rule?: true
   distribute?: true
 }> = [
-  { mode: 'left', labelKey: 'ribbonObjAlignLeft' },
-  { mode: 'center', labelKey: 'ribbonObjAlignCenter' },
-  { mode: 'right', labelKey: 'ribbonObjAlignRight' },
-  { mode: 'top', labelKey: 'ribbonObjAlignTop', rule: true },
-  { mode: 'middle', labelKey: 'ribbonObjAlignMiddle' },
-  { mode: 'bottom', labelKey: 'ribbonObjAlignBottom' },
-  { mode: 'distribute-h', labelKey: 'ribbonObjDistributeH', rule: true, distribute: true },
-  { mode: 'distribute-v', labelKey: 'ribbonObjDistributeV', distribute: true },
+  { mode: 'left', labelKey: 'ribbonObjAlignLeft', icon: 'objLeft' },
+  { mode: 'center', labelKey: 'ribbonObjAlignCenter', icon: 'objCenter' },
+  { mode: 'right', labelKey: 'ribbonObjAlignRight', icon: 'objRight' },
+  { mode: 'top', labelKey: 'ribbonObjAlignTop', icon: 'objTop', rule: true },
+  { mode: 'middle', labelKey: 'ribbonObjAlignMiddle', icon: 'objMiddle' },
+  { mode: 'bottom', labelKey: 'ribbonObjAlignBottom', icon: 'objBottom' },
+  {
+    mode: 'distribute-h',
+    labelKey: 'ribbonObjDistributeH',
+    icon: 'objDistributeH',
+    rule: true,
+    distribute: true,
+  },
+  {
+    mode: 'distribute-v',
+    labelKey: 'ribbonObjDistributeV',
+    icon: 'objDistributeV',
+    distribute: true,
+  },
 ]
 
 const ALIGN_FRAME_ITEMS: Array<{ frame: AlignFrame; labelKey: StringKey }> = [
@@ -93,7 +105,7 @@ export function AlignObjectsMenu({
         </button>
       )}
       {dropdown === 'arrange-align' && (
-        <div data-rb-panel="" className="layout-menu">
+        <div data-rb-panel="" className="layout-menu rb-icon-menu">
           {ALIGN_ITEMS.flatMap((item) => [
             item.rule && <div key={`${item.mode}-rule`} className="rb-menu-sep" />,
             <button
@@ -104,6 +116,7 @@ export function AlignObjectsMenu({
                 setDropdown(() => null)
               }}
             >
+              <WordIcon name={item.icon} />
               <b>{t(item.labelKey)}</b>
             </button>,
           ])}
@@ -118,6 +131,7 @@ export function AlignObjectsMenu({
               // command-exempt: what Align lines up against is the dropdown's own setting
               onClick={() => setAlignFrame(item.frame)}
             >
+              <span className="rb-menu-check" aria-hidden="true" />
               <b>{t(item.labelKey)}</b>
             </button>
           ))}

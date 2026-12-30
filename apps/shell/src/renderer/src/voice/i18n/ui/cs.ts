@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const cs = {
-  windowTitle: 'Hlasové ovládání (experimentální)',
+  windowTitle: 'Hlasové ovládání',
   takeoverBadge: 'Hlasové ovládání pracuje · Esc zastaví',
   takeoverPaused: 'Čeká, dokud používáte myš nebo klávesnici · Esc zastaví',
   micTurnOn: 'Zapnout mikrofon',
@@ -15,11 +15,11 @@ export const cs = {
   micOffState: 'Mikrofon je vypnutý — kliknutím spustíte',
   noDocument: 'Není otevřený žádný dokument',
   fastNotReady:
-    'Rychlý model není nastavený. Přihlaste se do Genspark, nebo ho vyplňte v Nastavení \u203a Obecné \u203a Modely hlasového ovládání.',
+    'Rychlý model není nastavený. Přihlaste se do Genspark, nebo ho vyplňte v Nastavení \u203a Hlas \u203a Modely hlasového ovládání.',
   asrNotReady:
-    'Rozpoznávání řeči není nastavené, takže fungují jen psané příkazy. Přihlaste se do Genspark, nebo ho vyplňte v Nastavení \u203a Obecné \u203a Modely hlasového ovládání.',
+    'Rozpoznávání řeči není nastavené, takže fungují jen psané příkazy. Přihlaste se do Genspark, nebo ho vyplňte v Nastavení \u203a Hlas \u203a Modely hlasového ovládání.',
   ttsNotReady:
-    'Mluvené odpovědi nejsou nastavené, takže se odpovědi zobrazují jen jako text. Přihlaste se do Genspark, nebo je vyplňte v Nastavení \u203a Obecné \u203a Modely hlasového ovládání.',
+    'Mluvené odpovědi nejsou nastavené, takže se odpovědi zobrazují jen jako text. Přihlaste se do Genspark, nebo je vyplňte v Nastavení \u203a Hlas \u203a Modely hlasového ovládání.',
   micDenied: 'Přístup k mikrofonu byl zamítnut.',
   micMissing: 'Nebyl nalezen žádný mikrofon. Připojte jej a zkuste to znovu.',
   micBusy: 'Mikrofon se nepodařilo otevřít. Možná jej používá jiná aplikace.',
@@ -37,6 +37,7 @@ export const cs = {
   send: 'Odeslat',
   stop: 'Zastavit aktuální úlohu',
   clear: 'Vymazat konverzaci',
+  openSettings: 'Nastavení hlasového ovládání',
   stopped: 'Zastaveno.',
   done: 'Hotovo.',
   nothingDone: 'Nic se nezměnilo. Zkuste to říct jinak.',
@@ -92,4 +93,34 @@ export const cs = {
   notes: 'Pamatovat si',
   notesHint:
     'Dodržuje se u každého příkazu: jak vás oslovovat, jazyk odpovědí, aplikace, které preferujete. Řekněte „zapamatuj si…“ a přidáte řádek hlasem.',
+  ownVoice: 'Můj hlas',
+  ownVoiceDesc:
+    'Nahrajte se při čtení textu níže a Genspark z nahrávky vytvoří váš vlastní hlas pro mluvené odpovědi a namluvení snímků.',
+  ownVoiceReady: 'Váš hlas je připraven pro mluvené odpovědi a namluvení snímků.',
+  ownVoiceLost:
+    'Váš hlas už není k dispozici, proto se zatím používá výchozí hlas. Nahrajte ho prosím znovu.',
+  ownVoiceSignIn: 'Přihlaste se ke Gensparku a nahrajte si vlastní hlas.',
+  ownVoiceUse: 'Číst odpovědi mým hlasem',
+  ownVoiceCurrent: 'Aktuální hlas',
+  ownVoiceListen: 'Poslechnout',
+  ownVoiceStopListening: 'Zastavit',
+  ownVoiceReplace: 'Nahrát znovu',
+  ownVoiceDelete: 'Smazat',
+  ownVoiceReadThis: 'Na klidném místě přečtěte nahlas svým obvyklým tempem:',
+  ownVoiceScript:
+    'Dobrý den všem, moc mě těší, že vás poznávám. Rád čtu a chodím na procházky a také si rád dám kávu a popovídám si s přáteli. Dnes je krásné počasí, svítí slunce a na ulici je víc lidí než včera. Ve tři hodiny odpoledne mám schůzku a potom chci v supermarketu koupit ovoce a mléko. Přeji vám hezký den. Na shledanou příště.',
+  ownVoiceNew: 'Nahrát nový hlas',
+  ownVoiceCost: 'Používejte pouze svůj vlastní hlas. Vytvoření hlasu spotřebuje kredity Genspark.',
+  ownVoiceRecord: 'Spustit nahrávání',
+  ownVoiceLanguage: 'Jazyk čtení',
+  ownVoiceRecording: 'Nahrávání, {seconds} s',
+  ownVoiceStop: 'Zastavit nahrávání',
+  ownVoiceSample: 'Nahrávka je připravena',
+  ownVoiceMaking: 'Vytváří se váš hlas…',
+  ownVoiceAgain: 'Začít znovu',
+  ownVoiceMake: 'Vytvořit můj hlas',
+  ownVoiceTooShort: 'Nahrávka je příliš krátká. Je potřeba alespoň 10 sekund.',
+  ownVoiceBadFile: 'Tento zvuk se nepodařilo načíst.',
+  ownVoiceNoPreview: 'Hlas teď nelze přehrát. Zkuste to prosím později.',
+  ownVoicePreviewText: 'Dobrý den, toto je můj hlas. Zní jako já?',
 } satisfies Record<keyof typeof zh, string>

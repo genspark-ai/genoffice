@@ -1,5 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Editor } from '@tiptap/core'
 import { paintedBlockBottom } from '../editor/column-layout'
+import { mirrorRange, type PaintedBlock } from '../editor/multipage-selection'
+import { pageHighlight } from '../editor/page-highlight'
+import { ownsHighlight } from '../editor/selection-highlight'
 import type { PageFrame } from '../editor/pagination-gaps'
 import type { MultipageLayout } from '../multipage'
 
@@ -11,6 +15,8 @@ interface CanvasBlock {
   width: number
   height: number
 }
+
+const SELECTION_HIGHLIGHT = 'docs-multipage-selection'
 
 export interface CanvasSnapshot {
   wrapW: number
@@ -50,8 +56,9 @@ export function snapshotCanvas(wrap: HTMLElement, zoom: number): CanvasSnapshot 
   return { wrapW: wr.width / zoom, blocks }
 }
 
-function paintPage(root: HTMLElement, snap: CanvasSnapshot, frame: PageFrame): void {
+function paintPage(root: HTMLElement, snap: CanvasSnapshot, frame: PageFrame): PaintedBlock[] {
   root.replaceChildren()
+  const painted: PaintedBlock[] = []
   for (const b of snap.blocks) {
     const inside =
       b.height > 0
@@ -83,7 +90,9 @@ function paintPage(root: HTMLElement, snap: CanvasSnapshot, frame: PageFrame): v
     }
     slot.appendChild(clone)
     root.appendChild(slot)
+    painted.push({ source: b.el, clone })
   }
+  return painted
 }
 
 function PageSlot({
@@ -93,6 +102,7 @@ function PageSlot({
   snap,
   scroller,
   onPick,
+  onPaint,
 }: {
   index: number
   frame: PageFrame
@@ -100,6 +110,7 @@ function PageSlot({
   snap: CanvasSnapshot | null
   scroller: HTMLElement | null
   onPick: (index: number, clientX: number, clientY: number) => void
+  onPaint: (index: number, blocks: PaintedBlock[] | null) => void
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const pageRef = useRef<HTMLDivElement>(null)
@@ -119,9 +130,12 @@ function PageSlot({
   useLayoutEffect(() => {
     const root = pageRef.current
     if (!root || !visible || !snap) return
-    paintPage(root, snap, frame)
-    return () => root.replaceChildren()
-  }, [snap, frame, visible])
+    onPaint(index, paintPage(root, snap, frame))
+    return () => {
+      root.replaceChildren()
+      onPaint(index, null)
+    }
+  }, [snap, frame, visible, index, onPaint])
 
   return (
     <div
@@ -164,6 +178,7 @@ export function MultipageGrid({
   active,
   snap,
   scroller,
+  editor,
   onPick,
 }: {
   frames: PageFrame[]
@@ -171,8 +186,45 @@ export function MultipageGrid({
   active: number
   snap: CanvasSnapshot | null
   scroller: HTMLElement | null
+  editor: Editor | null
   onPick: (index: number, clientX: number, clientY: number) => void
 }) {
+  // the painted pages are copies outside the editor: the part of the selection
+  // on them is drawn as a highlight over the copies
+  const painted = useRef(new Map<number, PaintedBlock[]>())
+  const paintSelection = useCallback(() => {
+    const marks = pageHighlight(SELECTION_HIGHLIGHT)
+    if (!marks) return
+    marks.clear()
+    if (!editor || editor.isDestroyed || !ownsHighlight(editor.state)) return
+    const { from, to } = editor.state.selection
+    const start = editor.view.domAtPos(from)
+    const end = editor.view.domAtPos(to)
+    const range = document.createRange()
+    range.setStart(start.node, start.offset)
+    range.setEnd(end.node, end.offset)
+    for (const blocks of painted.current.values())
+      for (const { source, clone } of blocks) {
+        const mirrored = mirrorRange(range, source, clone)
+        if (mirrored) marks.add(mirrored)
+      }
+  }, [editor])
+  const onPaint = useCallback(
+    (index: number, blocks: PaintedBlock[] | null) => {
+      if (blocks) painted.current.set(index, blocks)
+      else painted.current.delete(index)
+      paintSelection()
+    },
+    [paintSelection],
+  )
+  useEffect(() => {
+    if (!editor) return
+    editor.on('selectionUpdate', paintSelection)
+    return () => {
+      editor.off('selectionUpdate', paintSelection)
+      pageHighlight(SELECTION_HIGHLIGHT)?.clear()
+    }
+  }, [editor, paintSelection])
   return (
     <>
       {layout.slots.map((slot, i) =>
@@ -185,6 +237,7 @@ export function MultipageGrid({
             snap={snap}
             scroller={scroller}
             onPick={onPick}
+            onPaint={onPaint}
           />
         ),
       )}

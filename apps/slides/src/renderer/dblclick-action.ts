@@ -1,5 +1,9 @@
 import type { RenderNode } from '@genoffice/pptx-render'
-import { contextualTabFor, type ContextTab } from './components/context-tabs'
+import {
+  contextElementTypeForNode,
+  contextualTabFor,
+  type ContextTab,
+} from './components/context-tabs'
 
 export type DblClickAction =
   | { kind: 'editText' }
@@ -22,7 +26,17 @@ export interface DblClickContext {
   hitCell?: boolean
 }
 
+/** A shape that shows a picture and holds no text: to the user it is a picture */
+function isPictureFilledShape(node: RenderNode): boolean {
+  return (
+    (node.type === 'shape' || node.type === 'text') &&
+    node.fill?.kind === 'image' &&
+    contextElementTypeForNode(node) === 'shape'
+  )
+}
+
 export function dblClickActionFor(node: RenderNode, ctx: DblClickContext): DblClickAction | null {
+  if (isPictureFilledShape(node)) return { kind: 'openTab', tab: 'shapeFormat', formatPane: true }
   if (ctx.editable) return { kind: 'editText' }
   if (!ctx.insideGroup) {
     // a diagram is edited as a list of items; the shapes drawn for it cannot be entered

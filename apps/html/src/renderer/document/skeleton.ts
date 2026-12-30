@@ -14,15 +14,17 @@ import { htmlLang, type Lang } from '@genoffice/i18n'
  *
  * The document language follows the UI, so the skeleton a user inserts is the
  * one their tooling is already set up for.
+ *
+ * `body` is markup the page starts with, for one that is not to be blank.
  */
-export function documentSkeleton(lang: Lang): string {
+export function documentSkeleton(lang: Lang, body = ''): string {
   return `<!DOCTYPE html>
 <html lang="${htmlLang(lang)}">
   <head>
     <meta charset="UTF-8">
     <title></title>
   </head>
-  <body></body>
+  <body>${body && `\n${body}\n  `}</body>
 </html>
 `
 }

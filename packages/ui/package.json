@@ -8,6 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
+    "./file-error": "./src/file-error.ts",
+    "./save-refused-labels": "./src/strings-save-refused.ts",
     "./command-key": "./src/command-key.ts",
     "./view-control": "./src/view-control.ts",
     "./dark-page-color": "./src/dark-page-color.ts",
@@ -30,6 +32,7 @@
     "./screentip.css": "./src/screentip.css",
     "./color-picker.css": "./src/color-picker.css",
     "./dropdown.css": "./src/dropdown.css",
+    "./ribbon-menu.css": "./src/ribbon-menu.css",
     "./dialog-base.css": "./src/dialog-base.css",
     "./dialog.css": "./src/dialog.css",
     "./find-panel.css": "./src/find-panel.css",

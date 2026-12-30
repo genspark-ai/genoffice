@@ -7,7 +7,13 @@ import {
   runPictureAltOf,
   setPictureCrop,
 } from '@genoffice/docx-engine'
-import { presetAttrs, runPictureTakesPreset, runPictureToPresetTr } from './arrange-target'
+import {
+  presetAttrs,
+  runPictureMovesToBlock,
+  runPictureTakesPreset,
+  runPictureToPresetTr,
+  runPresetAttrs,
+} from './arrange-target'
 import { autoCropDataUrl, type CropWindow } from './auto-crop'
 import { heldPictureToken } from './convert'
 import { settlePagePlace } from './page-place'
@@ -246,7 +252,13 @@ export function applyPictureGeometry(
       }
   const { state, view } = editor
   if (picked.inline && preset) {
-    view.dispatch(runPictureToPresetTr(editor, { pos: picked.pos, attrs }, preset.h, preset.v))
+    if (runPictureMovesToBlock(editor)) {
+      view.dispatch(runPictureToPresetTr(editor, { pos: picked.pos, attrs }, preset.h, preset.v))
+      return true
+    }
+    const own = { ...attrs, ...runPresetAttrs(picked.attrs.wrap, preset.h, preset.v) }
+    const tr = state.tr.setNodeMarkup(picked.pos, undefined, own)
+    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, picked.pos)))
     return true
   }
   // edits made one right after the other in the pane are undone one by one

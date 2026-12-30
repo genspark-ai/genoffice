@@ -1,8 +1,7 @@
 import { Editor } from '@tiptap/core'
-import { NodeSelection } from '@tiptap/pm/state'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { parseDocx, saveDocx } from '@genoffice/docx-engine'
+import { parseDocx, pictureCropOf, saveDocx, setPictureCrop } from '@genoffice/docx-engine'
 import { docxWith, para } from '../../../e2e/docs-objects-fixture'
 import { autoCropBox, cropWindowBox, cropWindowOf } from '../src/renderer/editor/auto-crop'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
@@ -141,18 +140,21 @@ describe('a crop on a picture drawn from an SVG part', () => {
       content: blocksToPmDoc(parsed.blocks) as never,
     })
     let at = -1
-    editor.state.doc.forEach((node, pos) => {
-      if (node.type.name === 'docProtected' && node.attrs.blockType === 'image') at = pos
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'docInlineImage') at = pos
     })
     const node = editor.state.doc.nodeAt(at)!
-    expect(node.attrs.imageVector?.url).toContain('image/svg+xml')
-    expect(node.attrs.imageMetafile).toBe(false)
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
-    editor.commands.updateAttributes('docProtected', {
-      imageCrop: { l: 0.375, t: 0.2, r: 0.375, b: 0.3 },
-      imageWidthPx: 40,
-      imageHeightPx: 30,
-    })
+    expect(node.attrs.vector?.url).toContain('image/svg+xml')
+    expect(node.attrs.metafile).toBe(false)
+    // a picture in a line of text carries its crop in its drawing
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(at, undefined, {
+        ...node.attrs,
+        xml: setPictureCrop(String(node.attrs.xml), { l: 0.375, t: 0.2, r: 0.375, b: 0.3 }),
+        widthPx: 40,
+        heightPx: 30,
+      }),
+    )
     const saved = await saveDocx(
       parsed,
       pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks).saveBlocks,
@@ -170,9 +172,10 @@ describe('a crop on a picture drawn from an SVG part', () => {
     expect(Object.keys(after.files).filter((f) => f.startsWith('word/media/'))).toHaveLength(2)
 
     const again = await parseDocx(saved)
-    const block = again.blocks.find((b) => b.type === 'image')!
-    expect(block.imageCrop).toEqual({ l: 0.375, t: 0.2, r: 0.375, b: 0.3 })
-    expect(block.imageVectorUrl).toContain('image/svg+xml')
+    const image = again.blocks.flatMap((b) => b.runs ?? []).find((r) => r.image)!.image!
+    expect(pictureCropOf(image.xml)).toEqual({ l: 0.375, t: 0.2, r: 0.375, b: 0.3 })
+    expect(image.vectorUrl).toContain('image/svg+xml')
+    expect([image.widthPx, image.heightPx]).toEqual([40, 30])
     editor.destroy()
     element.remove()
   })

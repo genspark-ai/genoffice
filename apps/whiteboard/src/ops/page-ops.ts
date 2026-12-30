@@ -48,7 +48,12 @@ export function applyBoardOps(
     const result = applyOps(
       page,
       run.map((item) => item.entry),
-      { id: options.id, alias: names, learned: names },
+      {
+        id: options.id,
+        alias: names,
+        learned: names,
+        pages: next.pages.map((item) => item.id),
+      },
     )
     applied.push(...result.applied.map((item) => ({ ...item, index: at[item.index] })))
     rejected.push(...result.rejected.map((item) => ({ ...item, index: at[item.index] })))

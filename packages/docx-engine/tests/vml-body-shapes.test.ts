@@ -65,7 +65,7 @@ const unchangedSave = async (bytes: Uint8Array) => {
 describe('body VML shapes without text', () => {
   // PDF-to-DOCX conversions (Aspose) draw table grids as page-anchored VML
   // raster images behind the text; their page offsets must survive parsing
-  // so the renderer places them at the right coordinates (#3495).
+  // so the renderer places them at the right coordinates.
   it('keeps page-relative absolute placement of all VML grid pictures in one paragraph', async () => {
     const shape = (id: string, x: string, y: string, rid = 'rId10') =>
       `<w:pict><v:shape id="${id}" ` +

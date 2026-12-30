@@ -182,3 +182,64 @@ describe('a shape without text is patched through its own drawing', () => {
     expect((await boxes(out)).map((b) => b.rotDeg)).toEqual([undefined, 45])
   })
 })
+
+describe('patchShapeStyles on the forms Word writes', () => {
+  const word = SHAPE.replace('<wps:spPr>', '<wps:spPr bwMode="auto">')
+  const ln = /<a:ln[\s\S]*?<\/a:ln>/
+  const fill = '<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill>'
+
+  it('reaches properties that carry attributes', () => {
+    expect(patchShapeStyles(word, [{ fillHex: 'FF0000' }])).toContain('<a:srgbClr val="FF0000"/>')
+  })
+
+  it('puts a colour where a gradient, a picture or only a theme fill was', () => {
+    for (const was of [
+      '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="111111"/></a:gs></a:gsLst></a:gradFill>',
+      '<a:blipFill><a:blip r:embed="rId9"/><a:stretch/></a:blipFill>',
+      '',
+    ]) {
+      const out = patchShapeStyles(word.replace(fill, was), [{ fillHex: 'FF0000' }])
+      expect(out).toMatch(
+        /<\/a:prstGeom><a:solidFill><a:srgbClr val="FF0000"\/><\/a:solidFill><a:ln/,
+      )
+      expect(out).not.toMatch(/a:gradFill|a:blipFill/)
+    }
+  })
+
+  it('keeps the order of an outline and the form of an arrow it has', () => {
+    const drawn = word.replace(
+      ln,
+      '<a:ln w="9525"><a:miter lim="800000"/><a:tailEnd type="stealth" w="lg"/></a:ln>',
+    )
+    const out = patchShapeStyles(drawn, [
+      { borderHex: 'FF0000', dash: 'lgDash', arrows: { head: true, tail: true } },
+    ])
+    expect(ln.exec(out)![0]).toBe(
+      '<a:ln w="9525"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash val="lgDash"/>' +
+        '<a:miter lim="800000"/><a:headEnd type="triangle"/><a:tailEnd type="stealth" w="lg"/></a:ln>',
+    )
+  })
+
+  it('writes on the one shape of a group that is meant', () => {
+    const member = (id: number) =>
+      `<wps:wsp><wps:cNvPr id="${id}" name="S"/><wps:spPr><a:prstGeom prst="ellipse"/>${fill}</wps:spPr><wps:bodyPr/></wps:wsp>`
+    const group = (a: string, b: string) =>
+      `<w:p><w:r><w:drawing><wpg:wgp>${a}${b}</wpg:wgp></w:drawing></w:r></w:p>`
+    const out = patchShapeStyles(group(member(2), member(3)), [
+      null,
+      { memberId: '3', fillHex: 'FF0000', dash: 'dash' },
+    ])
+    expect(out.startsWith(group(member(2), '').split('</wpg:wgp>')[0])).toBe(true)
+    expect(out).toContain('<a:srgbClr val="FF0000"/></a:solidFill><a:ln><a:prstDash val="dash"/>')
+    const twins = group(member(2), member(2))
+    expect(patchShapeStyles(twins, [null, { memberId: '2', fillHex: 'FF0000' }])).toBe(twins)
+  })
+
+  it('writes one outline on a shape that had an empty one or none', () => {
+    for (const was of ['<a:ln w="9525"/>', '']) {
+      const out = patchShapeStyles(word.replace(ln, was), [{ borderHex: 'FF0000', dash: 'dash' }])
+      expect(out.match(/<a:ln[\s>]/g)).toHaveLength(1)
+      expect(out).toContain('</a:solidFill><a:prstDash val="dash"/></a:ln>')
+    }
+  })
+})

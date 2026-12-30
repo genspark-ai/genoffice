@@ -45,6 +45,35 @@ describe('streamText', () => {
     expect(progress).toEqual(['# Title', '# Title\n\nbody'])
   })
 
+  it('sends images with the user text, and none when there are none', async () => {
+    const sent: unknown[] = []
+    const ask = (images?: { base64: string; mime: string }[]) =>
+      streamText({
+        transport: {
+          stream: (req, cb) => {
+            sent.push(req.messages)
+            queueMicrotask(() => {
+              cb.onDelta('ok')
+              cb.onDone()
+            })
+            return { cancel: () => undefined }
+          },
+        },
+        system: 's',
+        user: 'u',
+        images,
+        maxChars: 1000,
+        extract: passthrough,
+      })
+    const image = { base64: 'AAAA', mime: 'image/png' }
+    await ask([image])
+    await ask([])
+    expect(sent).toEqual([
+      [{ role: 'user', text: 'u', images: [image] }],
+      [{ role: 'user', text: 'u' }],
+    ])
+  })
+
   it('without a terminator, max_tokens makes the reply partial and end_turn complete', async () => {
     const cut = await streamText({
       transport: fakeTransport((cb) => {

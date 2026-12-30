@@ -297,7 +297,7 @@ describe('printPdf on the one paper of a job', () => {
   })
 
   // A silent print on Windows has no Chromium print preview to fit the page
-  // into the printer's margins; the raster has to stay inside them (#3437).
+  // into the printer's margins; the raster has to stay inside them.
   it('fits a silent job inside the printable area and states its @page size', async () => {
     const job = { deviceName: '' }
     let pageRule: string | null = null

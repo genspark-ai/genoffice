@@ -1,5 +1,5 @@
 import type { EmbeddedFont, EmbeddedFontLineMetrics } from '@genoffice/docx-engine'
-import { noteEmbeddedFontsChanged } from './line-metrics'
+import { noteEmbeddedFontsChanged, setEmbeddedGlyphCoverage } from './line-metrics'
 import { setEmbeddedLineMetrics } from './text-layout/font-rules'
 
 let active: FontFace[] = []
@@ -49,6 +49,7 @@ export async function adoptEmbeddedFonts(
     if (f?.lineMetrics)
       boxes.push({ styled: f.bold || f.italic, family: f.family, ...f.lineMetrics })
   })
+  setEmbeddedGlyphCoverage((fonts ?? []).filter((_, i) => loaded[i]))
   // the regular cut's box stands for the family
   setEmbeddedLineMetrics(boxes.sort((a, b) => Number(a.styled) - Number(b.styled)))
   if (revoked.length === 0 && active.length === 0) return true

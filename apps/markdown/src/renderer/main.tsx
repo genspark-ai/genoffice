@@ -11,6 +11,7 @@ import '@genoffice/ui/ai-queue-strip.css'
 import '@genoffice/ui/ai-usage.css'
 import '@genoffice/ui/ai-skills.css'
 import '@genoffice/ui/dropdown.css'
+import '@genoffice/ui/ribbon-menu.css'
 import '@genoffice/ui/find-panel.css'
 import '@genoffice/ui/ribbon-collapse.css'
 import '@genoffice/ui/ribbon-edge-scroll.css'
@@ -27,12 +28,7 @@ import './styles.css'
 import '@genoffice/ui/dialog.css'
 import './dialogs.css'
 import './markdown-themes.css'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@genoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
 import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
@@ -68,9 +64,6 @@ void (async () => {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.markdownApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.markdownApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   createRoot(document.getElementById('root')!).render(
     <LocaleProvider initial={lang}>
       <App />

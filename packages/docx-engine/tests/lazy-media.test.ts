@@ -24,6 +24,7 @@ import {
   type ZipFile,
 } from '../src/zip-splice'
 import { IMAGE_PARAGRAPH_XML, TINY_PNG_BASE64, buildDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const HASH = 'a'.repeat(64)
 const PNG = Buffer.from(TINY_PNG_BASE64, 'base64')
@@ -184,8 +185,9 @@ describe('zip splice', () => {
       expect(part.method === 8 ? inflateRawSync(served) : served).toEqual(big)
 
       const parsed = await parseDocx(slim!.bytes)
-      const image = parsed.blocks.find((b) => b.type === 'image')!
-      expect(image.imageDataUrl).toBe(lazyMediaUrl(HASH, 'word/media/image1.png'))
+      expect(lonePictureOf(parsed.blocks[0])?.dataUrl).toBe(
+        lazyMediaUrl(HASH, 'word/media/image1.png'),
+      )
       expect(parsed.extras.lazyMediaHashes).toEqual([HASH])
 
       const originals = parsed.blocks.flatMap((b) =>

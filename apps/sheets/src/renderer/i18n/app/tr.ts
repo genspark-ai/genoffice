@@ -735,8 +735,6 @@ export const tr = {
   appVisualHintEdit:
     'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar · düzenlemek için çift tıklayın',
   appVisualHint: 'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar',
-  appVisualHintImage:
-    'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar · görüntülemek için çift tıklayın',
   appDeleteVisualTitle: 'Bu görsel öğeyi sil',
   appDrawingObject: 'Çizim nesnesi',
   appImageLoadFailed: 'Görsel yüklenemiyor.',
@@ -1466,7 +1464,7 @@ export const tr = {
   appTableStyleLight1: 'Açık 1 (gri)',
   appTableStyleLight9: 'Açık 9 (mavi)',
   appTableStyleMedium2: 'Orta 2 (mavi)',
-  appTableStyleMedium4: 'Orta 4 (turuncu)',
+  appTableStyleMedium3: 'Orta 3 (turuncu)',
   appTableStyleMedium7: 'Orta 7 (yeşil)',
   appTableStyleDark2: 'Koyu 2 (lacivert)',
   appCellStyles: 'Hücre Stilleri',

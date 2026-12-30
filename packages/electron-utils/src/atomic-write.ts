@@ -1,7 +1,9 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
+  accessSync,
   closeSync,
   chmodSync,
+  constants,
   existsSync,
   fsyncSync,
   mkdirSync,
@@ -10,7 +12,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { open, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { copyFileExclusive, copyFileFresh, copyFileInPlace } from './copy-file'
 
@@ -112,12 +115,128 @@ function syncFileBestEffortSync(path: string): void {
 }
 
 /**
+ * A folder that takes no new file around a document that still takes a write
+ * (a shared folder where files may be changed but not added): no temp can be
+ * created beside the document, yet the save can go into it. Windows reports
+ * every folder as writable here, so nothing changes there. Asked without a
+ * turn of the event loop, so these saves queue in the order they were called.
+ */
+function onlyTheFileTakesWrites(filePath: string): boolean {
+  if (process.platform === 'win32') return false
+  try {
+    accessSync(dirname(filePath), constants.W_OK)
+    return false
+  } catch {
+    // the folder refuses; the document decides
+  }
+  try {
+    accessSync(filePath, constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** One prefix per document, so a later attempt finds what an earlier one left. */
+const stagedAwayPrefix = (filePath: string) =>
+  `genoffice-save-${createHash('sha256').update(filePath).digest('hex').slice(0, 12)}-`
+
+async function stagedAway(filePath: string, except?: string): Promise<string[]> {
+  const prefix = stagedAwayPrefix(filePath)
+  const names = await readdir(tmpdir()).catch(() => [] as string[])
+  return names.filter((name) => name.startsWith(prefix) && name !== except)
+}
+
+async function dropStagedAway(filePath: string, keep?: string): Promise<void> {
+  await Promise.all(
+    (await stagedAway(filePath, keep)).map((name) =>
+      rm(join(tmpdir(), name), { recursive: true, force: true }).catch(() => {}),
+    ),
+  )
+}
+
+/**
+ * The save for such a folder: the new bytes are completed in the system temp
+ * folder, then copied into the document. A copy that fails may have left the
+ * document half-written, so what it held is put back. Where that fails too,
+ * the staged file stays as the complete copy; it replaces the one an earlier
+ * failed attempt left, and the next save that lands removes it.
+ */
+const inPlaceQueue = new Map<string, Promise<void>>()
+
+/**
+ * One at a time per document: two of these at once would interleave their
+ * writes into it, and the one that lands would drop the other's staged file.
+ */
+async function writeInPlaceFromAway(
+  filePath: string,
+  fill: (tempPath: string) => Promise<void>,
+): Promise<void> {
+  const run = (inPlaceQueue.get(filePath) ?? Promise.resolve()).then(() =>
+    stageAndCopyInPlace(filePath, fill),
+  )
+  const tail = run.catch(() => {})
+  inPlaceQueue.set(filePath, tail)
+  try {
+    await run
+  } finally {
+    if (inPlaceQueue.get(filePath) === tail) inPlaceQueue.delete(filePath)
+  }
+}
+
+async function stageAndCopyInPlace(
+  filePath: string,
+  fill: (tempPath: string) => Promise<void>,
+): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), stagedAwayPrefix(filePath)))
+  const staged = join(dir, basename(filePath))
+  try {
+    await fill(staged)
+    await syncFileBestEffort(staged)
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+  const before = join(dir, 'before')
+  // a copy an earlier attempt left says the document may already be half-written
+  const sound =
+    (await stagedAway(filePath, basename(dir))).length === 0 &&
+    (await stat(filePath).then(
+      (stats) => stats.isFile(),
+      () => false,
+    ))
+  const held =
+    sound &&
+    (await copyFileExclusive(filePath, before).then(
+      () => true,
+      () => false,
+    ))
+  try {
+    await copyFileInPlace(staged, filePath)
+  } catch (error) {
+    const putBack =
+      held &&
+      (await copyFileInPlace(before, filePath).then(
+        () => true,
+        () => false,
+      ))
+    if (putBack) await rm(dir, { recursive: true, force: true }).catch(() => {})
+    else await dropStagedAway(filePath, basename(dir))
+    throw error
+  }
+  await dropStagedAway(filePath)
+}
+
+/**
  * Same-dir temp file, best-effort fsync, then rename. Rename-over-existing fails
  * transiently on Windows (Defender/indexer locks: retry) and permanently on some
  * network mounts (gvfs SMB refuses with EEXIST, genoffice#1877); either way the
  * save falls back to an in-place write rather than failing.
  */
 export async function atomicWriteFile(filePath: string, data: Buffer): Promise<void> {
+  if (onlyTheFileTakesWrites(filePath)) {
+    return writeInPlaceFromAway(filePath, (tmp) => writeFile(tmp, data))
+  }
   const tmp = tempPathBeside(filePath)
   try {
     await writeFile(tmp, data)
@@ -162,6 +281,9 @@ async function renameWithRetry(tmp: string, filePath: string): Promise<void> {
 
 /** a kernel copy or one small buffer carries it, so a multi-hundred-MB file is never read into RAM */
 export async function atomicCopyFile(source: string, filePath: string): Promise<void> {
+  if (onlyTheFileTakesWrites(filePath)) {
+    return writeInPlaceFromAway(filePath, (tmp) => copyFileExclusive(source, tmp))
+  }
   const tmp = tempPathBeside(filePath)
   try {
     await copyFileExclusive(source, tmp)
@@ -203,6 +325,7 @@ export async function atomicWriteVia(
   filePath: string,
   write: (tempPath: string) => Promise<void>,
 ): Promise<void> {
+  if (onlyTheFileTakesWrites(filePath)) return writeInPlaceFromAway(filePath, write)
   const tmp = tempPathBeside(filePath)
   try {
     await write(tmp)

@@ -345,7 +345,9 @@ test('the table-cell and picture right-click menus carry Word’s groups', async
     await textDirection.locator('button', { hasText: 'Cancel' }).click()
     await expect(textDirection).toBeHidden()
 
-    const img = page.locator('.doc-page[contenteditable="true"] img').first()
+    const img = page
+      .locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)')
+      .first()
     await img.scrollIntoViewIfNeeded()
     const box = (await img.boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' })

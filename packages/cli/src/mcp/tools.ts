@@ -99,7 +99,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'convert',
     command: 'convert',
     description:
-      'Convert a document to another format with the GenOffice engines (pdf, docx, xlsx, pptx, md, html, csv; the `to` description lists the routes). Targets that need layout (to pdf, docx to html, html to docx) start a hidden GenOffice process for 1-6 s. Output defaults to the input name with the new extension.',
+      'Convert a document to another format with the GenOffice engines (pdf, docx, xlsx, pptx, md, html, csv; the `to` description lists the routes). A drawing of another app (xmind, mm, opml, drawio, excalidraw, mmd, vsdx) converts to a whiteboard (`to: board`) that whiteboard_read and whiteboard_apply then work on, and a whiteboard converts to xmind (its mind maps) or vsdx. Targets that need layout (to pdf, docx to html, html to docx) start a hidden GenOffice process for 1-6 s. Output defaults to the input name with the new extension.',
     positionals: [{ key: 'file', description: 'path of the source document' }],
     options: ['to', 'out', 'force', 'password', 'sheet'],
   },
@@ -152,7 +152,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'create_pdf',
     command: 'create',
     description:
-      'Print a document (md, html, docx, xlsx, pptx) to a new PDF with the GenOffice renderer, in a hidden GenOffice process.',
+      'Print a document (md, html, docx, xlsx, pptx, whiteboard) to a new PDF with the GenOffice renderer, in a hidden GenOffice process.',
     fixed: ['--type', 'pdf'],
     options: [
       { key: 'from', description: 'path of the document to print', required: true },
@@ -349,7 +349,7 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Structure of a .pptx: slides s_<n> with their elements e_* (kind, text preview, EMU geometry, chart data), tables and with full the whole text and speaker notes. The ids are what slides_apply ops target; ids of edited or created elements change, so read again before a second batch. layouts lists the master layouts for addSlideWithLayout. comments lists review comments (slide, slideId, authorId, idx for deleteComment, author, date, text); each page carries commentCount.',
+      "Structure of a .pptx: slides s_<n> with their elements e_* (kind, text preview, EMU geometry, chart data, a shape's fill and line, a picture's source file, pixel size and crop), the page background, tables and with full the whole text, table cells by row and column and speaker notes. The ids are what slides_apply ops target; ids of edited or created elements change, so read again before a second batch. layouts lists the master layouts for addSlideWithLayout. comments lists review comments (slide, slideId, authorId, idx for deleteComment, author, date, text); each page carries commentCount.",
     positionals: [{ key: 'file', description: 'path of the .pptx' }],
     options: [
       'slide',
@@ -390,7 +390,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'create_whiteboard',
     command: 'create',
     description:
-      'Create a new whiteboard (a .board file), blank or built from ops (add, connect ...; guide whiteboard). Later ops can use the "id" an add op names. All ops must apply. Edits to an existing board go through whiteboard_apply.',
+      'Create a new whiteboard (a .board file), blank or built from ops (diagram draws a whole flow, tree, swimlane, architecture or mind map from nodes and edges and lays it out; add, connect ...; guide whiteboard). Later ops can use the "id" an add op names. All ops must apply. Edits to an existing board go through whiteboard_apply.',
     fixed: ['--type', 'whiteboard'],
     options: [
       {
@@ -410,7 +410,7 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Objects of a whiteboard (.board, or an older .whiteboard): id, kind, x, y, width, height (board pixels, top-left corner), color, text preview (cut text is marked textTruncated; full returns all), lock state, and for a connector the ids it joins. The ids are stable whiteboard_apply targets. A board with several pages is read a page at a time: the result gives page, pages and pageList, and page picks another.',
+      "Objects of a whiteboard (.board, or an older .whiteboard): id, kind, x, y, width, height (board pixels, top-left corner), color, text preview (cut text is marked textTruncated; full returns all), lock state, for a connector the ids it joins, and for a mind map its branches, each topic's parent, markers, labels and collapsed state. The ids are stable whiteboard_apply targets. A board with several pages is read a page at a time: the result gives page, pages and pageList, and page picks another.",
     positionals: [{ key: 'file', description: 'path of the board' }],
     options: ['page', 'full', 'max-chars'],
   },
@@ -419,7 +419,7 @@ export const TOOLS: ToolSpec[] = [
     command: 'whiteboard',
     verb: 'apply',
     description:
-      'Edit a whiteboard (.board, or an older .whiteboard) with a batch of ops (objects, connectors, look, arrangement, pages; guide whiteboard lists them). The ops work on the first page, or on page; add_page and use_page move the rest of the list to another page. ' +
+      'Edit a whiteboard (.board, or an older .whiteboard) with a batch of ops (objects, connectors, whole diagrams, mind map topics, swimlanes, pictures and tables by file path, look, arrangement, pages; guide whiteboard lists them). The ops work on the first page, or on page; add_page and use_page move the rest of the list to another page. ' +
       READ_THEN_APPLY +
       'Ops run in order; an add op may name its object with "id" for later ops. Connectors stay attached and follow moved objects. Atomic by default; the result lists the ids each op touched or created. ' +
       GUI_OPEN,
@@ -497,7 +497,7 @@ export const TOOLS: ToolSpec[] = [
     readOnly: true,
     images: true,
     description:
-      'One PNG per page of a document (docx, xlsx, pptx, pdf, md, html) as the GenOffice renderer lays it out, written to a directory and returned as images. Starts a hidden GenOffice process. page renders one page; grid adds a contact sheet of every page.',
+      'One PNG per page of a document (docx, xlsx, pptx, pdf, md, html, whiteboard) as the GenOffice renderer lays it out, written to a directory and returned as images. Starts a hidden GenOffice process. A whiteboard page is drawn whole, cropped to its objects: look at it after whiteboard_apply to check the layout and where the connectors run. page renders one page; grid adds a contact sheet of every page.',
     positionals: [{ key: 'file', description: 'path of the document' }],
     options: [
       { key: 'out', description: 'directory for the PNGs (required)', required: true },
@@ -516,7 +516,7 @@ export const TOOLS: ToolSpec[] = [
     readOnly: true,
     plainText: true,
     description:
-      'The op reference an agent reads before writing ops: guide("docs"), guide("sheets"), guide("slides") or guide("whiteboard") list the groups; topic narrows to one group or one op. guide("slides", "design") is the staged deck workflow and guide("slides", "spec") the outline and page spec format (read both before deck_start). Also available as genoffice://guide/* resources.',
+      'The op reference an agent reads before writing ops: guide("docs"), guide("sheets"), guide("slides") or guide("whiteboard") list the groups; topic narrows to one group or one op. guide("slides", "design") is the staged deck workflow and guide("slides", "spec") the outline and page spec format (read both before deck_start); guide("slides", "narration") is how to write and voice the narration of a deck. Also available as genoffice://guide/* resources.',
     positionals: [
       { key: 'domain', description: 'slides | docs | sheets | whiteboard' },
       {

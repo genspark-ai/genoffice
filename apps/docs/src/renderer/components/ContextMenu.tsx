@@ -4,6 +4,7 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { CellSelection, mergeCells } from '@tiptap/pm/tables'
 import { platformShortcuts } from '@genoffice/i18n'
 import { redactTextBetween, type RedactableNode } from '../ai/redact-view'
+import { wrapModeOf } from '../editor/arrange-target'
 import { fetchSynonyms } from '../ai/synonyms'
 import type { TextboxDisplay } from '@genoffice/docx-engine'
 import { WordGlyph } from '@genoffice/ui/word-glyph'
@@ -511,7 +512,7 @@ export function EditorContextMenu({
               onClick={run(() => onCommand('picture-wrap', opt.value ?? NONE))}
             >
               <span className="ctx-label">
-                {currentWrap === opt.value ? '✓ ' : ''}
+                {wrapModeOf(currentWrap) === opt.value ? '✓ ' : ''}
                 {t(opt.labelKey)}
               </span>
             </button>
@@ -1134,12 +1135,9 @@ export interface WrapOption {
 /** Wrap options in the order of Word's Wrap Text menu; shared with the Picture Format tab */
 export const WRAP_OPTIONS: WrapOption[] = [
   { labelKey: 'appWrapInline', value: null },
-  { labelKey: 'appWrapSquareLeft', value: 'square-left' },
-  { labelKey: 'appWrapSquareRight', value: 'square-right' },
-  { labelKey: 'appWrapTightLeft', value: 'tight-left', picturesOnly: true },
-  { labelKey: 'appWrapTightRight', value: 'tight-right', picturesOnly: true },
-  { labelKey: 'appWrapThroughLeft', value: 'through-left', picturesOnly: true },
-  { labelKey: 'appWrapThroughRight', value: 'through-right', picturesOnly: true },
+  { labelKey: 'appWrapSquare', value: 'square' },
+  { labelKey: 'appWrapTight', value: 'tight', picturesOnly: true },
+  { labelKey: 'appWrapThrough', value: 'through', picturesOnly: true },
   { labelKey: 'appWrapTopBottom', value: 'topBottom' },
   { labelKey: 'appWrapBehind', value: 'behind' },
   { labelKey: 'appWrapFront', value: 'front' },

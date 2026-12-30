@@ -38,7 +38,8 @@ const api: MarkdownApi = {
   save: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.save, request),
   setDirty: (dirty) => ipcRenderer.send(MARKDOWN_CHANNELS.dirtyChanged, dirty),
   onSaveRequest: (handler) => {
-    const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode) => handler(mode)
+    const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode, unattended?: boolean) =>
+      handler(mode, unattended === true)
     ipcRenderer.on(MARKDOWN_CHANNELS.saveRequest, listener)
     return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.saveRequest, listener)
   },

@@ -2,7 +2,12 @@
 import { CellValueType, type ICellData } from '@univerjs/core'
 import { describe, expect, it } from 'vitest'
 
-import { clippedCopyEmfMerge, copyEmfCellDisplay } from '../src/renderer/copy-emf'
+import {
+  buildCopyEmfPayload,
+  clippedCopyEmfMerge,
+  copyEmfCellDisplay,
+} from '../src/renderer/copy-emf'
+import type { UniverRuntime } from '../src/renderer/univer-state'
 
 describe('copyEmfCellDisplay', () => {
   it('leaves empty cells empty and left-aligned', () => {
@@ -30,6 +35,21 @@ describe('copyEmfCellDisplay', () => {
     } as ICellData)
     expect(formatted.a).toBe('r')
     expect(formatted.v).toBe('1,234.50')
+  })
+
+  it('keeps a number right-aligned once its format has turned it into text', () => {
+    expect(copyEmfCellDisplay({ v: '$1,234.50', t: CellValueType.NUMBER } as ICellData)).toEqual({
+      v: '$1,234.50',
+      a: 'r',
+    })
+    expect(copyEmfCellDisplay({ v: '12.5%', t: CellValueType.NUMBER } as ICellData)).toEqual({
+      v: '12.5%',
+      a: 'r',
+    })
+    expect(copyEmfCellDisplay({ v: '007', t: CellValueType.STRING } as ICellData)).toEqual({
+      v: '007',
+      a: 'l',
+    })
   })
 
   it('renders strings left-aligned and verbatim', () => {
@@ -99,5 +119,48 @@ describe('emitCopyEmf gating', () => {
     expect(available).toHaveBeenCalledTimes(1)
     expect(append).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('buildCopyEmfPayload', () => {
+  // The facade sheet has sizes and merges only; visibility and cells are on
+  // the model behind getSheet(), as in Univer.
+  const runtimeWith = (hiddenColumn: number): UniverRuntime => {
+    const range = { getRow: () => 1, getColumn: () => 0, getHeight: () => 2, getWidth: () => 2 }
+    const model = {
+      getColVisible: (column: number) => column !== hiddenColumn,
+      getRowVisible: () => true,
+      getCell: (row: number, column: number) => ({ v: `r${row}c${column}` }),
+    }
+    const worksheet = {
+      getSheet: () => model,
+      getColumnWidth: () => 80,
+      getRowHeight: () => 20,
+      getMergeData: () => [],
+    }
+    const workbook = { getActiveSheet: () => worksheet, getActiveRange: () => range }
+    return { univerAPI: { getActiveWorkbook: () => workbook } } as unknown as UniverRuntime
+  }
+
+  it('reads the selection through the facade and the sheet model', () => {
+    expect(buildCopyEmfPayload(runtimeWith(-1))).toEqual({
+      colWidths: [80, 80],
+      rowHeights: [20, 20],
+      cells: [
+        [
+          { v: 'r1c0', a: 'l' },
+          { v: 'r1c1', a: 'l' },
+        ],
+        [
+          { v: 'r2c0', a: 'l' },
+          { v: 'r2c1', a: 'l' },
+        ],
+      ],
+      merges: [],
+    })
+  })
+
+  it('gives a hidden column no width', () => {
+    expect(buildCopyEmfPayload(runtimeWith(1))?.colWidths).toEqual([80, 0])
   })
 })

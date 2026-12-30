@@ -1,5 +1,6 @@
 import type { Shape } from '../shared/board'
-import { bounds, type Box } from './geometry'
+import type { Box } from './geometry'
+import { drawnBounds } from './shape-layout'
 import { withPoolLinks } from './swimlanes'
 
 const MARGIN = 32
@@ -9,7 +10,7 @@ const MAX_SIDE = 4096
 export function pictureFrame(
   shapes: readonly Shape[],
 ): Box & { pixelWidth: number; pixelHeight: number } {
-  const box = bounds(shapes)
+  const box = drawnBounds(shapes)
   const width = Math.max(320, box.width + MARGIN * 2)
   const height = Math.max(200, box.height + MARGIN * 2)
   const scale = Math.min(1, MAX_SIDE / Math.max(width, height))

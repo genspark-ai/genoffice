@@ -1,8 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import type { Lang } from '@genoffice/i18n'
 import { IconComposerEnter, IconComposerStop, IconSend, IconStop } from './icons'
 import { useAiPanelPrefs } from './ai-panel-prefs-store'
-import { ReplyStylePicker } from './reply-style'
 import { useImeEnterGuard } from './ime-enter'
 
 // Keep in sync with the CSS `max-height` on `.ai-input-box textarea` (7 lines à 24px)
@@ -28,13 +26,13 @@ export function AiComposer({
   header,
   queueStrip,
   footerStart,
-  replyStyleLang,
   iconOnly = false,
   sendIconEnabled,
   sendIconDisabled,
   stopIcon,
   textareaRef,
   onChange,
+  waiting = false,
   onSend,
   onQueue,
   queuePlaceholder,
@@ -57,8 +55,6 @@ export function AiComposer({
   readonly queueStrip?: React.ReactNode
   /** extra controls at the left of the footer (attach button, toggles, …) */
   readonly footerStart?: React.ReactNode
-  /** when given, shows the compact reply-style picker in the footer */
-  readonly replyStyleLang?: Lang | undefined
   /** compact variant: no hint text, icon-only enter/stop button (Genspark composer style) */
   readonly iconOnly?: boolean | undefined
   /** custom art for the icon-only send button; left out, the button draws the shared ↵ glyph in theme colors */
@@ -69,6 +65,8 @@ export function AiComposer({
   /** pass a ref to focus the textarea from outside */
   readonly textareaRef?: React.RefObject<HTMLTextAreaElement | null> | undefined
   readonly onChange: (next: string) => void
+  /** something in the message is not ready: it stays in the box, neither sent nor queued */
+  readonly waiting?: boolean | undefined
   readonly onSend: () => void
   /** while busy, Enter queues the draft instead of sending (MiniMax-style queue) */
   readonly onQueue?: (() => void) | undefined
@@ -82,7 +80,7 @@ export function AiComposer({
 }): React.JSX.Element {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   const ref = textareaRef ?? innerRef
-  const canSend = value.trim().length > 0 && !busy
+  const canSend = value.trim().length > 0 && !busy && !waiting
   const ime = useImeEnterGuard()
   const { spellcheck } = useAiPanelPrefs()
 
@@ -119,7 +117,7 @@ export function AiComposer({
             e.preventDefault()
             if (ime.isImeConfirm(e.nativeEvent)) return
             if (canSend) onSend()
-            else if (busy && onQueue) onQueue()
+            else if (busy && !waiting && onQueue) onQueue()
           } else if (e.key === 'Escape' && busy) {
             e.preventDefault()
             onStop()
@@ -138,7 +136,6 @@ export function AiComposer({
         }}
       />
       <div className="ai-input-footer">
-        {replyStyleLang && <ReplyStylePicker lang={replyStyleLang} />}
         {footerStart}
         {!iconOnly && (
           <span className="ai-input-hint" title={busy ? undefined : hintIdleTitle}>

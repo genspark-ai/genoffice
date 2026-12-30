@@ -41,6 +41,22 @@ const lineEnds: Record<LineEnd, ReactNode> = {
       <path d="M4 6h30M34 6l5-3.5 5 3.5-5 3.5z" />
     </>
   ),
+  hollowOval: (
+    <>
+      <path d="M4 6h34" />
+      <circle cx="41" cy="6" r="3" />
+    </>
+  ),
+  bar: (
+    <>
+      <path d="M4 6h40M44 2v8" />
+    </>
+  ),
+  cross: (
+    <>
+      <path d="M4 6h36.5M37 2.5l7 7M44 2.5l-7 7" />
+    </>
+  ),
   one: (
     <>
       <path d="M4 6h40M39 2v8" />

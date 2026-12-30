@@ -118,7 +118,7 @@ describe('a collapsed topic of a mind map', () => {
       'text' in shape && shape.text === 'Market' ? { ...shape, y: shape.y - 400 } : shape,
     )
     tidy(fold(shut, 'Market', false))
-    // alone on a page it is no mind map: the branch comes back where it was from the topic
+    // alone on a page it opens beside itself, and is a mind map of its own
     const alone = [{ ...named(shut, 'Market'), x: 5000, y: 5000 }]
     const open = withFold(alone, alone[0].id, false)!
     valid(open)
@@ -128,8 +128,7 @@ describe('a collapsed topic of a mind map', () => {
       if (shape.type === 'arrow') expect(ids.has(shape.from!) && ids.has(shape.to!)).toBe(true)
     expect(Math.abs(named(open, 'Ads').x - 5000)).toBeLessThan(600)
     tidy(open)
-    // and does not collapse there again
-    expect(withFold(open, alone[0].id, true)).toBeUndefined()
+    expect(texts(withFold(open, alone[0].id, true)!)).toEqual(['Market'])
   })
 
   it('keeps a collapsed topic inside another, still collapsed', () => {

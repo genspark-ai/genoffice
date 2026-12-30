@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
 import {
+  type Block,
   blockLinkFields,
   breakBlockLinkField,
   editBlockLinkField,
@@ -15,6 +16,7 @@ import {
   wordLinkInstruction,
 } from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML, TINY_PNG_BASE64 } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const begin = (instr: string, attrs = '') =>
   `<w:r><w:fldChar w:fldCharType="begin"${attrs}/></w:r>` +
@@ -200,7 +202,8 @@ describe('link fields', () => {
         extraRels: `<Relationship Id="rId77" Type="${IMAGE_REL}" Target="file:///tmp/a.png" TargetMode="External"/>`,
       }),
     )
-    expect(doc.blocks.slice(0, 2).map((b) => b.imageLink)).toEqual(['file:///tmp/a.png', undefined])
+    const linkOf = (b: Block) => lonePictureOf(b)!.linkTarget
+    expect(doc.blocks.slice(0, 2).map(linkOf)).toEqual(['file:///tmp/a.png', undefined])
     const saved = await saveDocx(doc, [
       { kind: 'xml', xml: doc.blocks[0].originalXml!, imageLink: null },
       { kind: 'xml', xml: doc.blocks[1].originalXml!, imageLink: 'file:///tmp/b.png' },
@@ -220,11 +223,13 @@ describe('link fields', () => {
     for (const target of ['file:///tmp/b.png', 'file:///tmp/c%20d.png'])
       expect(rels).toMatch(new RegExp(`Target="${target}" TargetMode="External"`))
     const again = await parseDocx(saved)
-    expect(again.blocks.slice(0, 3).map((b) => [b.type, b.imageLink])).toEqual([
-      ['image', undefined],
-      ['image', 'file:///tmp/b.png'],
-      ['image', 'file:///tmp/c%20d.png'],
+    expect(again.blocks.slice(0, 3).map(linkOf)).toEqual([
+      undefined,
+      'file:///tmp/b.png',
+      'file:///tmp/c%20d.png',
     ])
+    for (const b of again.blocks.slice(0, 3))
+      expect(lonePictureOf(b)!.dataUrl).toMatch(/^data:image\/png;base64,/)
     const xml = await zip.file('word/document.xml')!.async('string')
     expect(xml.match(/<a:blip\b[^>]*r:embed="[^"]+"/g)).toHaveLength(3)
   })

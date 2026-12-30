@@ -32,9 +32,20 @@ import {
   withAttachedSkills,
   type MindMapTreeNode,
 } from '@genoffice/agent-core'
-import { imageGenerationAvailable, type AiSettings } from '@genoffice/ai-provider/browser'
 import {
+  endpointSupportsVision,
+  imageGenerationAvailable,
+  isUnsupportedImageInputError,
+  type AiSettings,
+} from '@genoffice/ai-provider/browser'
+import {
+  AI_PICTURE_LABELS,
   AiComposer,
+  AttachedPictures,
+  AttachedPicturesNotice,
+  SentPictures,
+  useAttachedPictures,
+  type AttachedPicture,
   AiQueueStrip,
   AI_QUEUE_LABELS,
   AiScopeQuote,
@@ -49,6 +60,7 @@ import {
   type AiTokenUsageView,
 } from '@genoffice/ui'
 import type { Editor } from '@tiptap/core'
+import type { Lang } from '@genoffice/i18n'
 import { aiLangDirective, t as tGlobal, useI18n } from '../i18n/locale'
 import { clearAiHighlights } from '../editor/aiHighlight'
 import { setInactiveSelectionShown } from '../editor/inactiveSelection'
@@ -114,6 +126,8 @@ interface ChatEntry {
   scope?: AiScopeQuoteData
   /** skills the user attached to this message from the composer menu */
   skills?: string[]
+  /** pictures pasted into this message (session-only) */
+  pictures?: readonly AttachedPicture[]
   /** tokens the provider billed for this reply, summed across its turns (absent when unreported) */
   usage?: AiTokenUsageView
   /** the document before this run's first edit: the reply's roll-back point (session-only) */
@@ -163,6 +177,10 @@ export interface MarkdownAiDeps {
   onRunDone(mutated: boolean): void
 }
 
+/** a refusal of the pictures in the endpoint's words, said in the user's */
+const readableError = (error: string, lang: Lang): string =>
+  isUnsupportedImageInputError(error) ? AI_PICTURE_LABELS[lang].noVision : error
+
 const MODEL_BRIDGE: AiModelPickerBridge = {
   getSettings: () => window.markdownApi.getAiSettings(),
   setSettings: (settings) => window.markdownApi.setAiSettings(settings),
@@ -199,6 +217,7 @@ export function AiPanel({
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
+  const pictures = useAttachedPictures(MODEL_BRIDGE, lang)
   const [chat, setChat] = useState<ChatEntry[]>([])
   /** a streamed write stopped early: the draft stays in the document until the user keeps or discards it */
   const [activePartial, setActivePartial] = useState<{ blocks: number } | null>(null)
@@ -210,12 +229,12 @@ export function AiPanel({
   /** wall-clock start of the current run: the running work-session row counts up from it */
   const [workSince, setWorkSince] = useState<number | null>(null)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
-  const msgQueue = useChatRunQueue<void>({
+  const msgQueue = useChatRunQueue<readonly AttachedPicture[]>({
     busy,
-    submit: (text) => {
+    submit: (text, queuedPictures) => {
       const loop = loopRef.current
       if (!loop || loop.busy) return false
-      send(text, text, null)
+      send(text, text, null, false, queuedPictures)
       return true
     },
   })
@@ -270,6 +289,8 @@ export function AiPanel({
   const runInstructionRef = useRef('')
   /** what the user saw for that instruction (queue submissions show a summary) */
   const runDisplayRef = useRef('')
+  /** and the pictures it carried */
+  const runPicturesRef = useRef<readonly AttachedPicture[]>([])
   /** the scope quote of the last send, so a retry reuses it instead of re-reading the live selection */
   const lastScopeRef = useRef<AiScopeQuoteData | undefined>(undefined)
   const runMutatedRef = useRef(false)
@@ -520,7 +541,7 @@ export function AiPanel({
               next[next.length - 1] = {
                 ...last,
                 streaming: false,
-                text: error,
+                text: readableError(error, langRef.current),
                 isError: true,
                 tools: last.tools?.filter((tl) => !tl.running),
                 // edits made before the failure can still be rolled back
@@ -640,6 +661,8 @@ export function AiPanel({
     retryScope?: AiScopeQuoteData | null,
     /** only the composer's own send takes the attached skills along */
     attachSkills = false,
+    /** a queued or resent message brings its own pictures; the composer's send takes those in the box */
+    ownPictures: readonly AttachedPicture[] = [],
   ): void => {
     const instruction = text.trim()
     const loop = loopRef.current
@@ -647,9 +670,11 @@ export function AiPanel({
     // skills ride with this one message only; a queue batch or retry carries none
     const sentSkills = attachSkills ? attachedSkillsRef.current : []
     if (sentSkills.length > 0) setAttachedSkills([])
+    const sentPictures = attachSkills ? pictures.take() : ownPictures
     stickToBottomRef.current = true
     runInstructionRef.current = instruction
     runDisplayRef.current = displayText ?? instruction
+    runPicturesRef.current = sentPictures
     runMutatedRef.current = false
     runSnapshotRef.current = null
     runToolsRef.current = []
@@ -671,6 +696,7 @@ export function AiPanel({
         text: displayText ?? instruction,
         ...(scope ? { scope } : {}),
         ...(sentSkills.length > 0 ? { skills: sentSkills } : {}),
+        ...(sentPictures.length > 0 ? { pictures: sentPictures } : {}),
       },
       { role: 'assistant', text: '', streaming: true },
     ])
@@ -683,9 +709,20 @@ export function AiPanel({
     void (async () => {
       try {
         settingsRef.current = await window.markdownApi.getAiSettings()
+        const sees = endpointSupportsVision(settingsRef.current)
+        // answered without its picture, the message would read as if it had been looked at
+        if (sentPictures.length > 0 && !sees) {
+          setChat((prev) =>
+            prev.map((entry, i) =>
+              i === prev.length - 2 ? { ...entry, undelivered: true } : entry,
+            ),
+          )
+          throw new Error(AI_PICTURE_LABELS[lang].noVision)
+        }
+        const images = sentPictures.map(({ image }) => image)
         const withSkills = await withSkillBodies(instruction, sentSkills)
         if (!mountedRef.current) return
-        await loop.run(withSkills)
+        await loop.run(withSkills, images.length > 0 ? images : undefined)
       } catch (err) {
         if (!mountedRef.current) return
         patchLast({
@@ -708,12 +745,18 @@ export function AiPanel({
   const enqueueDraft = () => {
     const text = prompt.trim()
     if (!text) return
-    msgQueue.enqueue(text, undefined)
+    msgQueue.enqueue(text, pictures.take())
     setPrompt('')
   }
 
   const retry = (): void =>
-    send(runInstructionRef.current, runDisplayRef.current, lastScopeRef.current ?? null)
+    send(
+      runInstructionRef.current,
+      runDisplayRef.current,
+      lastScopeRef.current ?? null,
+      false,
+      runPicturesRef.current,
+    )
 
   // keep the scope chip & queue rows in sync with the editor selection/content
   useEffect(() => {
@@ -949,6 +992,7 @@ export function AiPanel({
                 rollbackUndoRef.current = null
                 setChat([])
                 setAttachedSkills([])
+                pictures.take()
               }}
               data-tip={t('aiNewChat')}
               aria-label={t('aiNewChat')}
@@ -1008,6 +1052,7 @@ export function AiPanel({
             return (
               <div key={i} className="ai-msg ai-msg-user">
                 {entry.scope && <AiScopeQuote scope={entry.scope} />}
+                <SentPictures pictures={entry.pictures} />
                 {entry.skills && <AiSkillChips lang={lang} names={entry.skills} />}
                 <span dir="auto">{entry.text}</span>
                 {entry.undelivered && (
@@ -1016,7 +1061,9 @@ export function AiPanel({
                     {!busy && (
                       <button
                         className="ai-retry-btn"
-                        onClick={() => send(entry.text, undefined, entry.scope ?? null)}
+                        onClick={() =>
+                          send(entry.text, undefined, entry.scope ?? null, false, entry.pictures)
+                        }
                       >
                         {t('aiRetry')}
                       </button>
@@ -1239,20 +1286,25 @@ export function AiPanel({
             onFocus={(qid) => onQueueFocus?.(qid)}
           />
         )}
+        <AttachedPicturesNotice state={pictures} />
         <AiComposer
-          replyStyleLang={lang}
           queueStrip={
-            <AiQueueStrip
-              items={msgQueue.queued}
-              labels={AI_QUEUE_LABELS[lang]}
-              onUpdate={msgQueue.update}
-              onRemove={msgQueue.remove}
-              onClear={msgQueue.clear}
-              paused={msgQueue.paused}
-              onTogglePause={msgQueue.togglePaused}
-              onMove={msgQueue.move}
-            />
+            <>
+              <AiQueueStrip
+                items={msgQueue.queued}
+                labels={AI_QUEUE_LABELS[lang]}
+                onUpdate={msgQueue.update}
+                onRemove={msgQueue.remove}
+                onClear={msgQueue.clear}
+                paused={msgQueue.paused}
+                onTogglePause={msgQueue.togglePaused}
+                onMove={msgQueue.move}
+              />
+              <AttachedPictures state={pictures} lang={lang} />
+            </>
           }
+          onPasteFiles={pictures.paste}
+          waiting={pictures.reading > 0}
           onQueue={enqueueDraft}
           queuePlaceholder={AI_QUEUE_LABELS[lang].queuePlaceholder}
           value={prompt}

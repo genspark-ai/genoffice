@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDocx } from '../src/index'
 import { buildDocx, buildKitchenSinkDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 describe('parseDocx', () => {
   it('parses the kitchen-sink document into anchored blocks', async () => {
@@ -17,7 +18,7 @@ describe('parseDocx', () => {
       'listItem',
       'paragraph',
       'table',
-      'image',
+      'paragraph',
       'passthrough',
       'paragraph',
     ])
@@ -58,8 +59,7 @@ describe('parseDocx', () => {
     expect(table.label).toBe('Table 2×2')
     expect(table.previewText).toContain('A1')
 
-    const image = visible[8]
-    expect(image.imageDataUrl).toMatch(/^data:image\/png;base64,/)
+    expect(lonePictureOf(visible[8])?.dataUrl).toMatch(/^data:image\/png;base64,/)
 
     const math = visible[9]
     expect(math.label).toBe('Equation')

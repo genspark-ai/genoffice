@@ -813,7 +813,7 @@ export function PaginationPreview({
           } else if (f.pageRelV) {
             // page-relative V boxes ride every clone too (absolute boxes ignore
             // the pv-clip overflow): nearby pages showed visible duplicates —
-            // a cover band re-painted over the TOC two pages later (real_run2/69).
+            // a cover band re-painted over the TOC two pages later.
             // Stamped per box: sibling boxes of one anchor can own different pages.
             f.el.dataset.pinPage = String(boxPage(f))
           }

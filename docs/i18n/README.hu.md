@@ -13,7 +13,10 @@
 Word-, Excel-, PowerPoint- és PDF-fájlok, amelyeket te és az AI-d szerkesztetek, és amelyek valódi formátumban mentődnek vissza.</p>
 
 <p align="center"><b>Újdonság:</b> <a href="#voice-control"><b>hangvezérlés — mint az OpenAI Skydive, csak nyílt forráskódú</b></a>.<br>
-Mondj ki egy parancsot, és a valódi fájlt szerkeszti — Macen, Windowson és Linuxon. Kísérleti, alapértelmezés szerint kikapcsolva.</p>
+Mondj ki egy parancsot, és a valódi fájlt szerkeszti — Macen, Windowson és Linuxon. Alapértelmezés szerint kikapcsolva.</p>
+
+<p align="center"><b>Újdonság:</b> <a href="#narrated-video"><b>diák, amelyek előadják önmagukat — narrált videó és rövidfilm</b></a>.<br>
+A bemutatóból videó lesz, amely végigvezeti rajta a nézőt, előre beállított hangon vagy a sajátodon. Minden mondat szerkeszthető marad.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Licenc: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Mondj ki egy parancsot, és a valódi fájlt szerkeszti — Macen, Windowson és
 <p align="center">
   <a href="#download"><b>Letöltés</b></a> ·
   <a href="#voice-control"><b>Hangvezérlés</b></a> ·
+  <a href="#narrated-video"><b>Narrált videó</b></a> ·
   <a href="#skills"><b>Képességek</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -77,10 +81,14 @@ a mentés mindig OOXML-be ír, soha az eredeti formátumba.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud, illetve bármely OpenAI-kompatibilis végpont, a helyi
   szervereket is beleértve.
-- **Beszélj hozzá.** Kísérleti hangvezérlés az OpenAI Skydive szellemében,
+- **Beszélj hozzá.** Hangvezérlés az OpenAI Skydive szellemében,
   nyílt forráskóddal: mondd azt, hogy "make a three-slide deck from this" vagy
   "undo that", és a GenOffice szerkeszti a megnyitott fájlt. Alapértelmezés
   szerint kikapcsolva — lásd: [Hangvezérlés](#voice-control).
+- **Ne csak a diákat küldd el, hanem az előadást is.** A Slides minden diához
+  forgatókönyvet ír, felolvassa, és olyan videót exportál, amelyben felirat van,
+  és mutató jelzi, miről van éppen szó — vagy rövidfilmmé komponálja át a
+  bemutatót. Lásd: [Diák, amelyek előadják önmagukat](#narrated-video).
 - **Szkriptelhető és ügynökbarát.** Az alkalmazás `genoffice` parancssort és egy
   képességet (skillt) mellékel a Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode
   és Windsurf számára, így egy kódoló ügynök valódi Office-fájlokat hozhat
@@ -124,17 +132,56 @@ pedig egy szkript küldte a hangablaknak.
 | Hozzáférés   | Ingyenes alkalmazás; jelentkezz be Gensparkkal, vagy használd a saját modelljeidet         | ChatGPT Pro és Business Premium |
 | Min dolgozik | A GenOffice-ban megnyitott dokumentumon, valamint más alkalmazásokon macOS-en és Windowson | A Maceden lévő alkalmazásokon   |
 
-**Kísérleti, alapértelmezés szerint kikapcsolva.** Itt kapcsolhatod be:
-**Settings › General › Experimental › Voice control**; ekkor egy mikrofon
+**Alapértelmezés szerint kikapcsolva.** Itt kapcsolhatod be:
+**Settings › Voice**; ekkor egy mikrofon
 gomb jelenik meg a lapsávon. Beszélj, vagy írd be ugyanazt a parancsot a
 hangablakba. Ha be vagy jelentkezve a Gensparkba, a beszéded és a parancs a
 Gensparkhoz kerül felismerésre és végrehajtásra; egyébként add meg a saját
-modelljeidet itt: **Settings › General › Voice control models**. Azt, hogy
+modelljeidet itt: **Settings › Voice › Voice control models**. Azt, hogy
 az egyes parancsokat hogyan hajtja végre, a modell dönti el, így ugyanaz a
 mondat nem mindig ugyanazon az úton halad — mondd azt, hogy "undo that", ha egy
 lépés nem az lett, amire gondoltál. Más alkalmazások kezeléséhez a rendszer
 kisegítő lehetőségekre és képernyőfelvételre vonatkozó engedélye szükséges, és
 ez macOS-en és Windowson érhető el.
+
+## <a id="narrated-video"></a>Diák, amelyek előadják önmagukat — narrált videó és rövidfilm
+
+**Az elküldött bemutató nélküled érkezik meg. Mostantól az előadást is magával
+viheti.** A Slides megírja, amit egy előadó az egyes diáknál mondana, mondatról
+mondatra felolvassa, és olyan `.mp4`-et exportál, amelyben a bemutató elő van
+adva: felirat a dia alatt, és mutató azon a diagramon, számon vagy soron,
+amelyről az adott mondat szól. Küldd el az ügyfélnek a hívás előtt, a
+kollégának, aki lemaradt a megbeszélésről, vagy tedd közzé — senkinek sem kell
+leülnie és bármit felvennie.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Néma, ismétlődő felvétel arról, ahogy a GenOffice Slides narrált videót készít egy Brio One nevű, kitalált eszpresszógép nyolcdiás bevezető bemutatójából: a narráció beállításaiban előre beállított hangot, kurzoros mutatót és lágy zenét választanak, az egyik dia forgatókönyvének egy mondatát újraírják, és csak ez a mondat hangzik el újra, a videót exportálják, a kész videóban egy kurzor arra mozdul, amiről az egyes mondatok szólnak, miközben a mondat feliratként látszik, végül az ugyanebből a bemutatóból készült rövidfilm a bemutató legfontosabb számait játssza le" width="100%">
+
+Az ismétlődő felvételen minden az alkalmazásról készült felvétel; a
+várakozásokat felgyorsítottuk, hang pedig nincs hozzá.
+
+- **Forgatókönyv, nem fekete doboz.** Minden dia forgatókönyve ott van mellette a
+  forgatókönyv-panelen. Írj át egy mondatot, adj hozzá újat, irányítsd másik
+  elemre, vagy írasd újra a diát az AI-val — csak a megváltozott mondatok
+  hangzanak el újra.
+- **Előre beállított hang, vagy a sajátod.** Válassz a több nyelven elérhető,
+  előre beállított hangok közül, vagy használd azt, amelyet itt vettél fel:
+  **Settings › Voice**. Megadhatod a sebességet, azt, hogy a videó hogyan
+  mutasson rá a tartalomra — kurzorral, kiemelőkerettel vagy
+  reflektorral —, hogy látsszon-e felirat, valamint a háttérzenét.
+- **Kétféle videó egyetlen bemutatóból.** A **narrált videó** úgy megy végig a
+  diákon, ahogy te adnád elő őket — arra az esetre, amikor a tartalom számít. A
+  **rövidfilm** az egész bemutatót 20–40 másodpercnyi mozgássá komponálja át
+  hangsávval — arra az esetre, amikor a bemutatónak előbb ki kell érdemelnie a
+  figyelmet.
+- **Bemutató marad.** A forgatókönyv és a narráció a `.pptx`-be mentődik, így a
+  fájl továbbra is diákként nyílik meg, szerkeszthető és vetíthető.
+
+Mindkettő a Slides **Video** lapján található: **Create Narrated Video**, majd
+**Export Video**; vagy **Generate short film**. A hangokhoz
+Genspark-bejelentkezés kell, a rövidfilmet pedig az AI-panelen beállított modell
+írja. Terminálból vagy ügynökből a `genoffice slides narrate deck.pptx` ugyanígy
+felolvassa a bemutatót — lásd: [Parancssor és
+ügynök-képesség](#command-line-and-agent-skill).
 
 ## <a id="demo"></a>Demó
 
@@ -184,7 +231,7 @@ amelyet elolvashatsz a panelen.
 </tr>
 </table>
 
-A **Diavetítés → Felvétel** diáról diára végigmondja a bemutatót, szüneteltetéssel és folytatással. A narráció és az automatikus továbblépés mért időzítései a <code>.pptx</code>-be mentődnek, és a PowerPoint ugyanígy játssza vissza őket.
+A **Diavetítés → Felvétel** diáról diára végigmondja a bemutatót, szüneteltetéssel és folytatással. A narráció és az automatikus továbblépés mért időzítései a <code>.pptx</code>-be mentődnek, és a PowerPoint ugyanígy játssza vissza őket. Ha inkább azt szeretnéd, hogy a bemutatót helyetted narrálják, lásd: [Diák, amelyek előadják önmagukat](#narrated-video).
 
 ### 4 · PDF — PDF-szöveg szerkesztése a helyén, PDF konvertálása Wordbe az eszközön
 

@@ -1,4 +1,4 @@
-import { OFFICE_GLYPHS } from '@genoffice/ui/office-glyphs'
+import { MENU_GLYPHS, OFFICE_GLYPHS } from '@genoffice/ui/office-glyphs'
 import { WordGlyph, type Glyph } from '@genoffice/ui/word-glyph'
 import { CONTEXTUAL_GLYPHS } from './word-icons-contextual'
 import { DESIGN_GLYPHS } from './word-icons-design'
@@ -26,6 +26,7 @@ const GLYPHS = {
   ...LAYOUT_GLYPHS,
   ...PICTURE_GLYPHS,
   ...PANE_GLYPHS,
+  ...MENU_GLYPHS,
   ...TABLE_GLYPHS,
   ...CONTEXTUAL_GLYPHS,
   // drawn for the other editors first, the same command here
@@ -220,15 +221,12 @@ const GLYPHS = {
       <>
         <path d="M4.5 5.5V3a2 2 0 0 1 4 0v2.5" />
         <path className="wd-f-paper" d="M6 3 10.5 7.5 6.5 11.5 2 7z" />
-        <path
-          className="wd-f-blue wd-s-blue"
-          d="M10.5 7.5c1.5.5 3 1.75 3 3a1.25 1.25 0 0 1-2.5 0z"
-        />
+        <path className="wd-f-blue wd-s-blue" d="M10.5 7c1.5.5 3 1.75 3 3a1.25 1.25 0 0 1-2.5 0z" />
         <rect
-          x="0"
-          y="12"
-          width="16"
-          height="4"
+          x="1"
+          y="13"
+          width="14"
+          height="3"
           style={
             accent
               ? { fill: accent, stroke: 'none' }

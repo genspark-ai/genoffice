@@ -13,6 +13,7 @@ export const VOICE_CHANNELS = {
   composing: 'voice:composing',
   stop: 'voice:stop',
   clear: 'voice:clear',
+  openSettings: 'voice:open-settings',
   speech: 'voice:speech',
   spoke: 'voice:spoke',
   attach: 'voice:attach',
@@ -148,6 +149,8 @@ export interface VoiceWindowApi {
   stop(): void
   /** stop, and forget the earlier turns the model is shown and the files waiting */
   clear(): void
+  /** brings GenOffice forward with the voice control settings open */
+  openSettings(): void
   /** `text` read aloud: `speech` events carrying `id`, then one `spoken` */
   speech(id: string, text: string): void
   /** how the reply asked for last was heard, for the log */

@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const ms = {
-  windowTitle: 'Kawalan suara (percubaan)',
+  windowTitle: 'Kawalan suara',
   takeoverBadge: 'Kawalan suara sedang beroperasi · Esc untuk berhenti',
   takeoverPaused:
     'Menunggu semasa anda menggunakan tetikus atau papan kekunci · Esc untuk berhenti',
@@ -16,11 +16,11 @@ export const ms = {
   micOffState: 'Mikrofon dimatikan — klik untuk mula',
   noDocument: 'Tiada dokumen dibuka',
   fastNotReady:
-    'Model pantas belum disediakan. Log masuk ke Genspark, atau isikannya di Tetapan \u203a Umum \u203a Model kawalan suara.',
+    'Model pantas belum disediakan. Log masuk ke Genspark, atau isikannya di Tetapan \u203a Suara \u203a Model kawalan suara.',
   asrNotReady:
-    'Pengecaman pertuturan belum disediakan, jadi hanya arahan bertaip berfungsi. Log masuk ke Genspark, atau isikannya di Tetapan \u203a Umum \u203a Model kawalan suara.',
+    'Pengecaman pertuturan belum disediakan, jadi hanya arahan bertaip berfungsi. Log masuk ke Genspark, atau isikannya di Tetapan \u203a Suara \u203a Model kawalan suara.',
   ttsNotReady:
-    'Balasan bersuara belum disediakan, jadi balasan dipaparkan sebagai teks sahaja. Log masuk ke Genspark, atau isikannya di Tetapan \u203a Umum \u203a Model kawalan suara.',
+    'Balasan bersuara belum disediakan, jadi balasan dipaparkan sebagai teks sahaja. Log masuk ke Genspark, atau isikannya di Tetapan \u203a Suara \u203a Model kawalan suara.',
   micDenied: 'Akses mikrofon ditolak.',
   micMissing: 'Tiada mikrofon ditemui. Sambungkan mikrofon, kemudian cuba lagi.',
   micBusy: 'Mikrofon tidak dapat dibuka. Aplikasi lain mungkin sedang menggunakannya.',
@@ -37,6 +37,7 @@ export const ms = {
   send: 'Hantar',
   stop: 'Hentikan tugas semasa',
   clear: 'Kosongkan perbualan',
+  openSettings: 'Tetapan kawalan suara',
   stopped: 'Dihentikan.',
   done: 'Selesai.',
   nothingDone: 'Tiada apa-apa yang diubah. Cuba sebut dengan cara lain.',
@@ -92,4 +93,35 @@ export const ms = {
   notes: 'Untuk diingati',
   notesHint:
     'Dipatuhi dalam setiap arahan: cara memanggil anda, bahasa jawapan, aplikasi pilihan anda. Sebut “ingat…” untuk menambah baris dengan suara.',
+  ownVoice: 'Suara saya',
+  ownVoiceDesc:
+    'Rakam diri anda membaca teks di bawah, dan Genspark akan menghasilkan suara anda sendiri daripadanya, untuk balasan suara dan narasi slaid.',
+  ownVoiceReady: 'Suara anda sedia untuk balasan suara dan narasi slaid.',
+  ownVoiceLost:
+    'Suara anda tidak lagi tersedia, jadi buat masa ini suara lalai digunakan. Sila rakam semula.',
+  ownVoiceSignIn: 'Log masuk ke Genspark untuk merakam suara anda sendiri.',
+  ownVoiceUse: 'Bacakan balasan dengan suara saya',
+  ownVoiceCurrent: 'Suara semasa',
+  ownVoiceListen: 'Dengar',
+  ownVoiceStopListening: 'Berhenti',
+  ownVoiceReplace: 'Rakam semula',
+  ownVoiceDelete: 'Padam',
+  ownVoiceReadThis: 'Di tempat yang senyap, bacakan ini pada kelajuan biasa anda:',
+  ownVoiceScript:
+    'Helo semua, saya gembira dapat berkenalan dengan anda. Saya suka membaca dan berjalan-jalan, dan saya juga suka minum kopi sambil berbual dengan kawan-kawan. Cuaca hari ini sangat baik, matahari bersinar, dan orang di jalan lebih ramai daripada semalam. Pada pukul tiga petang saya ada mesyuarat, dan selepas itu saya bercadang membeli buah-buahan dan susu di pasar raya. Semoga hari anda menyenangkan. Jumpa lagi.',
+  ownVoiceNew: 'Rakam suara baharu',
+  ownVoiceCost:
+    'Gunakan suara anda sendiri sahaja. Menghasilkan suara menggunakan kredit Genspark.',
+  ownVoiceRecord: 'Mula merakam',
+  ownVoiceLanguage: 'Bahasa bacaan',
+  ownVoiceRecording: 'Merakam, {seconds} s',
+  ownVoiceStop: 'Hentikan rakaman',
+  ownVoiceSample: 'Rakaman sedia',
+  ownVoiceMaking: 'Menghasilkan suara anda…',
+  ownVoiceAgain: 'Mula semula',
+  ownVoiceMake: 'Hasilkan suara saya',
+  ownVoiceTooShort: 'Rakaman terlalu pendek. Sekurang-kurangnya 10 saat diperlukan.',
+  ownVoiceBadFile: 'Audio ini tidak dapat dibaca.',
+  ownVoiceNoPreview: 'Suara tidak dapat dimainkan sekarang. Sila cuba lagi nanti.',
+  ownVoicePreviewText: 'Helo, ini suara saya. Adakah bunyinya seperti saya?',
 } satisfies Record<keyof typeof zh, string>

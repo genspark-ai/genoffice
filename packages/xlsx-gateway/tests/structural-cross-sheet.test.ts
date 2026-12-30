@@ -54,7 +54,7 @@ describe('cross-sheet replay of qualified targets', () => {
     expect(xml).toContain('location="Report!$A$5"')
   })
 
-  it('fails closed when a target is deleted outright', () => {
+  it('fails closed when the target of a cell formula is deleted outright', () => {
     expect(() =>
       shiftCrossSheetFormulas(otherWorksheet('Data!$A$1'), EDITED, [
         { kind: 'remove-cols', index: 0, count: 1 },

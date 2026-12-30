@@ -729,10 +729,18 @@ export function aboutMenuItem(labels: AppMenuLabels): MenuItemConstructorOptions
  * (⌘, on macOS and Ctrl+, elsewhere), one action. The shell owns the
  * Settings view, so it registers the action; an app running on its own
  * falls back to its own preferences entry. */
-let settingsInvoker: (() => void) | null = null
+export type SettingsSection = 'voice'
 
-export function setSettingsInvoker(invoke: (() => void) | null): void {
+let settingsInvoker: ((section?: SettingsSection) => void) | null = null
+
+export function setSettingsInvoker(invoke: ((section?: SettingsSection) => void) | null): void {
   settingsInvoker = invoke
+}
+
+/** Opens Settings, at `section` when one is named; false in an app running on its own. */
+export function openSettings(section?: SettingsSection): boolean {
+  settingsInvoker?.(section)
+  return settingsInvoker !== null
 }
 
 export function hasSettingsInvoker(): boolean {

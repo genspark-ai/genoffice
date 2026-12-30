@@ -22,11 +22,18 @@ async function closeAi(board: Page) {
 
 // one more rectangle, drawn clear of the palettes
 async function drawRectangle(board: Page) {
-  await board.getByRole('button', { name: 'Rectangle (R)' }).click()
+  await board.locator('.tools button[aria-label="Shapes"]').click()
+  await board
+    .locator('.popup-shapes')
+    .getByRole('button', { name: 'Rectangle', exact: true })
+    .click()
   await board.mouse.move(420, 260)
   await board.mouse.down()
   await board.mouse.move(540, 340, { steps: 4 })
   await board.mouse.up()
+  // drawn, it waits for its words
+  await expect(board.locator('.text-editor')).toBeFocused()
+  await board.keyboard.press('Escape')
 }
 
 test('a board shows one page at a time, and its pages are added, renamed, deleted and saved', async () => {

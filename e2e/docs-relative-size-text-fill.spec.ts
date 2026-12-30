@@ -755,7 +755,9 @@ test('Auto Crop trims a picture in a line of text, and a BMP is scaled from the 
   const { launched, page } = await openDoc(docPath, 'Before')
   try {
     const { app } = launched
-    const img = page.locator('.doc-page[contenteditable="true"] img').first()
+    const img = page
+      .locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)')
+      .first()
     await expect(img).toBeVisible({ timeout: 30_000 })
     const shown = async () => {
       const size = await img
@@ -810,7 +812,9 @@ test('Auto Crop trims a picture in a line of text, and a BMP is scaled from the 
   )
   const second = await openDoc(bmpPath, 'One')
   try {
-    const img = second.page.locator('.doc-page[contenteditable="true"] img').first()
+    const img = second.page
+      .locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)')
+      .first()
     await expect(img).toBeVisible({ timeout: 30_000 })
     await img.click()
     await contextItem(second.page, img, /^Size and Position/)

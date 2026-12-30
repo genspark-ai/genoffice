@@ -68,6 +68,7 @@ function makeFakeView(): FakeView {
 
 vi.mock('electron', () => ({
   BrowserWindow: class {},
+  nativeTheme: { shouldUseDarkColors: false },
   // the manual's view is constructed inline in tab-manager (createHelpView),
   // unlike the editor views which arrive through mocked module factories, so
   // the electron mock itself must construct one. Self-contained: no outside
@@ -88,6 +89,7 @@ vi.mock('electron', () => ({
     }
     setBounds = () => {}
     setVisible = () => {}
+    setBackgroundColor = () => {}
   },
 }))
 
@@ -1452,7 +1454,7 @@ describe('tab sleep (background renderers released to free memory)', () => {
   })
 })
 
-describe('deferred reveal for dragged-in Docs files (#3457)', () => {
+describe('deferred reveal for dragged-in Docs files', () => {
   it('keeps the previous view visible until the renderer reports its first paint', () => {
     const first = manager.openDocsTab('/first.docx')
     const firstView = lastCreatedView(createDocsView)
@@ -1461,7 +1463,7 @@ describe('deferred reveal for dragged-in Docs files (#3457)', () => {
     const second = manager.openDocsTab('/second.docx', { deferReveal: true })
     const secondView = lastCreatedView(createDocsView)
     expect(manager.list().find((t) => t.id === second)).toMatchObject({
-      active: true,
+      active: false,
       loading: true,
       filePath: '/second.docx',
     })
@@ -1477,41 +1479,59 @@ describe('deferred reveal for dragged-in Docs files (#3457)', () => {
   })
 
   it('cancels a pending reveal when the user switches away', () => {
+    const other = manager.openDocsTab('/other.docx')
+    manager.openDocsTab('/first.docx')
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    manager.activateTab(other)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(manager.list().find((t) => t.id === other)?.active).toBe(true)
+  })
+
+  it('leaves no tab loading after several files are dropped, and shows the last', () => {
+    manager.openDocsTab('/first.docx')
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    const third = manager.openDocsTab('/third.docx', { deferReveal: true })
+    const thirdView = lastCreatedView(createDocsView)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    manager.revealReadyTab(secondView.webContents.id)
+    manager.revealReadyTab(thirdView.webContents.id)
+    expect(manager.list().some((t) => t.loading)).toBe(false)
+    expect(manager.list().find((t) => t.id === third)?.active).toBe(true)
+  })
+
+  it('still reveals the new tab after the current one is activated again', () => {
     const first = manager.openDocsTab('/first.docx')
     const second = manager.openDocsTab('/second.docx', { deferReveal: true })
     const secondView = lastCreatedView(createDocsView)
     manager.activateTab(first)
-    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    expect(manager.list().find((t) => t.id === second)?.loading).toBe(true)
     manager.revealReadyTab(secondView.webContents.id)
-    expect(manager.list().find((t) => t.id === first)?.active).toBe(true)
+    const tab = manager.list().find((t) => t.id === second)
+    expect(tab?.active).toBe(true)
+    expect(tab?.loading).toBeUndefined()
   })
 
-  it('cancels the earlier reveal when two Docs files are dropped together', () => {
-    vi.useFakeTimers()
-    try {
-      const first = manager.openDocsTab('/first.docx', { deferReveal: true })
-      const firstView = lastCreatedView(createDocsView)
-      const second = manager.openDocsTab('/second.docx', { deferReveal: true })
-      const secondView = lastCreatedView(createDocsView)
+  it('keeps focus, resize and sleep on the document still on screen', async () => {
+    const first = manager.openDocsTab('/first.docx')
+    const firstView = lastCreatedView(createDocsView)
+    manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    expect(shellWindow.contentView.addChildView).not.toHaveBeenCalledWith(secondView)
 
-      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
-      expect(manager.list().find((t) => t.id === second)).toMatchObject({
-        active: true,
-        loading: true,
-      })
-      // only the newest drop's fallback timer stays armed
-      expect(vi.getTimerCount()).toBe(1)
+    firstView.webContents.focus.mockClear()
+    firstView.setBounds.mockClear()
+    manager.focusActiveView()
+    manager.layout()
+    expect(firstView.webContents.focus).toHaveBeenCalledTimes(1)
+    expect(secondView.webContents.focus).not.toHaveBeenCalled()
+    expect(firstView.setBounds).toHaveBeenCalledTimes(1)
+    expect(await manager.sleepTab(first)).toBe(false)
 
-      manager.revealReadyTab(firstView.webContents.id)
-      expect(manager.list().find((t) => t.id === second)?.active).toBe(true)
-
-      manager.revealReadyTab(secondView.webContents.id)
-      expect(manager.list().find((t) => t.id === second)).toMatchObject({ active: true })
-      expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
-      vi.advanceTimersByTime(9000)
-      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
-    } finally {
-      vi.useRealTimers()
-    }
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(shellWindow.contentView.addChildView).toHaveBeenCalledWith(secondView)
+    expect(secondView.webContents.focus).toHaveBeenCalledTimes(1)
   })
 })

@@ -70,7 +70,7 @@ import { transitionSoundLabel } from '../transition-sounds'
 import { TABLE_SHADING_COLORS } from './table-shading-colors'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { RibbonDrawTab, type PenPanel } from './DrawTab'
-import { IconRedo, IconSave, IconUndo, IconAiProofread, IconAiTranslate } from './icons'
+import { IconRedo, IconSave, IconUndo, IconAiTranslate } from './icons'
 import { WordGlyph } from '@genoffice/ui/word-glyph'
 import {
   GALLERY_SMALL_GLYPHS,
@@ -78,9 +78,29 @@ import {
   animEffectGlyph,
   motionPathGlyph,
 } from './slides-gallery-glyphs'
+import { RibbonNarrateTab } from './RibbonNarrateTab'
 import { Fl, Og, Sg, GLYPH_ROW, FL_SMALL, type SlidesGlyphName } from './ribbon-glyphs'
 import { TableSizeField } from './TableSizeField'
 import { MenuCheck } from './menu-check'
+import { QuickLayoutPreview } from './quick-layout-preview'
+import { ShapeStyleTiles } from './tile-galleries'
+import {
+  LinePreview,
+  MenuGlyph,
+  Mg,
+  animOptionGlyph,
+  transitionVariantGlyph,
+  type RowGlyphName,
+} from './menu-glyphs'
+import { currentThemeId } from '../menu-marks'
+import {
+  GRADIENT_DIR_ORDER,
+  OUTLINE_DASH_ORDER,
+  SLIDE_SIZE_ORDER,
+  TEXTURE_ORDER,
+  type FillTexture,
+  type OutlineDash,
+} from '../menu-orders'
 // brand-supplied Review AI icon art (44px = 22px @2x), color baked in
 import texPaper from '../assets/textures/paper.png'
 import texCanvas from '../assets/textures/canvas.png'
@@ -91,7 +111,12 @@ import texDenim from '../assets/textures/denim.png'
 import texCork from '../assets/textures/cork.png'
 import texParchment from '../assets/textures/parchment.png'
 import { ChartTypeDialog, isSurfaceKind, readsColumnsByPosition } from './ChartTypeDialog'
-import { quickLayoutActive, quickLayoutOp, quickLayoutsFor } from '../chart-quick-layouts'
+import {
+  quickLayoutActive,
+  quickLayoutFamily,
+  quickLayoutOp,
+  quickLayoutsFor,
+} from '../chart-quick-layouts'
 import {
   BIG,
   STACK_ICON,
@@ -126,7 +151,7 @@ import {
   ALIGN_TARGET_ROWS,
   ARRANGE_ROWS,
   REORDER_ROWS,
-  ROTATE_ROWS,
+  ROTATE_ENTRIES,
   type ArrangeEntry,
 } from '../commands/arrange-menu'
 import {
@@ -176,6 +201,7 @@ type MainTab =
   | 'animations'
   | 'slideShow'
   | 'record'
+  | 'narrate'
   | 'review'
   | 'view'
 
@@ -190,6 +216,7 @@ const TABS: readonly MainTab[] = IS_MAC
       'animations',
       'slideShow',
       'record',
+      'narrate',
       'review',
       'view',
     ]
@@ -203,6 +230,7 @@ const TABS: readonly MainTab[] = IS_MAC
       'animations',
       'slideShow',
       'record',
+      'narrate',
       'review',
       'view',
     ]
@@ -217,6 +245,7 @@ const TAB_LABEL: Record<MainTab | ContextTab, StringKey> = {
   animations: 'ribbonTabAnimations',
   slideShow: 'ribbonTabSlideShow',
   record: 'ribbonRecord',
+  narrate: 'narrTab',
   review: 'ribbonTabReview',
   view: 'ribbonTabView',
   tableDesign: 'ribbonTabTableDesign',
@@ -287,12 +316,22 @@ const THEME_STRIP = 10
 /** each animation gallery on a wide band */
 const ANIM_CARDS = 8
 
+const SLIDE_SIZE_ROWS = {
+  '4:3': { label: 'ribbonSlideSize43', glyph: 'size43' },
+  '16:9': { label: 'ribbonSlideSize169', glyph: 'size169' },
+  A4: { label: 'ribbonSlideSizeA4', glyph: 'sizeA4' },
+  A3: { label: 'ribbonSlideSizeA3', glyph: 'sizeA3' },
+} as const satisfies Record<
+  (typeof SLIDE_SIZE_ORDER)[number],
+  { label: StringKey; glyph: RowGlyphName }
+>
+
 const MERGE_MODES = [
-  ['union', 'ribbonMergeUnion'],
-  ['combine', 'ribbonMergeCombine'],
-  ['fragment', 'ribbonMergeFragment'],
-  ['intersect', 'ribbonMergeIntersect'],
-  ['subtract', 'ribbonMergeSubtract'],
+  ['union', 'ribbonMergeUnion', 'mergeUnion'],
+  ['combine', 'ribbonMergeCombine', 'mergeCombine'],
+  ['fragment', 'ribbonMergeFragment', 'mergeFragment'],
+  ['intersect', 'ribbonMergeIntersect', 'mergeIntersect'],
+  ['subtract', 'ribbonMergeSubtract', 'mergeSubtract'],
 ] as const
 
 const ANIM_CLS_TITLE: Record<AnimGalleryClass, StringKey> = {
@@ -674,6 +713,13 @@ const CELL_MARGIN_LABELS = {
   wide: 'ribbonBulletHangWide',
 } as const satisfies Record<string, StringKey>
 
+const CELL_MARGIN_GLYPHS = {
+  normal: 'marginsNormal',
+  none: 'marginsNone',
+  narrow: 'marginsNarrow',
+  wide: 'marginsWide',
+} as const satisfies Record<string, RowGlyphName>
+
 /** Checkbox row for toggle commands (View tab's Show group) */
 function RbCheck({
   label,
@@ -715,16 +761,16 @@ function RbCheck({
 }
 
 /** Bundled seamless texture-fill presets (tiled at natural size when applied). */
-const FILL_TEXTURES: Array<{ url: string; tipKey: StringKey }> = [
-  { url: texPaper, tipKey: 'ribbonTexturePaper' },
-  { url: texCanvas, tipKey: 'ribbonTextureCanvas' },
-  { url: texWood, tipKey: 'ribbonTextureWood' },
-  { url: texMarble, tipKey: 'ribbonTextureMarble' },
-  { url: texGranite, tipKey: 'ribbonTextureGranite' },
-  { url: texDenim, tipKey: 'ribbonTextureDenim' },
-  { url: texCork, tipKey: 'ribbonTextureCork' },
-  { url: texParchment, tipKey: 'ribbonTextureParchment' },
-]
+const FILL_TEXTURES: Record<FillTexture, { url: string; tipKey: StringKey }> = {
+  paper: { url: texPaper, tipKey: 'ribbonTexturePaper' },
+  canvas: { url: texCanvas, tipKey: 'ribbonTextureCanvas' },
+  wood: { url: texWood, tipKey: 'ribbonTextureWood' },
+  marble: { url: texMarble, tipKey: 'ribbonTextureMarble' },
+  granite: { url: texGranite, tipKey: 'ribbonTextureGranite' },
+  denim: { url: texDenim, tipKey: 'ribbonTextureDenim' },
+  cork: { url: texCork, tipKey: 'ribbonTextureCork' },
+  parchment: { url: texParchment, tipKey: 'ribbonTextureParchment' },
+}
 
 /** Bundled asset → raw base64 (for shipping texture bytes over IPC). */
 async function urlToBase64(url: string): Promise<string> {
@@ -879,7 +925,7 @@ function ShapeFillMenu({
     setFlyout({
       kind,
       x: Math.min(r.right + 4, window.innerWidth - 270),
-      y: Math.min(r.top - 8, window.innerHeight - (kind === 'texture' ? 160 : 190)),
+      y: Math.min(r.top - 8, window.innerHeight - (kind === 'texture' ? 160 : 250)),
     })
   }
   useEffect(() => cancelFlyoutClose, [])
@@ -918,12 +964,16 @@ function ShapeFillMenu({
     { from: base, to: mixHex(base, '#000000', 0.5), tip: t('ribbonGradientDark') },
   ]
   // OOXML angle (0°=left→right, 90°=top→bottom) with its CSS preview equivalent
-  const dirs: Array<{ angleDeg?: number; radial?: boolean; css: string; tip: string }> = [
-    { angleDeg: 90, css: 'linear-gradient(180deg', tip: t('ribbonGradientDirDown') },
-    { angleDeg: 0, css: 'linear-gradient(90deg', tip: t('ribbonGradientDirRight') },
-    { angleDeg: 45, css: 'linear-gradient(135deg', tip: t('ribbonGradientDirDiag') },
-    { radial: true, css: 'radial-gradient(circle', tip: t('ribbonGradientDirRadial') },
-  ]
+  const dirByName: Record<
+    (typeof GRADIENT_DIR_ORDER)[number],
+    { angleDeg?: number; radial?: boolean; css: string; tip: string }
+  > = {
+    diag: { angleDeg: 45, css: 'linear-gradient(135deg', tip: t('ribbonGradientDirDiag') },
+    down: { angleDeg: 90, css: 'linear-gradient(180deg', tip: t('ribbonGradientDirDown') },
+    right: { angleDeg: 0, css: 'linear-gradient(90deg', tip: t('ribbonGradientDirRight') },
+    radial: { radial: true, css: 'radial-gradient(circle', tip: t('ribbonGradientDirRadial') },
+  }
+  const dirs = GRADIENT_DIR_ORDER.map((name) => dirByName[name])
   return (
     <div className="rb-drop gcp-palette rb-fill-menu" onMouseDown={(e) => e.stopPropagation()}>
       <button
@@ -964,6 +1014,7 @@ function ShapeFillMenu({
       )}
       <div className="rbf-actions">
         <label className="rbf-row">
+          <Mg name="moreColors" />
           {t('ribbonMoreFillColors')}
           <input
             type="color"
@@ -984,6 +1035,7 @@ function ShapeFillMenu({
               onPickImage('stretch')
             }}
           >
+            <Mg name="fillPicture" />
             {t('ribbonFillPicture')}
           </button>
         )}
@@ -994,6 +1046,7 @@ function ShapeFillMenu({
           onMouseLeave={scheduleFlyoutClose}
           onClick={(e) => openFlyout('gradient', e)}
         >
+          <Mg name="fillGradient" />
           {t('paneFormatGradient')}
           <RbSubCaret />
         </button>
@@ -1005,6 +1058,7 @@ function ShapeFillMenu({
             onMouseLeave={scheduleFlyoutClose}
             onClick={(e) => openFlyout('texture', e)}
           >
+            <Mg name="fillTexture" />
             {t('ribbonFillTexture')}
             <RbSubCaret />
           </button>
@@ -1028,20 +1082,21 @@ function ShapeFillMenu({
                     onPickFill(base)
                   }}
                 >
+                  <Mg name="fillSolid" />
                   {t('ribbonNoGradient')}
                 </button>
               </div>
               {variants.map((v, vi) => (
                 <React.Fragment key={vi}>
                   <div className="gcp-section-title">{v.tip}</div>
-                  <div className="rbf-gradients">
+                  <div className="rb-tiles rb-tiles-gradient">
                     {dirs.map((d, di) => (
                       <button
                         key={`${vi}-${di}`}
                         type="button"
-                        className="rbf-gradient-tile"
+                        className="rb-tile rbf-gradient-tile"
                         title={d.tip}
-                        style={{ background: `${d.css}, ${v.from}, ${v.to})` }}
+                        aria-label={`${v.tip}: ${d.tip}`}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           onClose()
@@ -1053,7 +1108,12 @@ function ShapeFillMenu({
                             },
                           })
                         }}
-                      />
+                      >
+                        <span
+                          className="rbf-gradient-sample"
+                          style={{ background: `${d.css}, ${v.from}, ${v.to})` }}
+                        />
+                      </button>
                     ))}
                   </div>
                 </React.Fragment>
@@ -1068,6 +1128,7 @@ function ShapeFillMenu({
                       onMoreGradient()
                     }}
                   >
+                    <Mg name="options" />
                     {t('ribbonGradientMore')}
                   </button>
                 </div>
@@ -1076,7 +1137,7 @@ function ShapeFillMenu({
           ) : (
             <>
               <div className="rbf-textures">
-                {FILL_TEXTURES.map((tex) => (
+                {TEXTURE_ORDER.map((name) => FILL_TEXTURES[name]).map((tex) => (
                   <button
                     key={tex.tipKey}
                     type="button"
@@ -1102,6 +1163,7 @@ function ShapeFillMenu({
                     onPickImage?.('tile')
                   }}
                 >
+                  <Mg name="options" />
                   {t('ribbonTextureMore')}
                 </button>
               </div>
@@ -1232,6 +1294,11 @@ export function Ribbon({
   onRehearse,
   onRecord,
   onClearNarration,
+  narration,
+  narrPaneOpen,
+  onToggleNarrPane,
+  onNarrGenerate,
+  onFilm,
   currentHidden,
   onToggleHidden,
   inkTool,
@@ -1287,10 +1354,12 @@ export function Ribbon({
   chartPickActive,
   onModel3dView,
   tabRequest,
+  videoTabRequest = 0,
   contextElementId: _contextElementId,
   contextSlideIndex: _contextSlideIndex,
   contextChartStyle,
   chartColorSchemes,
+  chartScheme,
   contextPictureCanCutout,
   contextPictureStroke,
   onPictureStroke,
@@ -1334,6 +1403,7 @@ export function Ribbon({
   tableInfo,
   tableGridlines = false,
   textBody,
+  textMarks,
   canConvertSmartArt,
   viewScale = 1,
   onTableSize,
@@ -1570,6 +1640,13 @@ export function Ribbon({
     handledTabRequest.current = tabRequest.seq
     if (tabRequest.tab === contextTab) setTab(tabRequest.tab)
   }, [tabRequest, contextTab])
+
+  const handledVideoTab = useRef(videoTabRequest)
+  useEffect(() => {
+    if (videoTabRequest === handledVideoTab.current) return
+    handledVideoTab.current = videoTabRequest
+    setTab('narrate')
+  }, [videoTabRequest])
 
   /** Insert tab dropdown big button (click toggles, content stopPropagation) */
   const dropBig = (
@@ -1887,6 +1964,19 @@ export function Ribbon({
     standardColors: t('ribbonStandardColors'),
     moreColors: t('ribbonMoreColors'),
   }
+  const isShapeStyle = (s: (typeof RIBBON_SHAPE_STYLES)[number]): boolean =>
+    contextShapeFill?.toUpperCase() === s.fill &&
+    toPickerHex(contextPictureStroke?.color)?.toUpperCase() === s.stroke &&
+    (contextPictureStroke?.dashPreset ?? 'solid') === (s.dash ?? 'solid')
+  const isStrokeDash = (dash: OutlineDash): boolean =>
+    !!contextPictureStroke &&
+    (dash === 'solid' ? !contextPictureStroke.dashPreset : contextPictureStroke.dashPreset === dash)
+  const dashLabels: Record<OutlineDash, string> = {
+    solid: t('ribbonLineSolid'),
+    sysDot: t('ribbonLineDot'),
+    dash: t('ribbonLineDash'),
+    dashDot: t('ribbonLineDashDot'),
+  }
   const shapeStyleControl = (small: boolean, enabled: boolean, label: string) => (
     <div className="rb-drop-wrap">
       {dropTrigger({
@@ -1904,25 +1994,18 @@ export function Ribbon({
         tip: t('ribbonShapeStyleTip'),
       })}
       {shapeStyleOpen && (
-        <div className="rb-drop rb-menu ctx-style-grid" onMouseDown={(e) => e.stopPropagation()}>
-          {RIBBON_SHAPE_STYLES.map((s, si) => (
-            <button
-              key={si}
-              className="ctx-style-cell"
-              style={{
-                background: s.fill,
-                borderColor: s.stroke,
-                borderStyle: s.dash ? 'dashed' : 'solid',
-              }}
-              aria-label={`${s.fill} / ${s.stroke}${s.dash ? ` (${s.dash})` : ''}`}
-              // like the fill swatches: the pick leaves the caret in the text being edited
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setShapeStyleOpen(false)
-                onShapeStyle?.(s)
-              }}
-            />
-          ))}
+        <div
+          className="rb-drop rb-menu rb-tiles rb-tiles-style"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <ShapeStyleTiles
+            styles={RIBBON_SHAPE_STYLES}
+            isActive={isShapeStyle}
+            onPick={(s) => {
+              setShapeStyleOpen(false)
+              onShapeStyle?.(s)
+            }}
+          />
         </div>
       )}
     </div>
@@ -1969,64 +2052,8 @@ export function Ribbon({
       })}
       {pictureBorderOpen && (
         <div className="rb-drop rb-menu" onMouseDown={(e) => e.stopPropagation()}>
-          <label className="rb-menu-input">
-            {t('paneFormatOutlineColor')}
-            <input
-              type="color"
-              defaultValue={toPickerHex(contextPictureStroke?.color) ?? '#000000'}
-              onPointerDown={(e) => armColorInput(e.currentTarget)}
-              onChange={(e) => commitPictureBorder({ color: e.target.value })}
-            />
-          </label>
-          <div className="rb-menu-sep" />
-          {[0.5, 1, 1.5, 2.25, 3, 4.5, 6].map((pt) => (
-            <button
-              key={pt}
-              className={contextPictureStroke?.widthPt === pt ? 'active' : ''}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setPictureBorderOpen(false)
-                commitPictureBorder({ widthPt: pt }, true)
-              }}
-            >
-              {pt} pt
-            </button>
-          ))}
-          <div className="rb-menu-sep" />
-          {(
-            [
-              ['solid', t('ribbonLineSolid')],
-              ['dash', t('ribbonLineDash')],
-              ['sysDot', t('ribbonLineDot')],
-              ['dashDot', t('ribbonLineDashDot')],
-            ] as const
-          ).map(([dash, label]) => (
-            <button
-              key={dash}
-              className={
-                contextPictureStroke &&
-                (dash === 'solid'
-                  ? !contextPictureStroke.dashPreset
-                  : contextPictureStroke.dashPreset === dash)
-                  ? 'active'
-                  : ''
-              }
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setPictureBorderOpen(false)
-                onPictureStroke?.({
-                  color: toPickerHex(contextPictureStroke?.color) ?? '#000000',
-                  widthPt: contextPictureStroke?.widthPt ?? 1,
-                  dash,
-                })
-              }}
-            >
-              {label}
-            </button>
-          ))}
-          <div className="rb-menu-sep" />
           <button
-            className={!contextPictureStroke ? 'active' : ''}
+            className={`rb-none-row${!contextPictureStroke ? ' active' : ''}`}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setPictureBorderOpen(false)
@@ -2042,6 +2069,51 @@ export function Ribbon({
           >
             {t('paneFormatNoOutline')}
           </button>
+          <div className="rb-menu-sep" />
+          <label className="rb-menu-input">
+            <Mg name="moreColors" />
+            {t('paneFormatOutlineColor')}
+            <input
+              type="color"
+              defaultValue={toPickerHex(contextPictureStroke?.color) ?? '#000000'}
+              onPointerDown={(e) => armColorInput(e.currentTarget)}
+              onChange={(e) => commitPictureBorder({ color: e.target.value })}
+            />
+          </label>
+          <div className="rb-menu-sep" />
+          {[0.5, 1, 1.5, 2.25, 3, 4.5, 6].map((pt) => (
+            <button
+              key={pt}
+              className={`rb-choice-row${contextPictureStroke?.widthPt === pt ? ' active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setPictureBorderOpen(false)
+                commitPictureBorder({ widthPt: pt }, true)
+              }}
+            >
+              {`${pt} pt`}
+              <LinePreview widthPt={pt} />
+            </button>
+          ))}
+          <div className="rb-menu-sep" />
+          {OUTLINE_DASH_ORDER.map((dash) => (
+            <button
+              key={dash}
+              className={`rb-choice-row${isStrokeDash(dash) ? ' active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setPictureBorderOpen(false)
+                onPictureStroke?.({
+                  color: toPickerHex(contextPictureStroke?.color) ?? '#000000',
+                  widthPt: contextPictureStroke?.widthPt ?? 1,
+                  dash,
+                })
+              }}
+            >
+              {dashLabels[dash]}
+              <LinePreview dash={dash} />
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -2080,6 +2152,7 @@ export function Ribbon({
     curTextFmt,
     onTextFmtChanged,
     textBody,
+    textMarks,
     canConvertSmartArt,
     curFontFamily,
     curFontSizeMixed,
@@ -2098,6 +2171,8 @@ export function Ribbon({
     onAddSlide,
     onAddSlideWithLayout,
     onAiPreset,
+    onNarrGenerate,
+    onFilm,
     onAlign,
     onDirection,
     onArrange,
@@ -2188,11 +2263,13 @@ export function Ribbon({
     tableOpen,
   }
 
+  const themeId = currentThemeId(themeScheme)
   /** a Design ▸ Themes card: "Aa" in the theme's heading font, its accents and name (document colours) */
   const themeCard = (tp: SlideThemePreset, inMenu = false) => (
     <button
       key={tp.id}
-      className="theme-card"
+      className={`theme-card${tp.id === themeId ? ' active' : ''}`}
+      aria-pressed={tp.id === themeId}
       disabled={!hasDoc}
       data-tip={t('ribbonApplyThemeTip', { name: themeDisplayName(tp, t) })}
       onClick={() => {
@@ -2532,19 +2609,10 @@ export function Ribbon({
                 </button>
                 {slideSizeOpen && (
                   <div className="rb-drop rb-menu" onMouseDown={(e) => e.stopPropagation()}>
-                    {(
-                      [
-                        ['16:9', t('ribbonSlideSize169')],
-                        ['4:3', t('ribbonSlideSize43')],
-                        ['A4', t('ribbonSlideSizeA4')],
-                        ['A3', t('ribbonSlideSizeA3')],
-                      ] as const
-                    ).map(([key, label]) => (
+                    {SLIDE_SIZE_ORDER.map((key) => (
                       <button
                         key={key}
-                        className={
-                          deckSize && matchSlideSizePreset(deckSize) === key ? 'active' : ''
-                        }
+                        className={`rb-choice-row${deckSize && matchSlideSizePreset(deckSize) === key ? ' active' : ''}`}
                         onClick={() => {
                           setSlideSizeOpen(false)
                           // a preset keeps the deck's orientation
@@ -2552,7 +2620,8 @@ export function Ribbon({
                           onSlideSize(cx, cy)
                         }}
                       >
-                        {label}
+                        <Mg name={SLIDE_SIZE_ROWS[key].glyph} />
+                        {t(SLIDE_SIZE_ROWS[key].label)}
                       </button>
                     ))}
                     <div className="rb-menu-sep" />
@@ -2564,7 +2633,7 @@ export function Ribbon({
                     ).map(([portrait, label]) => (
                       <button
                         key={label}
-                        className={deckSize && isPortrait(deckSize) === portrait ? 'active' : ''}
+                        className={`rb-choice-row${deckSize && isPortrait(deckSize) === portrait ? ' active' : ''}`}
                         disabled={!deckSize}
                         onClick={() => {
                           setSlideSizeOpen(false)
@@ -2572,6 +2641,7 @@ export function Ribbon({
                             onSlideSize(deckSize.cy, deckSize.cx)
                         }}
                       >
+                        <Mg name={portrait ? 'sizePortrait' : 'sizeLandscape'} />
                         {label}
                       </button>
                     ))}
@@ -2582,6 +2652,7 @@ export function Ribbon({
                         onCustomSlideSize()
                       }}
                     >
+                      <Mg name="sizeCustom" />
                       {t('ribbonSlideSizeCustom')}
                     </button>
                     <button
@@ -2598,6 +2669,7 @@ export function Ribbon({
                         if (deckSize) saveDefaultNewSlideSize(deckSize)
                       }}
                     >
+                      <Mg name="sizeDefault" />
                       {t('ribbonSlideSizeUseForNew')}
                     </button>
                   </div>
@@ -2691,6 +2763,7 @@ export function Ribbon({
                         setInsertDrop(null)
                       }}
                     >
+                      <MenuGlyph glyph={transitionVariantGlyph(variant)} />
                       {t(TRANSITION_VARIANT_LABEL[variant])}
                     </button>
                   ))}
@@ -2880,6 +2953,7 @@ export function Ribbon({
                           setInsertDrop(null)
                         }}
                       >
+                        <Mg name="preview" />
                         {t('ribbonPreview')}
                       </button>
                       <button
@@ -2891,6 +2965,7 @@ export function Ribbon({
                           setInsertDrop(null)
                         }}
                       >
+                        <Mg name="autoPreview" />
                         {t('ribbonAutoPreview')}
                       </button>
                     </div>
@@ -3055,7 +3130,7 @@ export function Ribbon({
                           >
                             <span className={`rb-anim-glyph rb-anim-${cls}`}>
                               <WordGlyph glyph={animEffectGlyph(a.kind)} size={16} />
-                            </span>{' '}
+                            </span>
                             {t(a.label)}
                           </button>
                         ))}
@@ -3083,6 +3158,9 @@ export function Ribbon({
                             setInsertDrop(null)
                           }}
                         >
+                          <span className="rb-menu-glyph" aria-hidden="true">
+                            <MotionPathIcon path={mp.path} size={16} />
+                          </span>
                           {t(mp.label)}
                         </button>
                       ))}
@@ -3102,6 +3180,7 @@ export function Ribbon({
                             setInsertDrop(null)
                           }}
                         >
+                          <Mg name={locked ? 'pathLocked' : 'pathUnlocked'} />
                           {t(locked ? 'ribbonPathLocked' : 'ribbonPathUnlocked')}
                         </button>
                       ))}
@@ -3115,6 +3194,7 @@ export function Ribbon({
                           setInsertDrop(null)
                         }}
                       >
+                        <Mg name="editPoints" />
                         {t('appCtxEditPoints')}
                       </button>
                       <button
@@ -3124,6 +3204,7 @@ export function Ribbon({
                           setInsertDrop(null)
                         }}
                       >
+                        <Mg name="pathReverse" />
                         {t('ribbonPathReverse')}
                       </button>
                       {animHasText && <div className="rb-menu-sep" />}
@@ -3142,6 +3223,7 @@ export function Ribbon({
                             setInsertDrop(null)
                           }}
                         >
+                          <MenuGlyph glyph={animOptionGlyph(row)} />
                           {row.label ? t(row.label) : row.text}
                         </button>
                       ))}
@@ -3155,11 +3237,11 @@ export function Ribbon({
                       <div className="rb-drop-title">{t('ribbonEffectSequence')}</div>
                       {(
                         [
-                          ['asOne', 'ribbonSeqAsOneObject'],
-                          ['allAtOnce', 'ribbonSeqAllAtOnce'],
-                          ['byParagraph', 'ribbonAnimByPara'],
+                          ['asOne', 'ribbonSeqAsOneObject', 'seqOne'],
+                          ['allAtOnce', 'ribbonSeqAllAtOnce', 'seqAll'],
+                          ['byParagraph', 'ribbonAnimByPara', 'seqParagraph'],
                         ] as const
-                      ).map(([mode, label]) => (
+                      ).map(([mode, label, glyph]) => (
                         <button
                           key={mode}
                           className={animSequence === mode ? 'active' : ''}
@@ -3168,6 +3250,7 @@ export function Ribbon({
                             setInsertDrop(null)
                           }}
                         >
+                          <Mg name={glyph} />
                           {t(label)}
                         </button>
                       ))}
@@ -3436,6 +3519,7 @@ export function Ribbon({
                         onClearNarration(false)
                       }}
                     >
+                      <Mg name="clearCurrent" />
                       {t('ribbonClearNarrationCurrent')}
                     </button>
                     <button
@@ -3444,6 +3528,7 @@ export function Ribbon({
                         onClearNarration(true)
                       }}
                     >
+                      <Mg name="clearAll" />
                       {t('ribbonClearNarrationAll')}
                     </button>
                   </div>
@@ -3487,6 +3572,7 @@ export function Ribbon({
                     onClearNarration(false)
                   }}
                 >
+                  <Mg name="clearCurrent" />
                   {t('ribbonClearNarrationCurrent')}
                 </button>
                 <button
@@ -3495,11 +3581,26 @@ export function Ribbon({
                     onClearNarration(true)
                   }}
                 >
+                  <Mg name="clearAll" />
                   {t('ribbonClearNarrationAll')}
                 </button>
               </div>,
             )}
           </Group>
+        ) : tab === 'narrate' ? (
+          <RibbonNarrateTab
+            hasDoc={hasDoc}
+            canFilm={hasDoc && !deckEmpty}
+            narration={narration}
+            paneOpen={narrPaneOpen}
+            drop={insertDrop}
+            setDrop={setInsertDrop}
+            onTogglePane={onToggleNarrPane}
+            onGenerate={onNarrGenerate}
+            onFilm={onFilm}
+            onPreview={() => onSlideShow(true)}
+            onExportVideo={onExportVideo}
+          />
         ) : tab === 'review' ? (
           <>
             <Group label={t('ribbonGroupProofing')} groupId="reviewProofing">
@@ -3512,9 +3613,7 @@ export function Ribbon({
                 }}
               >
                 <span className="rb-big-icon">
-                  <span className="ai-feature-icon" aria-hidden="true">
-                    <IconAiProofread />
-                  </span>
+                  <Sg name="spellingAi" size={BIG} />
                 </span>
                 <span>{t('ribbonSpellCheck')}</span>
               </button>
@@ -3646,6 +3745,7 @@ export function Ribbon({
                       onCommand('hide-ink')
                     }}
                   >
+                    <Mg name="inkHide" />
                     {t('ribbonHideInk')}
                   </button>
                   <button
@@ -3656,6 +3756,7 @@ export function Ribbon({
                       onCommand('delete-ink', 'slide')
                     }}
                   >
+                    <Mg name="inkDeleteSlide" />
                     {t('ribbonDeleteInkSlide')}
                   </button>
                   <button
@@ -3666,6 +3767,7 @@ export function Ribbon({
                       onCommand('delete-ink', 'presentation')
                     }}
                   >
+                    <Mg name="inkDeleteAll" />
                     {t('ribbonDeleteInkPresentation')}
                   </button>
                 </div>,
@@ -3988,11 +4090,11 @@ export function Ribbon({
                 <div className="rb-menu">
                   {(
                     [
-                      ['table', 'ribbonTblSelectTable'],
-                      ['cols', 'ribbonTblSelectColumn'],
-                      ['rows', 'ribbonTblSelectRow'],
+                      ['table', 'ribbonTblSelectTable', 'selectTable'],
+                      ['cols', 'ribbonTblSelectColumn', 'selectColumn'],
+                      ['rows', 'ribbonTblSelectRow', 'selectRow'],
                     ] as const
-                  ).map(([what, key]) => (
+                  ).map(([what, key, glyph]) => (
                     <button
                       key={what}
                       disabled={what !== 'table' && !tableActiveCell}
@@ -4001,6 +4103,7 @@ export function Ribbon({
                         onCommand('table-select', what)
                       }}
                     >
+                      <Mg name={glyph} />
                       {t(key)}
                     </button>
                   ))}
@@ -4051,6 +4154,7 @@ export function Ribbon({
                         onCommand('table-delete-col')
                       }}
                     >
+                      <Mg name="deleteColumns" />
                       {t('ribbonTblDeleteCols')}
                     </button>
                     <button
@@ -4060,6 +4164,7 @@ export function Ribbon({
                         onCommand('table-delete-row')
                       }}
                     >
+                      <Mg name="deleteRows" />
                       {t('ribbonTblDeleteRows')}
                     </button>
                     <button
@@ -4069,6 +4174,7 @@ export function Ribbon({
                         onCommand('table-delete')
                       }}
                     >
+                      <Mg name="deleteTable" />
                       {t('ribbonTblDeleteTable')}
                     </button>
                   </div>
@@ -4291,13 +4397,14 @@ export function Ribbon({
                       key={p.key}
                       role="menuitemradio"
                       aria-checked={tableInfo?.cellMargins === p.key}
-                      className={tableInfo?.cellMargins === p.key ? 'active' : ''}
+                      className={`rb-choice-row${tableInfo?.cellMargins === p.key ? ' active' : ''}`}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setInsertDrop(null)
                         onCommand('table-cell-margins', p.key)
                       }}
                     >
+                      <Mg name={CELL_MARGIN_GLYPHS[p.key]} />
                       {t(CELL_MARGIN_LABELS[p.key])}
                     </button>
                   ))}
@@ -4310,6 +4417,7 @@ export function Ribbon({
                       onCommand('table-cell-margins', 'custom')
                     }}
                   >
+                    <Mg name="marginsCustom" />
                     {t('ribbonCustomMargins')}
                   </button>
                 </div>,
@@ -4467,10 +4575,14 @@ export function Ribbon({
                   <span>{t('ribbonQuickLayout')}</span>
                 </button>
                 {chartDrop === 'layouts' && (
-                  <div className="rb-drop rb-menu" onMouseDown={(e) => e.stopPropagation()}>
+                  <div
+                    className="rb-drop rb-menu rb-layout-menu"
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
                     {quickLayoutsFor(contextChartStyle ?? null).map((layout) => (
                       <button
                         key={layout.n}
+                        className={`rb-layout-row${quickLayoutActive(layout, contextChartStyle ?? null) ? ' active' : ''}`}
                         onClick={() => {
                           setChartDrop(null)
                           onEditChart?.(
@@ -4486,6 +4598,10 @@ export function Ribbon({
                             <MenuCheck />
                           ) : null}
                         </span>
+                        <QuickLayoutPreview
+                          layout={layout}
+                          family={quickLayoutFamily(contextChartStyle ?? null)}
+                        />
                         {t('ribbonQuickLayoutN', { n: layout.n })}
                       </button>
                     ))}
@@ -4523,7 +4639,8 @@ export function Ribbon({
                     ).map((s) => (
                       <button
                         key={s.key}
-                        className="rb-chart-scheme-card"
+                        className={`rb-chart-scheme-card${s.key === chartScheme ? ' active' : ''}`}
+                        aria-pressed={s.key === chartScheme}
                         data-tip={s.label}
                         onClick={() => {
                           setChartDrop(null)
@@ -4647,6 +4764,7 @@ export function Ribbon({
                 pictureEffectHost && (
                   <ColorMenu
                     url={contextPicture?.url}
+                    look={contextPicture ?? {}}
                     host={{
                       ...pictureEffectHost,
                       onPick: (change) => {
@@ -4665,7 +4783,7 @@ export function Ribbon({
                     }}
                     onOptions={() => {
                       setInsertDrop(null)
-                      onPictureOptions?.()
+                      onPictureOptions?.('picture')
                     }}
                   />
                 ),
@@ -4686,7 +4804,7 @@ export function Ribbon({
                     }}
                     onOptions={() => {
                       setInsertDrop(null)
-                      onPictureOptions?.()
+                      onPictureOptions?.('artistic')
                     }}
                   />
                 ),
@@ -4720,7 +4838,7 @@ export function Ribbon({
                       }}
                       onOptions={() => {
                         setTransparencyOpen(false)
-                        onPictureOptions?.()
+                        onPictureOptions?.('picture')
                       }}
                     />
                   </div>
@@ -4760,6 +4878,7 @@ export function Ribbon({
                   t('ribbonPicReset'),
                   <div className="rb-menu">
                     <button onClick={() => pickPicture({ reset: true })}>
+                      <Mg name="pictureReset" />
                       {t('ribbonPicReset')}
                     </button>
                     <button
@@ -4769,6 +4888,7 @@ export function Ribbon({
                         onPictureResetSize?.()
                       }}
                     >
+                      <Mg name="pictureResetSize" />
                       {t('ribbonPicResetSize')}
                     </button>
                   </div>,
@@ -4784,6 +4904,7 @@ export function Ribbon({
                 t('ribbonQuickStyles'),
                 <PictureStylesMenu
                   url={contextPicture?.url}
+                  current={contextPicture?.styleKey ?? null}
                   onPick={(style) => pickPicture({ style })}
                 />,
               )}
@@ -4831,13 +4952,14 @@ export function Ribbon({
                       {[0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((pt) => (
                         <button
                           key={pt}
-                          className={contextPictureStroke?.widthPt === pt ? 'active' : ''}
+                          className={`rb-choice-row${contextPictureStroke?.widthPt === pt ? ' active' : ''}`}
                           onClick={() => {
                             setPictureBorderOpen(false)
                             commitPictureBorder({ widthPt: pt }, true)
                           }}
                         >
-                          {pt} pt
+                          {`${pt} pt`}
+                          <LinePreview widthPt={pt} />
                         </button>
                       ))}
                       <div className="rb-drop-title">{t('ribbonPicBorderDashes')}</div>
@@ -4851,14 +4973,7 @@ export function Ribbon({
                       ).map(([dash, label]) => (
                         <button
                           key={dash}
-                          className={
-                            contextPictureStroke &&
-                            (dash === 'solid'
-                              ? !contextPictureStroke.dashPreset
-                              : contextPictureStroke.dashPreset === dash)
-                              ? 'active'
-                              : ''
-                          }
+                          className={`rb-choice-row${isStrokeDash(dash) ? ' active' : ''}`}
                           onClick={() => {
                             setPictureBorderOpen(false)
                             // a colour still waiting to be sent would land after this and undo the dash
@@ -4880,6 +4995,7 @@ export function Ribbon({
                           }}
                         >
                           {label}
+                          <LinePreview dash={dash} />
                         </button>
                       ))}
                     </div>
@@ -5088,8 +5204,10 @@ export function Ribbon({
                           setChangeShapeOpen(true)
                         }}
                       >
+                        <Mg name="changeShape" />
                         {t('ribbonChangeShape')}
                       </button>
+                      <div className="rb-menu-sep" />
                       <button
                         disabled={!onEditPoints}
                         onMouseDown={(e) => e.preventDefault()}
@@ -5098,6 +5216,7 @@ export function Ribbon({
                           onEditPoints?.()
                         }}
                       >
+                        <Mg name="editPoints" />
                         {t('appCtxEditPoints')}
                       </button>
                       <button
@@ -5108,6 +5227,7 @@ export function Ribbon({
                           onRerouteConnectors?.()
                         }}
                       >
+                        <Mg name="reroute" />
                         {t('ribbonRerouteConnectors')}
                       </button>
                     </div>
@@ -5131,7 +5251,7 @@ export function Ribbon({
                   t('ribbonMergeShapes'),
                   !onMergeShapes,
                   <div className="rb-menu">
-                    {MERGE_MODES.map(([mode, label]) => (
+                    {MERGE_MODES.map(([mode, label, glyph]) => (
                       <button
                         key={mode}
                         onMouseDown={(e) => e.preventDefault()}
@@ -5140,6 +5260,7 @@ export function Ribbon({
                           onMergeShapes?.(mode)
                         }}
                       >
+                        <Mg name={glyph} />
                         {t(label)}
                       </button>
                     ))}
@@ -5199,6 +5320,7 @@ export function Ribbon({
                   !onTextOutline || !shapeTextTarget,
                   <div className="rb-menu">
                     <button
+                      className="rb-none-row"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setInsertDrop(null)
@@ -5221,13 +5343,15 @@ export function Ribbon({
                     {[0.75, 1, 1.5, 2.25, 3].map((pt) => (
                       <button
                         key={pt}
+                        className="rb-choice-row"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           setInsertDrop(null)
                           onTextOutline?.({ widthPt: pt })
                         }}
                       >
-                        {pt} pt
+                        {`${pt} pt`}
+                        <LinePreview widthPt={pt} />
                       </button>
                     ))}
                   </div>,
@@ -5321,13 +5445,14 @@ export function Ribbon({
                         ['paneTextDirV', ALIGN_ROWS.slice(3, 6)],
                         ['ribbonShpDistribute', ALIGN_ROWS.slice(6, 8)],
                       ] as const
-                    ).map(([title, rows]) => (
+                    ).map(([title, rows], i) => (
                       <React.Fragment key={title}>
+                        {i > 0 && <div className="rb-menu-sep" />}
                         <div className="rb-drop-title">{t(title)}</div>
                         {arrangeRows(rows, true)}
                       </React.Fragment>
                     ))}
-                    <div className="rb-menu-div" />
+                    <div className="rb-menu-sep" />
                     {arrangeRows(ALIGN_TARGET_ROWS, true)}
                   </div>,
                 )}
@@ -5347,7 +5472,7 @@ export function Ribbon({
                   <Og name="arrangeRotate" size={STACK_ICON} />,
                   t('appCtxRotate'),
                   !hasDoc,
-                  arrangeRows(ROTATE_ROWS),
+                  arrangeRows(ROTATE_ENTRIES),
                 )}
               </div>
             </Group>

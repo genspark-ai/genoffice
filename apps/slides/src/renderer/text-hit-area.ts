@@ -2,7 +2,21 @@ import type { ShapeRenderNode } from '@genoffice/pptx-render'
 
 /** Text frames need a full-box hit target because their glyph runs do not cover spacing/insets. */
 export function needsTextFrameHitArea(shape: ShapeRenderNode): boolean {
-  return !!shape.text
+  return !!shape.text && !isHollowFrame(shape)
+}
+
+/**
+ * An outline with nothing inside it: no text, and no fill or one that is fully transparent.
+ * Only its outline takes the pointer, so a picture it frames can be clicked. Without an
+ * outline there would be nothing left to click, and a placeholder is clicked to be filled.
+ */
+export function isHollowFrame(shape: ShapeRenderNode): boolean {
+  if (shape.type !== 'shape' || shape.line || shape.placeholder) return false
+  if (!shape.stroke || shape.extrusion || shape.fillOverlay) return false
+  const { fill } = shape
+  const clear =
+    fill.kind === 'none' || (fill.kind === 'solid' && /^#?[0-9a-f]{6}00$/i.test(fill.color))
+  return clear && !shape.text?.lines.some((l) => l.runs.some((r) => r.text.trim()))
 }
 
 const PROMPT_PLACEHOLDERS = new Set(['title', 'ctrTitle', 'subTitle', 'body'])

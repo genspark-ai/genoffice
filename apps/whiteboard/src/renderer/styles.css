@@ -21,14 +21,23 @@
   --accent-dark: #0754ad;
   --on-accent: #fff;
   --accent-soft: #e5efff;
-  --whiteboard-canvas: #f3f4f6;
+  --whiteboard-canvas: #fafafa;
   --whiteboard-hover: #edf3fc;
   --shadow: rgb(15 23 42 / 8%);
+  --page-bar-bg: #efefef;
+  --page-bar-rule: #d0d0d0;
+  --page-bar-off: #b8b8b8;
+  --page-tab-lit: #fff;
+  /* the blue of the whiteboard's file icon, as Sheets lights its tab in its icon's green */
+  --page-tab-ink: #238cfd;
+  --page-tab-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
+  /* the title row runs on from the tab strip in one colour */
+  --ribbon-frame-bg: var(--ribbon-band-bg);
 
   /* the board is document content: its surface follows no theme, so authored ink stays
      readable; .board-dark is the one dark view of it */
-  --board-surface: #f3f4f6;
-  --board-grid: #cdd2da;
+  --board-surface: #fafafa;
+  --board-grid: #d4d4d4;
   --board-paper: #fff;
   --board-ink: #253247;
   --board-select: #0869d6;
@@ -59,6 +68,12 @@
   --whiteboard-canvas: #19212d;
   --whiteboard-hover: #28374b;
   --shadow: rgb(0 0 0 / 24%);
+  --page-bar-bg: #141414;
+  --page-bar-rule: #444;
+  --page-bar-off: #5a5a5a;
+  --page-tab-lit: #333;
+  --page-tab-ink: #7cbbff;
+  --page-tab-shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -72,6 +87,12 @@
     --whiteboard-canvas: #19212d;
     --whiteboard-hover: #28374b;
     --shadow: rgb(0 0 0 / 24%);
+    --page-bar-bg: #141414;
+    --page-bar-rule: #444;
+    --page-bar-off: #5a5a5a;
+    --page-tab-lit: #333;
+    --page-tab-ink: #7cbbff;
+    --page-tab-shadow: 0 1px 3px rgb(0 0 0 / 40%);
   }
 }
 
@@ -119,9 +140,9 @@ button:where(:not(.ai-panel *))
   height: 100dvh;
   overflow: hidden;
 }
-/* The title row, as Docs and Slides lay theirs out: auto save, Save, Undo and
-   Redo on the left, the board's name, then what the session opens (the AI
-   pane, comments, the timer, the dark board, presenting, export) on the right */
+/* The title row, as Docs and Slides lay theirs out: the Genspark mark, auto save,
+   Save, Undo and Redo on the left, the board's name, then what the session opens
+   (comments, a running timer, presenting, export, More) on the right */
 .board-header {
   display: flex;
   align-items: center;
@@ -210,9 +231,9 @@ button:where(:not(.ai-panel *))
 }
 .autosave-knob {
   position: relative;
-  width: 28px;
-  height: 16px;
-  border-radius: 8px;
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
   background: var(--border-strong);
   transition: background 0.15s;
 }
@@ -221,8 +242,8 @@ button:where(:not(.ai-panel *))
   position: absolute;
   top: 2px;
   inset-inline-start: 2px;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--surface);
   transition: inset-inline-start 0.15s;
@@ -238,8 +259,8 @@ button:where(:not(.ai-panel *))
   outline-offset: 2px;
 }
 .autosave-text {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--text-dim);
+  font-size: 11px;
   white-space: nowrap;
 }
 .icon-button {
@@ -252,7 +273,6 @@ button:where(:not(.ai-panel *))
   padding: 0;
 }
 .icon-button:hover:not(:disabled),
-.panel-row:hover,
 .zoom-label:hover {
   background: var(--whiteboard-hover);
 }
@@ -279,13 +299,31 @@ button:where(:not(.ai-panel *))
   overflow: hidden;
   background-color: var(--board-surface);
 }
+/* two grids, one over the other (gridAt in geometry.ts): the near one fades as zooming out
+   closes it up, the far one is every fourth mark of it */
+.grid-dots,
+.grid-lines {
+  --grid-near-ink: color-mix(in srgb, var(--board-grid) var(--grid-strength), transparent);
+}
 .grid-dots {
-  background-image: radial-gradient(circle at 1px 1px, var(--board-grid) 1px, transparent 1.25px);
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--board-grid) 1px, transparent 1.25px),
+    radial-gradient(circle at 1px 1px, var(--grid-near-ink) 1px, transparent 1.25px);
+  background-size:
+    var(--grid-far) var(--grid-far),
+    var(--grid-near) var(--grid-near);
 }
 .grid-lines {
   background-image:
     linear-gradient(to right, var(--board-grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--board-grid) 1px, transparent 1px);
+    linear-gradient(to bottom, var(--board-grid) 1px, transparent 1px),
+    linear-gradient(to right, var(--grid-near-ink) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-near-ink) 1px, transparent 1px);
+  background-size:
+    var(--grid-far) var(--grid-far),
+    var(--grid-far) var(--grid-far),
+    var(--grid-near) var(--grid-near),
+    var(--grid-near) var(--grid-near);
 }
 
 /* The dark board, on screen only: the surface and its editing marks turn dark, and each object
@@ -336,11 +374,13 @@ button:where(:not(.ai-panel *))
 .cursor-select [data-shape] {
   cursor: move;
 }
+/* the frame of the suite's dropdowns (@genoffice/ui/ribbon-menu.css), on every
+   panel, palette, menu and floating card */
 .panel {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  box-shadow: 0 3px 10px var(--shadow);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
 }
 /* what the tool in hand does: words in the status bar, not a control */
 .tool-hint {
@@ -457,9 +497,10 @@ button:where(:not(.ai-panel *))
   padding: 0 2px;
 }
 .color-chip {
-  width: 15px;
-  height: 15px;
-  border: 1px solid var(--border);
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--toolbar-field-border);
   border-radius: 50%;
   padding: 0;
 }
@@ -482,7 +523,7 @@ button:where(:not(.ai-panel *))
   width: min(292px, calc(100% - 90px));
   max-height: calc(100% - 16px);
   overflow: auto;
-  padding: 10px;
+  padding: 5px;
 }
 .context-menu {
   position: absolute;
@@ -492,8 +533,6 @@ button:where(:not(.ai-panel *))
   outline: none;
 }
 .context-menu .panel-row {
-  min-height: 30px;
-  gap: 8px;
   white-space: nowrap;
 }
 .context-menu kbd {
@@ -502,12 +541,16 @@ button:where(:not(.ai-panel *))
 .menu-section + .menu-section {
   margin-top: 4px;
   padding-top: 4px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--toolbar-hairline);
 }
 /* beside the rail, from its top edge */
 .popup-templates,
 .popup-shapes,
+.popup-color,
 .popup-style,
+.popup-link,
+.popup-structure,
+.popup-markers,
 .popup-arrange {
   right: auto;
   left: 56px;
@@ -521,49 +564,104 @@ button:where(:not(.ai-panel *))
   top: auto;
   bottom: 8px;
 }
-/* as tall with a close button (the panels that stay open) as without one */
+/* the name of a panel, as the suite's menus head a block; as tall with a close
+   button (the panels that stay open) as without one */
 .panel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 30px;
-  margin-bottom: 4px;
-  padding-left: 8px;
+  min-height: 24px;
+  margin-bottom: 2px;
+  padding-inline-start: 12px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.panel-heading strong {
+  font-weight: 600;
 }
 .panel-heading .icon-button {
   width: 24px;
   height: 22px;
 }
-.popup > .dlg-input {
-  margin-bottom: 6px;
+/* the class twice: the shared field rule, loaded later, sets width and margin too */
+.popup.gs-controls > .dlg-input.dlg-input {
+  width: calc(100% - 14px);
+  margin: 0 7px 6px;
+}
+/* with no heading over it, what opens a menu keeps the same room above as at its sides */
+.popup.gs-controls > .dlg-input.dlg-input:first-child {
+  margin-top: 7px;
+}
+.popup-color > .option-row:first-child {
+  padding-top: 3px;
 }
 .popup p {
-  padding: 0 8px;
-  color: var(--text-muted);
+  margin: 6px 0;
+  padding: 0 12px;
+  font-size: 13px;
 }
+/* A row of a panel or of the right-click menu: 13px text on a 4px plate */
 .panel-row {
   display: flex;
   align-items: center;
   text-align: left;
   width: 100%;
-  min-height: 37px;
-  gap: 9px;
-  border-radius: 6px;
-  padding: 7px 9px;
+  min-height: 28px;
+  gap: 8px;
+  border-radius: 4px;
+  padding: 6px 12px;
+  color: var(--text);
+  font-size: 13px;
   overflow-wrap: anywhere;
+}
+.panel-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+/* after the hover rule, which would otherwise outweigh the pressed plate */
+.panel-row:active:not(:disabled) {
+  background: var(--toolbar-pressed);
+}
+.panel-row:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* in a panel the rows' 16px glyphs stand where the suite's menus put theirs */
+.popup .panel-row:has(> :is(.fl-icon, .wb-glyph, .row-picture):first-child) {
+  gap: 9px;
+  padding-inline-start: 9px;
+}
+/* the choice in force (a structure, the page on screen, the shape in hand) */
+.popup .panel-row:is([aria-current='page'], [aria-pressed='true']) {
+  background: var(--active-bg);
+}
+/* a template drawn small at the head of its row: a piece of the board */
+.row-picture {
+  flex: none;
+  width: 48px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--board-surface);
+}
+/* drawn at well under half size, the lines need the extra weight to show */
+.row-picture .start-lines {
+  stroke-width: 2;
 }
 kbd {
   margin-left: auto;
-  color: var(--text-muted);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
 }
 .setting-row {
   display: flex;
-  min-height: 42px;
+  min-height: 32px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 9px;
+  padding: 3px 12px;
+  font-size: 13px;
 }
 .setting-row > :is(.gs-dd, .number-spin) {
   flex: none;
@@ -595,14 +693,15 @@ kbd {
 }
 .mini-map {
   display: block;
-  width: 100%;
+  width: calc(100% - 10px);
   height: 136px;
+  margin: 0 5px 5px;
   cursor: crosshair;
   border-radius: 5px;
   background: var(--board-surface);
 }
 .timer-value {
-  padding: 6px 9px;
+  padding: 2px 12px 6px;
   font-size: 30px;
   font-variant-numeric: tabular-nums;
 }
@@ -723,14 +822,15 @@ kbd {
 }
 
 /* The AI pane is docked beside the board on the side the suite setting
- * names, the full height between the title row and the status bar, as Docs
- * and Slides dock theirs: the board takes the room that is left. */
-.board-header,
-.board-status {
+ * names, from the title row down to the window's bottom edge, as Docs and
+ * Slides dock theirs: the board, its page tabs and the status bar take the
+ * room that is left. */
+.board-header {
   grid-column: 1 / -1;
 }
 .board-status {
-  grid-row: 4;
+  grid-area: 4 / 2;
+  min-width: 0;
 }
 .workspace {
   grid-area: 2 / 2;
@@ -741,7 +841,7 @@ kbd {
   z-index: 4;
 }
 .ai-panel.whiteboard-ai {
-  grid-area: 2 / 3 / 4;
+  grid-area: 2 / 3 / 5;
   width: 355px;
   border: 0;
   border-inline-start: 1px solid var(--border);
@@ -805,80 +905,6 @@ kbd {
   margin-top: 8px;
   border-radius: 8px;
   border: 1px solid var(--border);
-}
-
-.whiteboard-ai-insert {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  color: var(--accent);
-  border: 1px solid var(--border);
-}
-
-.whiteboard-ai-insert:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
-
-/* The scope menu: one of the composer footer's 36px pills, a twin of the model pill
-   beside it. The native control keeps doing the work; its own arrow is switched off
-   and the model pill's caret is drawn in the same spot (10px from the end, 6px after
-   the label). */
-.whiteboard-ai-context-pill {
-  position: relative;
-  display: inline-flex;
-  /* keeps its short label whole: when the row is tight the model pill gives way first
-     (it ellipsizes its name), up to this pill's 47% cap */
-  flex: none;
-  min-width: 0;
-  max-width: 47%;
-  color: var(--color-text-primary);
-}
-
-.whiteboard-ai-context {
-  appearance: none;
-  field-sizing: content;
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  background: none;
-  border: 1px solid var(--ai-chip-border);
-  border-radius: var(--radius-30);
-  /* room for the caret: 6px gap + 12px glyph + 10px to the edge */
-  padding: 0 28px 0 12px;
-  color: inherit;
-  font-family: inherit;
-  font-size: var(--text-small);
-  font-weight: 400;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.whiteboard-ai-context:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--ai-chip-border-hover);
-}
-
-.whiteboard-ai-context:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.whiteboard-ai-context:disabled {
-  cursor: default;
-}
-
-/* drawn over the control and never in its way: a click here still opens the menu */
-.whiteboard-ai-context-caret {
-  position: absolute;
-  inset-inline-end: 11px;
-  top: 50%;
-  margin-top: -6px;
-  opacity: 0.5;
-  pointer-events: none;
 }
 
 /* a narrow window has no room beside the pane: it lies over the board, clear of the rail */
@@ -1000,7 +1026,7 @@ kbd {
   stroke: var(--accent);
 }
 .link-form {
-  padding: 3px 9px 6px;
+  padding: 3px 12px 7px;
 }
 .setting-row.link-page {
   margin-top: 6px;
@@ -1040,17 +1066,13 @@ kbd {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 2px;
-  margin-bottom: 6px;
-  padding-bottom: 6px;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--border);
 }
 .arrange-grid .icon-button {
   width: 100%;
   height: 22px;
-}
-.panel-row:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 .popup-style,
 .popup-link,
@@ -1059,26 +1081,28 @@ kbd {
 }
 .style-row {
   display: flex;
-  min-height: 38px;
+  min-height: 32px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 3px 9px;
+  padding: 3px 12px;
+  font-size: 13px;
 }
 .style-colors {
   flex-direction: column;
   align-items: flex-start;
   gap: 5px;
-  padding: 6px 9px;
-}
-.style-chips {
-  gap: 6px;
+  padding-block: 6px;
 }
 .style-buttons,
 .style-chips {
   display: flex;
   align-items: center;
   gap: 3px;
+}
+/* ten 16px chips to a row of the 250px card */
+.style-chips {
+  gap: 5px;
 }
 .style-buttons .icon-button {
   width: 24px;
@@ -1107,8 +1131,9 @@ kbd {
   pointer-events: none;
 }
 .shape-section {
-  margin: 8px 8px 4px;
-  color: var(--text-muted);
+  margin: 0;
+  padding: 6px 12px 3px;
+  color: var(--text-dim);
   font-size: 11px;
   font-weight: 600;
 }
@@ -1118,6 +1143,11 @@ kbd {
   display: grid;
   grid-template-columns: repeat(auto-fill, 42px);
   gap: 2px;
+  padding-inline: 8px;
+}
+/* the name of the whole gallery, over the names of its sections */
+.popup-shapes .panel-heading {
+  color: var(--text);
 }
 .shape-grid .icon-button {
   width: 42px;
@@ -1140,43 +1170,28 @@ kbd {
 
 /* glyphs in the ribbon's near-black ink (not the old toolbar grey); captions
    and hints a step lighter; row and field text stays --text */
-.icon-button,
-.panel-row {
+.icon-button {
   color: var(--text);
 }
-.autosave-text,
 .zoom-label,
-.shape-section,
-.popup p,
-kbd {
+.popup p {
   color: var(--toolbar-label);
 }
 
-/* plates: 5px corners (PLATE_RADIUS); the palettes that hold them step up to
-   9px (plate radius + their 4px padding) so a plate in a corner stays
-   concentric */
+/* plates: 5px corners (PLATE_RADIUS) */
 .whiteboard .icon-button,
-.panel-row,
 .zoom-label,
 .timer-badge,
 .primary {
   border-radius: 5px;
 }
-.left-rail > .panel {
-  border-radius: 9px;
-}
 .icon-button:hover:not(:disabled),
-.panel-row:hover,
 .zoom-label:hover {
   background: var(--toolbar-hover);
 }
 .icon-button:active:not(:disabled),
-.panel-row:active,
 .zoom-label:active {
   background: var(--toolbar-pressed);
-}
-.panel-row:disabled {
-  background: transparent;
 }
 /* the timer badge keeps its tint, so its hover is a plate laid over it */
 .timer-badge:hover {
@@ -1242,6 +1257,54 @@ kbd {
   stroke-width: 2 !important;
 }
 
+/* The rail stands its glyphs in one column, where a full square (the text box, a template)
+   reads a size larger than a pointer or a hand of the same slot. Each is drawn at the size
+   that makes them look alike; the line of the hand-drawn ones stays one screen pixel. */
+.tools [data-glyph='select'] > .fl-icon {
+  width: 21px !important;
+  height: 21px !important;
+}
+.tools :is([data-glyph='handTool'], [data-glyph='note'], [data-glyph='arrow']) > .fl-icon {
+  width: 21.5px !important;
+  height: 21.5px !important;
+}
+.tools [data-glyph='frame'] > .fl-icon {
+  width: 19px !important;
+  height: 19px !important;
+}
+.tools [data-glyph='templates'] > .wb-glyph > .wd-icon {
+  width: 18.5px !important;
+  height: 18.5px !important;
+  stroke-width: 1.73 !important;
+}
+.tools [data-glyph='textBox'] > .wb-glyph > .wd-icon {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 1.78 !important;
+}
+.tools [data-glyph='comment'] > .wb-glyph > .wd-icon {
+  width: 19px !important;
+  height: 19px !important;
+  stroke-width: 1.68 !important;
+}
+
+/* the same for the title row's labelled buttons; each glyph is also centred on its word */
+.navigation [data-glyph='reviewShowComments'] > .wb-glyph > .wd-icon {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 1.78 !important;
+}
+.navigation [data-glyph='present'] > .fl-icon {
+  width: 19px !important;
+  height: 19px !important;
+  transform: translateY(-1px);
+}
+.navigation [data-glyph='exportBoard'] > .fl-icon {
+  width: 21.5px !important;
+  height: 21.5px !important;
+  transform: translateY(0.5px);
+}
+
 /* the Save button's glyph takes the button's own ink */
 .primary .fl-icon {
   color: inherit;
@@ -1253,24 +1316,12 @@ kbd {
   height: 15px;
 }
 
-/* rules: group separators in the divider grey, edges in the hairline grey */
+/* rules: group separators in the divider grey */
 .divider {
   background: var(--toolbar-divider);
 }
-.panel {
-  border-color: var(--toolbar-hairline);
-}
-.menu-section + .menu-section {
-  border-top-color: var(--toolbar-hairline);
-}
-.arrange-grid {
-  border-bottom-color: var(--toolbar-hairline);
-}
 
 /* colour chips: the chip is the swatch, so hover is a ring around it */
-.color-chip {
-  border-color: var(--toolbar-field-border);
-}
 .color-chip:hover {
   box-shadow: 0 0 0 2px var(--toolbar-pressed);
 }
@@ -1279,7 +1330,7 @@ kbd {
 .find-scopes {
   display: flex;
   gap: 2px;
-  margin-bottom: 6px;
+  margin: 0 7px 6px;
 }
 .find-scope {
   height: 26px;
@@ -1305,58 +1356,6 @@ kbd {
  * keep working) and are drawn as Docs' dropdown; their list is Chromium's
  * customizable select (`appearance: base-select`). */
 
-/* Panels, the right-click menu and the floating cards share Docs'
-   dropdown panel frame: 6px corners, a 1px --border-strong hairline and the
-   menu shadow. Plates inside stay concentric (5px + their 4px padding is
-   near enough at 6px, Docs' menus do the same). */
-.panel,
-.left-rail > .panel {
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  box-shadow: var(--shadow-menu);
-}
-
-/* Menu and panel rows as Docs' menus: 13px text in --text on a 4px
-   plate, --hover under the pointer, shortcuts 12px in --text-dim */
-.panel-row {
-  min-height: 28px;
-  padding: 6px 12px;
-  gap: 8px;
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--text);
-}
-.context-menu .panel-row {
-  min-height: 28px;
-}
-.panel-row:hover:not(:disabled) {
-  background: var(--hover);
-}
-/* after the hover rule, which would otherwise outweigh the pressed plate */
-.panel-row:active:not(:disabled) {
-  background: var(--toolbar-pressed);
-}
-.panel-row:disabled {
-  opacity: 0.4;
-}
-kbd,
-.context-menu kbd {
-  color: var(--text-dim);
-  font-size: 12px;
-  font-family: inherit;
-}
-.setting-row,
-.style-row,
-.popup p {
-  font-size: 13px;
-}
-.setting-row {
-  padding-inline: 12px;
-}
-.panel-heading {
-  font-size: 13px;
-}
-
 /* The zoom readout as Docs' status bar: 12px in --text-secondary on
    a 22px plate with 4px corners; the - / + glyphs are Docs' 12px ones */
 .zoom-label {
@@ -1372,48 +1371,101 @@ kbd,
 }
 
 /* ================= page tabs =================
- * The board's pages, under the canvas and over the status bar, as Sheets keeps
- * its sheets: the tab of the page on screen is lit. */
+ * The board's pages, under the canvas and over the status bar, drawn as Sheets
+ * draws its sheets: ‹ › | tabs | + on a ground a step darker than the status
+ * bar, the page on screen a raised white card. */
 .page-tabs {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 8px;
-  border-top: 1px solid var(--border);
-  background: var(--ribbon-frame-bg);
-  color: var(--text-dim);
+  height: 36px;
+  padding-inline: 17px 8px;
+  background: var(--page-bar-bg);
+  color: var(--text);
   font-size: 12px;
+  /* Sheets smooths its text this way: without it the same weight reads bolder here */
+  -webkit-font-smoothing: antialiased;
+}
+.page-scroll {
+  display: flex;
+  flex: none;
+}
+.page-scroll button {
+  display: grid;
+  width: 17px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--text);
+}
+.page-scroll button:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+.page-scroll button:disabled {
+  color: var(--page-bar-off);
+  opacity: 1;
+}
+.page-scroll svg {
+  width: 12px;
+  height: 12px;
+}
+.page-tabs .page-add svg {
+  width: 16px;
+  height: 16px;
+}
+.page-scroll svg:dir(rtl) {
+  transform: scaleX(-1);
 }
 .page-tabs .page-add {
   flex: none;
   width: 24px;
-  height: 22px;
+  height: 24px;
   border-radius: 4px;
 }
 .page-tab-strip {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   height: 100%;
+  padding-inline: 12px 10px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .page-tab {
+  position: relative;
   flex: none;
   max-width: 180px;
-  padding: 0 12px;
-  border-inline-end: 1px solid var(--border);
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
   color: inherit;
+  font-weight: 500;
+}
+/* a rule between two tabs at rest, and between the last one and +; the raised card needs
+   none at its sides */
+.page-tab[aria-selected='false'] + .page-tab[aria-selected='false']::before,
+.page-tab[aria-selected='false']:last-child::after {
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: -5px;
+  width: 1px;
+  background: var(--page-bar-rule);
+  content: '';
+  pointer-events: none;
+}
+.page-tab[aria-selected='false']:last-child::after {
+  inset-inline: auto -5px;
 }
 .page-tab:hover {
-  background: var(--hover);
+  background: var(--toolbar-hover);
 }
 .page-tab[aria-selected='true'] {
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--page-tab-lit);
+  box-shadow: var(--page-tab-shadow);
+  color: var(--page-tab-ink);
+  font-weight: 700;
 }
 .page-tab-text {
   display: block;
@@ -1424,8 +1476,8 @@ kbd,
 .page-tab-name {
   flex: none;
   width: 140px;
-  margin: 3px 2px;
-  padding: 0 6px;
+  height: 26px;
+  padding: 0 7px;
   border: 1px solid var(--accent);
   border-radius: 4px;
   background: var(--surface);
@@ -1433,7 +1485,7 @@ kbd,
   font: inherit;
 }
 .page-menu {
-  bottom: 30px;
+  bottom: 38px;
 }
 
 /* ================= status bar and tool options =================
@@ -1456,6 +1508,7 @@ kbd,
   display: flex;
   align-items: center;
   min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
 }
 .status-item {
@@ -1507,12 +1560,32 @@ kbd,
     0 1px 3px var(--shadow);
 }
 
-/* the AI pane's button is the one filled control of the title row: on, it
-   takes the accent tint, as the Genspark card of the Docs and Slides ribbon */
-.genspark-toggle[aria-pressed='true'],
-.genspark-toggle[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--accent-dark);
+/* the title row's left end is the other editors' quick-access row: 30x28
+   plates, 16px glyphs on the 1.15px line in the toolbar's grey */
+.title-tools .icon-button {
+  width: 30px;
+  height: 28px;
+  color: var(--toolbar-ink);
+}
+.title-tools .icon-button svg[viewBox='0 0 24 24'] {
+  stroke-width: 1.725;
+}
+.title-tools .icon-button:disabled {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+/* the mark is a solid badge in full text ink, with no pressed plate while the
+   pane is open: the pane shows that for itself (RibbonAiButton) */
+.title-tools .genspark-toggle,
+.title-tools .genspark-toggle[aria-pressed='true'] {
+  background: transparent;
+  color: var(--text);
+}
+.title-tools .genspark-toggle:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+.title-tools .genspark-toggle:active:not(:disabled) {
+  background: var(--toolbar-pressed);
 }
 
 /* What the pen and the sticky note put down next: beside the tool in hand,
@@ -1533,11 +1606,7 @@ kbd,
 .option-row {
   display: flex;
   align-items: center;
-  gap: 7px;
-}
-.tool-options .color-chip {
-  width: 17px;
-  height: 17px;
+  gap: 5px;
 }
 .pen-width {
   width: 34px;
@@ -1546,9 +1615,6 @@ kbd,
 .whiteboard .pen-width svg {
   width: 30px;
   height: 14px;
-}
-.panel-row[aria-current='page'] {
-  font-weight: 600;
 }
 
 .modal.table-dialog {
@@ -1614,4 +1680,363 @@ kbd,
 }
 .modal-actions .table-dialog-text {
   margin-inline-end: auto;
+}
+
+/* ================= the rail, the selection bar and an empty page ================= */
+
+/* one ink for the tools and the selection bar: a coloured glyph read as the tool in hand */
+.tools,
+.selection-tools {
+  --wd-ico-paper: transparent;
+  --wd-ico-shade: transparent;
+  --wd-ico-tan: transparent;
+  --wd-ico-blue: currentColor;
+  --wd-ico-blue-fill: transparent;
+  --wd-ico-blue-soft: transparent;
+  --wd-ico-sky: currentColor;
+  --wd-ico-red: currentColor;
+  --wd-ico-red-fill: transparent;
+  --wd-ico-green: currentColor;
+  --wd-ico-purple: currentColor;
+  --wd-ico-purple-soft: transparent;
+  --wd-ico-orange: currentColor;
+  --wd-ico-orange-fill: transparent;
+}
+
+.popup-color {
+  width: max-content;
+}
+.popup-color .option-row {
+  padding: 3px 12px 7px;
+}
+.selection-tools .fill-button {
+  width: 26px;
+}
+.fill-button .color-chip {
+  display: block;
+}
+.selection-tools .divider {
+  height: 16px;
+  margin: 0 2px;
+}
+.quick-size {
+  width: 50px;
+}
+.selection-tools .quick-size .gs-dd-btn {
+  height: 22px;
+  border-color: transparent;
+  background: transparent;
+}
+.selection-tools .quick-size .gs-dd-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+.key-rows {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+/* the title and the link stand on the board, so they take its ink, light or dark */
+.start-templates {
+  position: absolute;
+  inset: 8px 8px 8px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.start-templates button {
+  pointer-events: auto;
+}
+.start-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+}
+.start-close {
+  position: absolute;
+  top: -6px;
+  inset-inline-end: 0;
+  color: var(--board-ink);
+}
+/* the shape in hand, on the button that opens the shapes */
+.tools .icon-button .wb-shape {
+  width: 22px;
+  height: 22px;
+}
+.start-templates h2 {
+  margin: 0;
+  /* clear of the close button, however narrow the cards wrap */
+  padding-inline: 34px;
+  text-align: center;
+  color: var(--board-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+.start-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.start-card {
+  width: 148px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  text-align: start;
+}
+.start-card:hover {
+  border-color: var(--accent);
+}
+.start-card > span {
+  display: block;
+  padding: 8px 10px;
+}
+.start-card > .start-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--board-surface);
+}
+.start-lines {
+  fill: var(--board-paper);
+  stroke: var(--board-ink);
+  stroke-width: 1;
+}
+.start-lines > path:not(.solid) {
+  fill: none;
+}
+.start-all {
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: var(--board-select);
+  font-size: 13px;
+}
+.start-all:hover {
+  text-decoration: underline;
+}
+@media (max-height: 560px) {
+  .start-card > .start-picture {
+    display: none;
+  }
+}
+
+.marker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px 4px;
+}
+.marker-pick {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.marker-pick:hover {
+  background: var(--hover);
+}
+.marker-pick[aria-pressed='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.popup-outline {
+  width: min(300px, calc(100% - 90px));
+}
+.outline {
+  display: grid;
+  gap: 1px;
+  padding: 2px 0 4px;
+}
+.outline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding-inline-end: 6px;
+}
+.outline-row[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.outline-row:hover:not([aria-selected='true']) {
+  background: var(--hover);
+}
+.outline-row[data-drop='under'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.outline-row[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.outline-row[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.outline-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 26px;
+}
+.outline-grip[draggable='true'] {
+  cursor: grab;
+}
+.outline-fold {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.outline-fold::before {
+  content: '';
+  display: block;
+  width: 0;
+  height: 0;
+  margin: auto;
+  border-style: solid;
+  border-width: 5px 4px 0;
+  border-color: currentColor transparent transparent;
+}
+.outline-fold[aria-expanded='false']::before {
+  transform: rotate(-90deg);
+}
+.outline-fold:hover {
+  color: var(--text);
+}
+.outline-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.outline-row[aria-level='1'] input {
+  font-weight: 600;
+}
+.outline-row input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.outline-count {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: center;
+}
+.theme-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 6px 2px;
+  border-top: 1px solid var(--border);
+}
+.theme-pick {
+  display: flex;
+  height: 22px;
+  padding: 3px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.theme-pick i {
+  flex: 1;
+}
+.theme-pick i:first-child {
+  flex: 1.6;
+  border-radius: 3px 0 0 3px;
+}
+.theme-pick i:last-child {
+  border-radius: 0 3px 3px 0;
+}
+.theme-kept {
+  position: relative;
+  display: grid;
+}
+.theme-drop {
+  position: absolute;
+  top: -4px;
+  inset-inline-end: -4px;
+  display: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.theme-kept:hover .theme-drop,
+.theme-drop:focus-visible {
+  display: grid;
+}
+.theme-keep {
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border);
+  color: var(--text-muted);
+}
+.theme-pick:hover:not(:disabled) {
+  background: var(--hover);
+}
+.theme-pick:disabled {
+  opacity: 0.4;
+}
+.theme-pick[aria-pressed='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.marker-labels {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 6px 8px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.marker-picture-actions {
+  display: flex;
+  gap: 4px;
+}
+.marker-picture-actions .panel-row {
+  width: auto;
+  flex: 1;
+  justify-content: center;
+}
+/* a group of nine markers stands in one row */
+.popup-markers {
+  width: min(304px, calc(100% - 90px));
 }

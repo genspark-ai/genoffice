@@ -11,6 +11,7 @@ import { shapeClipCss } from '@genoffice/ui'
 import { LINE_KINDS } from '@genoffice/docx-engine'
 import { isStraightLineKind, shapeBackgroundImage } from './shape-svg'
 import { snappedPoint } from './drawing-grid'
+import { textboxEditorsIn } from './active-editor'
 
 const EMU_PER_PX = 9525
 /** Word's predefined single-click insert size: 1x1 inch. */
@@ -201,6 +202,9 @@ export function startShapeDrawMode(
     // the drawn spot — identical posOffset semantics to dragging the move handle.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
+        // the move below draws the node anew: text typed in it by now is written to the document first
+        const drawn = view.nodeDOM(insertedAt)
+        if (drawn) for (const entry of textboxEditorsIn(drawn)) entry.commit()
         const node = view.state.doc.nodeAt(insertedAt)
         if (!node || node.type.name !== 'docProtected' || !Array.isArray(node.attrs.textboxes))
           return

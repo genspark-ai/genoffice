@@ -2,6 +2,7 @@ import { columnLabel } from '@genoffice/xlsx-gateway/domain/cell-address'
 
 import type { WorkbookFile, WorkbookTableAdd, WorkbookTableEdit } from '../shared/desktop-api'
 import { tableEditFor } from './edit-journal'
+import { cutUtf16Units } from './file-tables'
 import { expandContiguousRegion, type TableRegion } from './table-actions'
 import type { LazyWorkbookState } from './univer-state'
 
@@ -158,18 +159,6 @@ export function resolveCreateTableRange(
       last,
     ) ?? selection
   )
-}
-
-/// Cap at Excel's 255 UTF-16 units without splitting a trailing surrogate pair
-/// (emoji / astral letters would otherwise leave a lone high surrogate).
-/// Exported so other surrogate-safe truncation call sites (e.g. table name
-/// sanitization) can share this instead of re-deriving the same cut logic.
-export function cutUtf16Units(text: string, end: number): number {
-  if (end <= 0 || end >= text.length) return end
-  const high = text.charCodeAt(end - 1)
-  const low = text.charCodeAt(end)
-  if (high < 0xd800 || high > 0xdbff || low < 0xdc00 || low > 0xdfff) return end
-  return end - 1
 }
 
 /// Trim and truncate a table header / column label for Excel's 255-unit limit.

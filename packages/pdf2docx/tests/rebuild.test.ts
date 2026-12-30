@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { encodeRgbaPng } from '../src/extract'
 import type { ImageBlock, IrPage, Line, PageSection, Span, TableBlock, TextBlock } from '../src/ir'
 import { pagesToSaveBlocks, rebuildDocx, bytesToBase64 } from '../src/rebuild'
+import { picturesOf } from './helpers/pictures'
 
 function span(text: string, over: Partial<Span> = {}): Span {
   return {
@@ -248,9 +249,9 @@ describe('rebuildDocx', () => {
     }
     const docx = await rebuildDocx([page([textBlock([line([span('before')])]), image])])
     const parsed = await parseDocx(docx)
-    const imageBlocks = parsed.blocks.filter((b) => b.type === 'image')
+    const imageBlocks = picturesOf(parsed.blocks)
     expect(imageBlocks).toHaveLength(1)
-    expect(imageBlocks[0]!.imageDataUrl).toMatch(/^data:image\/png;base64,/)
+    expect(imageBlocks[0]!.dataUrl).toMatch(/^data:image\/png;base64,/)
   })
 
   it('renders scanned pages as one full-width picture and breaks pages', async () => {
@@ -263,7 +264,7 @@ describe('rebuildDocx', () => {
     const first = page([textBlock([line([span('text page')])])])
     const docx = await rebuildDocx([first, scanned])
     const parsed = await parseDocx(docx)
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
+    expect(picturesOf(parsed.blocks)).toHaveLength(1)
     // the scanned page starts on its own page (break paragraph precedes it)
     const breakPara = parsed.blocks.find((b) => b.format?.pageBreakBefore)
     expect(breakPara).toBeDefined()
@@ -782,7 +783,7 @@ describe('rebuildDocx: sections, spacing, floats (P3)', () => {
       `<wp:positionV relativeFrom="page"><wp:posOffset>${(792 - 700) * 12700}</wp:posOffset></wp:positionV>`,
     )
     expect(xml).toContain('<wp:wrapSquare')
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
+    expect(picturesOf(parsed.blocks)).toHaveLength(1)
   })
 })
 

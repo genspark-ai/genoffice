@@ -92,6 +92,8 @@ describe('headlessModuleFor', () => {
     ['/x/a.markdown', 'markdown'],
     ['/x/a.html', 'html'],
     ['/x/a.htm', 'html'],
+    ['/x/a.board', 'whiteboard'],
+    ['/x/a.whiteboard', 'whiteboard'],
   ])('routes %s to %s', (path, module) => {
     expect(headlessModuleFor(path)).toBe(module)
   })

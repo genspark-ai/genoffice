@@ -1,17 +1,17 @@
 import { TEXT_FX_PRESETS, textFxDecls } from '../editor/text-fx'
 import { useI18n, type StringKey } from '../i18n/locale'
-import { WordIcon } from './word-icons'
+import { WordIcon, type WordIconName } from './word-icons'
 import { IconCaret } from './icons'
 import { useRibbonCommand, useRunCommand } from './ribbon-command'
 import { styleOf } from './TextEffectsDialog'
 import type { TextPaneSection } from './TextFormatPane'
 
 /** Word's items under the looks, each to its own part of the pane */
-const PARTS: ReadonlyArray<{ section: TextPaneSection; label: StringKey }> = [
-  { section: 'outline', label: 'ribbonTfxTextOutline' },
-  { section: 'shadow', label: 'ribbonPbShadow' },
-  { section: 'reflection', label: 'ribbonTfxReflection' },
-  { section: 'glow', label: 'ribbonTfxGlow' },
+const PARTS: ReadonlyArray<{ section: TextPaneSection; label: StringKey; icon: WordIconName }> = [
+  { section: 'outline', label: 'ribbonTfxTextOutline', icon: 'fxOutline' },
+  { section: 'shadow', label: 'ribbonPbShadow', icon: 'fxShadow' },
+  { section: 'reflection', label: 'ribbonTfxReflection', icon: 'fxReflection' },
+  { section: 'glow', label: 'ribbonTfxGlow', icon: 'fxGlow' },
 ]
 
 /** Home > Text Effects: the ready-made looks, and the ways into the format pane */
@@ -61,17 +61,19 @@ export function RbTextEffects({
               <span style={{ ...styleOf(textFxDecls(item.fx)), color: `#${item.color}` }}>A</span>
             </button>
           ))}
-          {PARTS.map(({ section, label }) => (
+          {PARTS.map(({ section, label, icon }) => (
             <button
               key={section}
               className="text-fx-more"
               data-part={section}
               onClick={() => pick('text-effects-pane', section)}
             >
+              <WordIcon name={icon} />
               {t(label)}…
             </button>
           ))}
           <button className="text-fx-more all" onClick={() => pick('text-effects-pane')}>
+            <WordIcon name="textEffects" />
             {t('ribbonTextEffects')}…
           </button>
         </div>

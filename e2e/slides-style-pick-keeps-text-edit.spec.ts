@@ -775,6 +775,8 @@ for (const layout of LAYOUTS) {
         'AI Beautify',
         'AI Fact Check',
         'AI Image',
+        'Create Narrated Video',
+        'Generate short film',
       ])
       const beautify = menu.getByRole('menuitem', { name: 'AI Beautify' })
       await expect(beautify).toBeInViewport()

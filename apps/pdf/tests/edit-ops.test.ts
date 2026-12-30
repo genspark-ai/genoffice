@@ -694,6 +694,30 @@ describe('in-place updates of pending records', () => {
     expect(d.state.imageEdits[0]!.opacityBase).toBe('z')
   })
 
+  it('keeps the transparency level with its base and drops it with any other pixel edit', () => {
+    const rect: [number, number, number, number] = [0, 0, 10, 10]
+    const a = run(empty(), [
+      {
+        op: 'addImageEdit',
+        input: { kind: 'replaceImage', pageIndex: 0, oldRect: rect, rect, image: 'A' },
+        opacityBase: 'base',
+        opacityPct: 30,
+      },
+    ])
+    const id = a.state.imageEdits[0]!.id
+    expect(a.state.imageEdits[0]!.opacityPct).toBe(30)
+    const moved = run(a.state, [{ op: 'patchImageEdit', id, input: { layer: 'aboveText' } }])
+    expect(moved.state.imageEdits[0]!.opacityPct).toBe(30)
+    const again = run(a.state, [
+      { op: 'patchImageEdit', id, input: { image: 'B' }, opacityBase: 'base', opacityPct: 65 },
+    ])
+    expect(again.state.imageEdits[0]!.opacityPct).toBe(65)
+    const cleared = run(a.state, [{ op: 'patchImageEdit', id, opacityBase: null }])
+    expect(cleared.state.imageEdits[0]!.opacityPct).toBeUndefined()
+    const flipped = run(a.state, [{ op: 'bakeImageEdit', id, image: 'C', rect }])
+    expect(flipped.state.imageEdits[0]!.opacityPct).toBeUndefined()
+  })
+
   it('setStaticFillImage swaps pixels, morphs transforms into replaces, and re-rects the fill', () => {
     const oldRect: [number, number, number, number] = [0, 0, 10, 10]
     const fill = { id: 'f', kind: 'text' as const, pageIndex: 0, rect: oldRect, text: 'old' }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, open, rename, rm, stat, unlink } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, open, rename, rm, stat, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 
@@ -186,10 +186,10 @@ export async function saveWorkbookViaSidecar(
   request: StreamingSaveRequest,
 ): Promise<StreamingSaveResult> {
   const workDir = await mkdtemp(join(tmpdir(), 'ai-excel-save-'))
-  const temporaryTarget = join(
-    dirname(request.targetPath),
-    `${basename(request.targetPath)}.${randomUUID()}.tmp`,
-  )
+  const stagedAway = await onlyTheFileTakesWrites(request.targetPath)
+  const temporaryTarget = stagedAway
+    ? join(workDir, `staged-${randomUUID()}.tmp`)
+    : join(dirname(request.targetPath), `${basename(request.targetPath)}.${randomUUID()}.tmp`)
   try {
     const manifest = manifestResultSchema.parse(
       await request.client.archiveManifest(request.sourcePath),
@@ -252,7 +252,8 @@ export async function saveWorkbookViaSidecar(
     }
     assertManifestPreserved(plan, result.beforeEntries, result.afterEntries)
 
-    await promoteFileAtomically(temporaryTarget, request.targetPath)
+    if (stagedAway) await copyStagedIntoTarget(temporaryTarget, request.targetPath)
+    else await promoteFileAtomically(temporaryTarget, request.targetPath)
     return {
       touchedEntries: plan.touchedEntries,
       removedEntries: plan.removedEntries,
@@ -451,8 +452,42 @@ export async function promoteFileAtomically(temporaryPath: string, path: string)
   await unlink(temporaryPath).catch(() => {})
 }
 
+/**
+ * A folder that takes no new file around a workbook that still takes a write
+ * (a shared folder where files may be changed but not added): no temp can be
+ * created beside the workbook, yet the save can go into it. Windows reports
+ * every folder as writable here, so nothing changes there.
+ */
+async function onlyTheFileTakesWrites(path: string): Promise<boolean> {
+  if (process.platform === 'win32') return false
+  try {
+    await access(dirname(path), constants.W_OK)
+    return false
+  } catch {
+    // the folder refuses; the workbook decides
+  }
+  return access(path, constants.W_OK).then(
+    () => true,
+    () => false,
+  )
+}
+
+/** The save for such a folder: the finished package, staged elsewhere, is copied into the workbook. */
+async function copyStagedIntoTarget(stagedPath: string, path: string): Promise<void> {
+  await syncFileBestEffort(stagedPath)
+  await copyOverLockedTarget(stagedPath, path)
+}
+
 const lockedTargetError = (path: string, cause: unknown) =>
   new Error(`The save target is locked by another program: ${path}`, { cause })
+
+/**
+ * Windows reports a file another program holds as EPERM or EACCES. Elsewhere
+ * those two mean the file or its folder refuses the write, and closing another
+ * program does not help: they reach the user as what they are.
+ */
+const heldByAnotherProgram = (code: string) =>
+  code === 'EBUSY' || (process.platform === 'win32' && RETRYABLE_RENAME_CODES.has(code))
 
 async function copyOverLockedTarget(temporaryPath: string, path: string): Promise<void> {
   const before = await stat(path).catch((error: NodeJS.ErrnoException) => {
@@ -465,7 +500,7 @@ async function copyOverLockedTarget(temporaryPath: string, path: string): Promis
       await copyFile(path, backup)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? ''
-      throw RETRYABLE_RENAME_CODES.has(code) ? lockedTargetError(path, error) : error
+      throw heldByAnotherProgram(code) ? lockedTargetError(path, error) : error
     }
   }
   try {
@@ -495,7 +530,7 @@ async function copyOverLockedTarget(temporaryPath: string, path: string): Promis
       await unlink(backup).catch(() => {})
     }
     const code = (error as NodeJS.ErrnoException).code ?? ''
-    throw RETRYABLE_RENAME_CODES.has(code) ? lockedTargetError(path, error) : error
+    throw heldByAnotherProgram(code) ? lockedTargetError(path, error) : error
   }
   if (backup) await unlink(backup).catch(() => {})
 }

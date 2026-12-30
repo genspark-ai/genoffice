@@ -173,14 +173,30 @@ describe('insert picture in a table cell', () => {
     )
   })
 
-  it('keeps the body insert as a protected picture block', async () => {
-    const { editor } = await openBlank()
+  it('puts the body insert into the caret paragraph the same way, and saves it', async () => {
+    const { editor, parsed } = await openBlank()
+    const blocks = editor.state.doc.childCount
     expect(insertPictureAtSelection(editor, picture)).toBe(true)
+    expect(editor.state.doc.childCount).toBe(blocks)
+    const paragraph = editor.state.doc.firstChild!
+    expect(paragraph.type.name).toBe('docParagraph')
+    expect(paragraph.childCount).toBe(1)
+    expect(paragraph.firstChild!.type.name).toBe('docInlineImage')
+    expect(paragraph.firstChild!.attrs).toMatchObject({ widthPx: 120, heightPx: 80 })
+    // the caret follows the picture, in its paragraph
+    expect(editor.state.selection.empty).toBe(true)
+    expect(editor.state.selection.from).toBe(2)
     let blockPictures = 0
     editor.state.doc.descendants((node) => {
       if (node.type.name === 'docProtected' && node.attrs.blockType === 'image') blockPictures++
       return true
     })
-    expect(blockPictures).toBe(1)
+    expect(blockPictures).toBe(0)
+
+    const { plan, zip, xml } = await save(editor, parsed)
+    expect(Object.keys(plan.newPictures)).toHaveLength(1)
+    expect(xml).toContain('<wp:extent cx="1143000" cy="762000"/>')
+    expect(xml).not.toContain('aidocs-new-pic-')
+    expect(Object.keys(zip.files).some((f) => /^word\/media\/aidocs\d+\.png$/.test(f))).toBe(true)
   })
 })

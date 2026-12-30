@@ -102,6 +102,7 @@ import {
   insertImageFilesAtCoords,
   isImageFileDrag,
 } from './editor/image-drop'
+import { fitPastedPictures, pictureFitWidthPx } from './editor/insert-picture'
 import {
   caretFontSlots,
   fillMissingRunFonts,
@@ -242,10 +243,12 @@ import {
   insertHfInstrField,
   insertHfPicture,
   hfStoryDoc,
+  hfUnstatedSpacingOf,
   mountHfEditor,
   type HfEditorHandle,
 } from './editor/hf-editor'
 import { misspellingAfterCaret, type ProofStory } from './editor/proof-stories'
+import { hfDesignValue } from './editor/hf-designs'
 import type { HfAction, HfEditingInfo } from './components/ribbon-hf-tab'
 import {
   hfCommitTarget,
@@ -253,6 +256,7 @@ import {
   hfTextCommit,
   ownHf,
   resolveHf,
+  withHfEdit,
   withHfLink,
   hfFieldLinkRows,
   hfPictureLinkRows,
@@ -479,7 +483,20 @@ import {
 } from './editor/wrap-obstacles'
 import { newObstacleShadow, obstaclePlanDiffs } from './editor/obstacle-plan'
 import { MultipageGrid, snapshotCanvas, type CanvasSnapshot } from './components/MultipageGrid'
-import { layoutMultipage, multipageColumns, multipageZoomForColumns } from './multipage'
+import {
+  layoutMultipage,
+  multipageColumns,
+  multipageSlotAt,
+  multipageZoomForColumns,
+  probeInBand,
+} from './multipage'
+import {
+  paragraphDragSelection,
+  pressedParagraph,
+  startMultipageDrag,
+  type DragBlock,
+  type MultipageDrag,
+} from './editor/multipage-drag'
 import {
   clearColumnFlowFixes,
   recordColumnFlowHeights,
@@ -844,7 +861,6 @@ import { IconRedo, IconSave, IconUndo } from './components/icons'
 import { FL_STACK, FluentIcon } from './components/fluent-icon'
 import { ToastHost } from './components/toast'
 import {
-  imageSizeOf,
   AI_REWRITE_ACK_KEY,
   LinkInsertModal,
   TableInsertModal,
@@ -885,6 +901,8 @@ import {
 } from './components/TableConvertDialogs'
 import { TablePropertiesDialog } from './components/TablePropertiesDialog'
 import { showToast } from './components/toast-bus'
+import { pickStorablePicture } from './editor/pick-picture'
+import { imageFileMime, imageFileUrl } from './editor/picture-decode'
 import {
   editableOrToast,
   ensureCaretInTable,
@@ -1060,7 +1078,8 @@ import {
   saveCommentsMode,
   type CommentsMode,
 } from './components/comments-mode'
-import { StylesPane, type StylesPaneHandle } from './components/StylesPane'
+import { StylesPane } from './components/StylesPane'
+import { StyleCardMenu, type StyleCardMenuHandle } from './components/style-menu'
 import { StyleOrganizerDialog } from './components/StyleOrganizerDialog'
 import { unstyleDocument } from './editor/style-delete'
 import { useStoredFlag } from './stored-flag'
@@ -1103,6 +1122,7 @@ import {
   newFile as newFileImpl,
   printDoc as printDocImpl,
   save as saveImpl,
+  takeRefusedSave,
   suggestedSaveAsName,
   writeRecoveryCopy as writeRecoveryCopyImpl,
   type FileActionContext,
@@ -1941,7 +1961,7 @@ export function App() {
   // Contextual mode opens the panel for a composer or a focus the margin cannot host; it stays until closed
   const [commentPanelOpen, setCommentPanelOpen] = useSidePanel('comments', false, false, panelRoom)
   const [showStylesPane, setShowStylesPane] = useSidePanel('styles', false, false, panelRoom)
-  const stylesPaneRef = useRef<StylesPaneHandle>(null)
+  const styleCardMenuRef = useRef<StyleCardMenuHandle>(null)
   const [showSelectionPane, setShowSelectionPane] = useSidePanel(
     'selection',
     false,
@@ -2523,6 +2543,11 @@ export function App() {
       transformPasted: (slice, view) => {
         const mode = consumeForeignPaste()
         if (!mode || mode === 'text') return slice
+        slice = new PmSlice(
+          fitPastedPictures(slice.content, pictureFitWidthPx(view)),
+          slice.openStart,
+          slice.openEnd,
+        )
         const schema = view.state.schema
         const markType = schema.marks.docTextStyle
         if (!markType) return slice
@@ -2641,6 +2666,7 @@ export function App() {
                 ? pastedMathBookmarks(parsed.content, editorRef.current)
                 : parsed.content
               if (isForeignPasteHtml(html)) {
+                content = fitPastedPictures(content, pictureFitWidthPx(view))
                 const schema = view.state.schema
                 const markType = schema.marks.docTextStyle
                 const marks = view.state.storedMarks ?? $from.marks()
@@ -2664,21 +2690,17 @@ export function App() {
           }
         }
         const imageFile = [...data.items]
-          .find((item) => item.type.startsWith('image/'))
-          ?.getAsFile()
+          .map((item) => (item.kind === 'file' ? item.getAsFile() : null))
+          .find((file) => file && imageFileMime(file))
         const text = data.getData('text/plain')
         // image-only copies keep the bitmap even when text/plain carries the
         // source URL (browser "Copy image" does that) — Word pastes the picture
         // a copied picture of a line of text also rides as a bitmap: its markup pastes it back in the line
         if (imageFile && !ownRunPicture && (!text.trim() || imageOnlyHtml)) {
-          const reader = new FileReader()
-          reader.onload = () => {
+          void imageFileUrl(imageFile).then((url) => {
             const ed = editorRef.current
-            if (ed && typeof reader.result === 'string') {
-              void insertImageFromDataUrl(ed, reader.result, 'Image (pasted)')
-            }
-          }
-          reader.readAsDataURL(imageFile)
+            if (ed) void insertImageFromDataUrl(ed, url ?? '', 'Image (pasted)')
+          })
           return true
         }
         // bitmap-less web image copy: fetch the referenced image(s) through the
@@ -3710,6 +3732,8 @@ export function App() {
     fontSettingsVersionRef,
     settleFontSettings: async () => {
       await fontSettingsPendingRef.current?.catch(() => {})
+      // an undo just before a save may not have rendered: the context would hold the undone values
+      flushSync(() => forceRender())
       return fileCtxRef.current
     },
     comments,
@@ -4016,6 +4040,20 @@ export function App() {
   const save = useCallback(
     (saveAs: boolean, auto = false) => saveImpl(fileCtxRef.current, saveAs, auto),
     [],
+  )
+
+  /**
+   * A Save the user asked for: a write the file or its folder refuses goes on
+   * to Save As. Autosave, close and tool saves stay on `save` and only report.
+   */
+  const saveByUser = useCallback(
+    async (saveAs: boolean): Promise<boolean> => {
+      takeRefusedSave()
+      const saved = await save(saveAs)
+      if (saved || saveAs || !takeRefusedSave()) return saved
+      return save(true)
+    },
+    [save],
   )
 
   // ---- Mailings: the data source and the merge ----
@@ -8329,6 +8367,7 @@ export function App() {
         // the last page's footnotes: at its bottom margin, laid out like the areas in the gaps
         const lastIdx = slices.length - 1
         // (a note there reads with its changes accepted; the Reviewing pane lists them)
+        // the accepted text is part of the measured one, so it never needs more than the room reserved
         const tailItems = (pageNotes[lastIdx] ?? []).map(({ accepted, ...item }) =>
           accepted ? { ...item, squeezes: undefined, ...accepted } : item,
         )
@@ -9205,12 +9244,12 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && isCommandLetter(e, 's')) {
         e.preventDefault()
         e.stopPropagation()
-        void save(e.shiftKey)
+        void saveByUser(e.shiftKey)
       }
     }
     window.addEventListener('keydown', handler, true)
     return () => window.removeEventListener('keydown', handler, true)
-  }, [save])
+  }, [saveByUser])
 
   useEffect(() => {
     // editing shortcuts only fire when focus is in an editor surface (main
@@ -9579,7 +9618,7 @@ export function App() {
     newFile: () => void newFile(),
     openFile: () => void openFile(),
     openRecent: (path) => void openRecent(path),
-    save: (saveAs) => void save(saveAs),
+    save: (saveAs) => void saveByUser(saveAs),
     newFromTemplate: () => setShowTemplateGallery(true),
     saveAsTemplate: () => void saveAsTemplateImpl(fileCtxRef.current),
     nameWithAi: () => void nameWithAi(),
@@ -10000,7 +10039,7 @@ export function App() {
       else setStatus(t(kind === 'enclose' ? 'ribbonEcSelect' : 'ribbonCcSelect'))
     },
     openPictureDialog: (kind, source) => setPictureDialog({ kind, source }),
-    pickImage: () => window.desktop.pickImage(),
+    pickImage: pickStorablePicture,
     openFind: (tab) => {
       setShowFind(true)
       ;({ find: setFindFocusInput, replace: setFindFocusReplace, goto: setFindFocusGoTo })[tab](
@@ -10208,6 +10247,13 @@ export function App() {
       setHeader: (next) => ribbonActions.onHeader(next),
       setFooter: (next) => ribbonActions.onFooter(next),
       setFacingPageNumber: (kind, side) => ribbonActions.onFacingPageNumber(kind, side),
+      applyDesign: (kind, id) =>
+        applyHfDesign(
+          kind === 'header' ? 0 : lastSectionIdx,
+          kind,
+          kind === 'header' ? headerAreaView : footerAreaView,
+          id,
+        ),
       edit: (kind) => ribbonActions.onHfEdit(kind),
       openPageNumberFormat: () => ribbonActions.onPageNumFormat(),
     },
@@ -10613,6 +10659,7 @@ export function App() {
       spellcheck: spellcheckActive,
       storyKey: hfCommitTarget(hfState, si, kind, variant)?.key,
       blank: hfBlankPara(kind, fileCtxRef.current.doc?.parsed.styles),
+      unstatedSpacing: hfUnstatedSpacingOf(fileCtxRef.current.doc?.parsed),
       pictureLines: hfPictureLines(resolved.images).lines,
       onCommit: (next) => {
         committed = true
@@ -10878,6 +10925,15 @@ export function App() {
     setEvenOddHfDirty(true)
     setStatus(on ? t('appEvenOddOn') : t('appEvenOddOff'))
   }
+  /** a built-in header or footer takes the strip, in one step Undo takes back */
+  const applyHfDesign = (si: number, kind: 'header' | 'footer', variant: HfView, id: string) => {
+    // what was being typed is committed first, so Undo comes back to it
+    flushSync(() => hfEditorRef.current?.exit())
+    const page = sections[si]?.settings ?? section
+    const width = page ? page.pageWidth - page.marginLeft - page.marginRight : 9360
+    const next = hfDesignValue(id, kind, width)
+    if (next) commitHfLinkChange((state) => withHfEdit(state, si, kind, variant, next))
+  }
   const onHfAction = (action: HfAction) => {
     const cur = hfEditing
     const sub = hfEditorRef.current?.editor
@@ -10895,6 +10951,9 @@ export function App() {
       case 'goto':
       case 'edit':
         openHfEditor(action.kind, cur?.pageIdx)
+        break
+      case 'design':
+        applyHfDesign(sectionOf(action.kind), action.kind, variant, action.id)
         break
       case 'remove':
         hfEditorRef.current?.exit()
@@ -10926,11 +10985,8 @@ export function App() {
       case 'picture':
         if (sub) {
           void (async () => {
-            const picked = await window.desktop.pickImage()
-            if (!picked || !hfEditorRef.current) return
-            const dataUrl = `data:${picked.mime};base64,${picked.base64}`
-            const natural = await imageSizeOf(dataUrl)
-            insertHfPicture(sub, { dataUrl, widthPx: natural.width, heightPx: natural.height })
+            const picked = await pickStorablePicture()
+            if (picked && hfEditorRef.current) insertHfPicture(sub, picked)
           })()
         }
         break
@@ -11060,6 +11116,8 @@ export function App() {
       edited: () => anyDirtyRef.current || dirtyRef.current,
     }
   }, [editor, openRecent, save, status, exportPdf, exportHtml, exportMarkdown])
+
+  const hfUnstatedSpacing = useMemo(() => hfUnstatedSpacingOf(doc?.parsed), [doc?.parsed])
 
   // Pending style definitions (Styles pane / AI define_style) show before the
   // save writes them: styles.xml is re-resolved with the patches applied and
@@ -11474,6 +11532,12 @@ export function App() {
           !!themeFonts,
         )
       : null
+  /** changing a built-in style defines it first */
+  const upsertStyle = (up: StyleUpsert): string | null => {
+    const definition = builtInDefinition(up.styleId)
+    if (definition) upsertStyleDef(definition)
+    return upsertStyleDef(up)
+  }
   /**
    * What gives the document the definition of a built-in style it does not have,
    * in the edit that uses it. Unstyled text is in Normal already: that needs none.
@@ -12131,8 +12195,8 @@ export function App() {
     },
     onToggleTableGridlines: toggleTableGridlines,
     onOpen: () => void openFile(),
-    onSave: () => void save(false),
-    onSaveAs: () => void save(true),
+    onSave: () => void saveByUser(false),
+    onSaveAs: () => void saveByUser(true),
     onNameWithAi: () => void nameWithAi(),
     onSection: (next: SectionSettings) => {
       armPageSetupUndo()
@@ -12655,7 +12719,7 @@ export function App() {
           data-tip={t('appSaveShortcutTip')}
           aria-label={t('appSaveShortcutTip')}
           disabled={!hasDoc || !hasUnsavedChanges}
-          onClick={() => void save(false)}
+          onClick={() => void saveByUser(false)}
         >
           <IconSave size={16} />
         </button>
@@ -12737,6 +12801,10 @@ export function App() {
   const mpActiveIdx = Math.max(0, Math.min(mpActive, mpFrames.length - 1))
   multipageActiveRef.current = multipage ? mpActiveIdx : null
   mpFramesRef.current = mpFrames
+  const mpLayoutRef = useRef(mpLayout)
+  mpLayoutRef.current = mpLayout
+  /** the text drag in flight */
+  const mpDragRef = useRef<MultipageDrag | null>(null)
 
   const [mpSnap, setMpSnap] = useState<CanvasSnapshot | null>(null)
   useEffect(() => {
@@ -12752,7 +12820,7 @@ export function App() {
 
   /** the page under the caret, so the live window follows selection moves and page turns */
   const mpFollowCaret = useCallback(() => {
-    if (!editor || multipageActiveRef.current == null) return
+    if (!editor || multipageActiveRef.current == null || mpDragRef.current) return
     const frames = mpFramesRef.current
     const wrap = editor.view.dom.closest<HTMLElement>('.page-wrap')
     if (!wrap || frames.length === 0) return
@@ -12782,36 +12850,29 @@ export function App() {
     if (multipage) mpFollowCaret()
   }, [multipage, mpFrames, mpFollowCaret])
 
-  /** a click on a painted page moves the live editor there and lands the caret under the pointer */
-  const mpPickRef = useRef<{ x: number; y: number } | null>(null)
-  const onMpPick = useCallback((index: number, x: number, y: number) => {
-    mpPickRef.current = { x, y }
-    setMpActive(index)
-  }, [])
-  useLayoutEffect(() => {
-    const pick = mpPickRef.current
-    if (!pick || !editor) return
-    mpPickRef.current = null
-    const view = editor.view
-    const wrap = view.dom.closest<HTMLElement>('.page-wrap')
-    const frames = mpFramesRef.current
-    const frame = frames[mpActiveIdx]
-    if (!wrap || !frame) return
-    const z = zoomLiveRef.current / 100
-    const wrapTop = wrap.getBoundingClientRect().top
-    const pageOf = (pos: number): number => {
-      const y = (view.coordsAtPos(pos).top - wrapTop) / z
-      let idx = 0
-      for (let i = 1; i < frames.length; i++) if (frames[i].top <= y + 0.5) idx = i
-      return idx
-    }
-    let pos = view.posAtCoords({ left: pick.x, top: pick.y })?.pos ?? null
-    if (pos != null && pageOf(pos) !== mpActiveIdx) pos = null
-    if (pos == null) {
-      // the pointer is on blank paper whose nearest caret slot is another
-      // page's: take the picked page's block nearest to the pointer instead
-      const canvasY = (pick.y - wrapTop) / z
-      let best: { el: HTMLElement; d: number; r: DOMRect } | null = null
+  /** the position under a client point on the active page; blank paper takes the page's nearest block */
+  const mpPosAt = useCallback(
+    (x: number, y: number): number | null => {
+      const idx = multipageActiveRef.current
+      if (!editor || idx == null) return null
+      const view = editor.view
+      const wrap = view.dom.closest<HTMLElement>('.page-wrap')
+      const frames = mpFramesRef.current
+      const frame = frames[idx]
+      if (!wrap || !frame) return null
+      const z = zoomLiveRef.current / 100
+      const wrapTop = wrap.getBoundingClientRect().top
+      const pageOf = (pos: number): number => {
+        const top = (view.coordsAtPos(pos).top - wrapTop) / z
+        let at = 0
+        for (let i = 1; i < frames.length; i++) if (frames[i].top <= top + 0.5) at = i
+        return at
+      }
+      let pos = view.posAtCoords({ left: x, top: y })?.pos ?? null
+      if (pos != null && pageOf(pos) !== idx) pos = null
+      if (pos != null) return pos
+      const canvasY = (y - wrapTop) / z
+      let best: { d: number; r: DOMRect } | null = null
       for (const el of Array.from(view.dom.children) as HTMLElement[]) {
         if (el.classList.contains('ProseMirror-widget')) continue
         const r = el.getBoundingClientRect()
@@ -12819,20 +12880,127 @@ export function App() {
         const bottom = (r.bottom - wrapTop) / z
         if (bottom <= frame.top || top >= frame.bottom) continue
         const d = canvasY < top ? top - canvasY : canvasY > bottom ? canvasY - bottom : 0
-        if (!best || d < best.d) best = { el, d, r }
+        if (!best || d < best.d) best = { d, r }
       }
-      if (best) {
-        const x = Math.min(Math.max(pick.x, best.r.left + 1), best.r.right - 1)
-        const y = Math.min(Math.max(pick.y, best.r.top + 1), best.r.bottom - 1)
-        pos = view.posAtCoords({ left: x, top: y })?.pos ?? null
-      }
+      if (!best) return null
+      // a block that runs over a page turn is probed on this page's part only
+      const probe = probeInBand(x, y, best.r, wrapTop + frame.top * z, wrapTop + frame.bottom * z)
+      const near = view.posAtCoords(probe)?.pos ?? null
+      return near != null && pageOf(near) === idx ? near : null
+    },
+    [editor],
+  )
+
+  const mpDragExtend = useCallback(() => {
+    const drag = mpDragRef.current
+    if (!drag || !editor) return
+    const { doc, selection } = editor.state
+    const anchor = drag.picked ? drag.anchor : selection.anchor
+    const pos = mpPosAt(drag.x, drag.y)
+    const last = drag.block ? drag.block.to : anchor
+    if (pos == null || last == null || last > doc.content.size) return
+    const sel = drag.block
+      ? paragraphDragSelection(doc, drag.block, pos)
+      : TextSelection.between(doc.resolve(anchor!), doc.resolve(pos))
+    if (!sel.eq(editor.state.selection)) editor.view.dispatch(editor.state.tr.setSelection(sel))
+  }, [editor, mpPosAt])
+  const mpDragExtendRef = useRef(mpDragExtend)
+  mpDragExtendRef.current = mpDragExtend
+
+  const mpDragStart = useCallback(
+    (x: number, y: number, picked: boolean, block: DragBlock | null = null) => {
+      const pane = scrollContainerRef.current
+      if (!pane) return
+      mpDragRef.current?.end()
+      const pressed = editor?.state.selection
+      const drag = startMultipageDrag(
+        {
+          pane,
+          pageAt: (px, py) => {
+            const layout = mpLayoutRef.current
+            const grid = pane.querySelector<HTMLElement>('.doc-zoom.multipage')
+            if (!layout || !grid) return null
+            const z = zoomLiveRef.current / 100
+            const box = grid.getBoundingClientRect()
+            const paneTop = pane.getBoundingClientRect().top + pane.clientTop
+            const inPane = Math.max(paneTop + 1, Math.min(paneTop + pane.clientHeight - 1, py))
+            return Math.min(
+              multipageSlotAt(layout, (px - box.left) / z, (inPane - box.top) / z),
+              mpFramesRef.current.length - 1,
+            )
+          },
+          activePage: () => multipageActiveRef.current,
+          setActivePage: setMpActive,
+          // only a press on selected text can drag it away, and a caret selects none
+          selecting: () =>
+            !!editor && !!pressed && (pressed.empty || !editor.state.selection.eq(pressed)),
+          extend: () => mpDragExtendRef.current(),
+          onEnd: () => {
+            if (mpDragRef.current === drag) mpDragRef.current = null
+            // a paragraph drag ends at the far end of its last paragraph, which may lie on the page after the pointer's
+            if (!block) mpFollowCaret()
+          },
+        },
+        x,
+        y,
+        picked,
+        block,
+      )
+      mpDragRef.current = drag
+    },
+    [editor, mpFollowCaret],
+  )
+  useEffect(() => {
+    if (!editor || !multipage) return
+    const dom = editor.view.dom as HTMLElement
+    const onDown = (e: MouseEvent) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return
+      // the editor answers a triple click itself: the paragraph is selected, and it extends by paragraphs on its own page only
+      const block =
+        e.detail >= 3 && e.defaultPrevented ? pressedParagraph(editor.state.selection) : null
+      if (e.defaultPrevented && !block) return
+      if (getActiveSubEditor() || dom.closest('.page-wrap.hf-editing')) return
+      const target = e.target instanceof Element ? e.target : null
+      const object = 'img, svg, canvas, [draggable="true"], [contenteditable="false"]'
+      if (!target || target.closest(object)) return
+      mpDragStart(e.clientX, e.clientY, false, block)
     }
+    dom.addEventListener('mousedown', onDown)
+    return () => {
+      dom.removeEventListener('mousedown', onDown)
+      mpDragRef.current?.end()
+    }
+  }, [editor, multipage, mpDragStart])
+
+  /** a press on a painted page moves the live editor there, lands the caret under the pointer and starts a drag from it */
+  const mpPickRef = useRef<{ x: number; y: number } | null>(null)
+  const onMpPick = useCallback(
+    (index: number, x: number, y: number) => {
+      mpDragStart(x, y, true)
+      mpPickRef.current = { x, y }
+      setMpActive(index)
+    },
+    [mpDragStart],
+  )
+  useLayoutEffect(() => {
+    const pick = mpPickRef.current
+    if (!editor) return
+    if (!pick) {
+      // the browser extends its own drag only on the next pointer move
+      mpDragExtend()
+      return
+    }
+    mpPickRef.current = null
+    const view = editor.view
+    const pos = mpPosAt(pick.x, pick.y)
     if (pos != null) {
       const sel = TextSelection.near(view.state.doc.resolve(pos), 1)
       view.dispatch(view.state.tr.setSelection(sel))
+      const drag = mpDragRef.current
+      if (drag?.picked) drag.anchor = sel.anchor
     }
     view.focus()
-  }, [mpActiveIdx, editor])
+  }, [mpActiveIdx, editor, mpPosAt, mpDragExtend])
 
   /** scroller offset of the active slot's top edge (CSS px) */
   const mpActiveSlotTop = useCallback((): number | null => {
@@ -13132,11 +13300,7 @@ export function App() {
         onCommand={runCommand}
         editTarget={editTarget}
         styles={ribbonStyles}
-        onStyleContextMenu={(info, x, y) => {
-          setShowStylesPane(true)
-          // the pane may have been closed: open it first, then show its menu at the click
-          setTimeout(() => stylesPaneRef.current?.openMenuFor(info, x, y), 0)
-        }}
+        onStyleContextMenu={(info, x, y) => styleCardMenuRef.current?.open(info, x, y)}
         builtInStyles={undefinedStyles}
         docDefaults={liveDocDefaults}
         documentListPresets={documentLists}
@@ -13448,6 +13612,7 @@ export function App() {
                             value={shownHeader ?? { text: '' }}
                             storyKey={hfCommitTarget(hfState, 0, 'header', headerAreaView)?.key}
                             blank={hfBlankPara('header', doc?.parsed.styles)}
+                            unstatedSpacing={hfUnstatedSpacing}
                             images={hfStripImagesOf('header')}
                             readOnly={isProtected || readMode}
                             onCommit={(next) => {
@@ -13535,6 +13700,7 @@ export function App() {
                               hfCommitTarget(hfState, lastSectionIdx, 'footer', footerAreaView)?.key
                             }
                             blank={hfBlankPara('footer', doc?.parsed.styles)}
+                            unstatedSpacing={hfUnstatedSpacing}
                             images={hfStripImagesOf('footer')}
                             readOnly={isProtected || readMode}
                             onCommit={(next) => {
@@ -13609,6 +13775,7 @@ export function App() {
                         active={mpActiveIdx}
                         snap={mpSnap}
                         scroller={scrollContainerRef.current}
+                        editor={editor}
                         onPick={onMpPick}
                       />
                     )}
@@ -13743,7 +13910,6 @@ export function App() {
             )}
             {doc && showStylesPane && (
               <StylesPane
-                ref={stylesPaneRef}
                 editor={editor}
                 styles={ribbonStyles}
                 builtIns={undefinedStyles}
@@ -13753,14 +13919,22 @@ export function App() {
                 pending={styleUpserts}
                 zoom={zoom}
                 onApply={(info) => runCommand('apply-style', info.styleId)}
-                onUpsert={(up) => {
-                  // changing a built-in style defines it first
-                  const definition = builtInDefinition(up.styleId)
-                  if (definition) upsertStyleDef(definition)
-                  return upsertStyleDef(up)
-                }}
+                onUpsert={upsertStyle}
                 onNotice={setStatus}
                 onClose={() => setShowStylesPane(false)}
+              />
+            )}
+            {doc && (
+              <StyleCardMenu
+                ref={styleCardMenuRef}
+                editor={editor}
+                styles={ribbonStyles}
+                builtIns={undefinedStyles}
+                fs={formatState}
+                canEdit={formatState.editable}
+                pending={styleUpserts}
+                onUpsert={upsertStyle}
+                onNotice={setStatus}
               />
             )}
             {doc && showCitationsPane && (

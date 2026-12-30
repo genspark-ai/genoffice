@@ -127,6 +127,42 @@ export function pictureDensityOf(bytes: Uint8Array): PictureDensity | null {
   return null
 }
 
+const pixels = (width: number, height: number) =>
+  width > 0 && height > 0 ? { width, height } : null
+
+/** the first frame header of a JPEG: SOF0..SOF15, less the three markers in that range that are tables */
+function jpegPixelSize(
+  bytes: Uint8Array,
+  view: DataView,
+): { width: number; height: number } | null {
+  let at = 2
+  while (at + 9 <= bytes.length && bytes[at] === 0xff) {
+    const marker = bytes[at + 1]
+    if (marker === 0xda || marker === 0xd9) return null
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+      return pixels(view.getUint16(at + 7), view.getUint16(at + 5))
+    at += 2 + view.getUint16(at + 2)
+  }
+  return null
+}
+
+/** The pixel size a PNG, JPEG or GIF header states; null for anything else or a cut-off header. */
+export function picturePixelSize(
+  bytes: Uint8Array | null,
+): { width: number; height: number } | null {
+  if (!bytes) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  try {
+    if (PNG_SIGNATURE.every((byte, i) => bytes[i] === byte))
+      return ascii(bytes, 12, 'IHDR') ? pixels(view.getUint32(16), view.getUint32(20)) : null
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegPixelSize(bytes, view)
+    if (ascii(bytes, 0, 'GIF8')) return pixels(view.getUint16(6, true), view.getUint16(8, true))
+  } catch {
+    return null
+  }
+  return null
+}
+
 /** the size Word calls original, in CSS px: the pixels at the file's density, 96 dpi when it states none */
 export function originalPictureSize(
   pixels: { width: number; height: number },

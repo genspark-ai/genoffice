@@ -22,6 +22,7 @@ const api: PdfApi = {
   exportAttachment: (path, name, bytesBase64) =>
     ipcRenderer.invoke(PDF_CHANNELS.exportAttachment, path, name, bytesBase64),
   requestRedactionCopy: (path) => ipcRenderer.invoke(PDF_CHANNELS.requestRedactionCopy, path),
+  requestSaveAs: () => ipcRenderer.send(PDF_CHANNELS.requestSaveAs),
   autoRename: (path, baseName) => ipcRenderer.invoke(PDF_CHANNELS.autoRename, path, baseName),
   isUntitled: (path) => ipcRenderer.invoke(PDF_CHANNELS.isUntitled, path),
   validateTextEdits: (request) => ipcRenderer.invoke(PDF_CHANNELS.validateTextEdits, request),

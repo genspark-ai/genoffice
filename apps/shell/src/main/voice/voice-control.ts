@@ -31,7 +31,20 @@ import {
   GENSPARK_LLM_BASE_URLS,
   resolveAiSettings,
 } from '@genoffice/ai-provider'
-import { gskApiKey } from '@genoffice/ai-search'
+import {
+  cloneOwnVoice,
+  deleteOwnVoice,
+  gskApiKey,
+  markOwnVoiceLost,
+  onOwnVoiceChange,
+  OWN_VOICE_FILE,
+  OWN_VOICE_LIVE_MODEL,
+  ownVoiceStatus,
+  readOwnVoice,
+  speakInOwnVoice,
+  writeOwnVoice,
+  type StoredOwnVoice,
+} from '@genoffice/ai-search'
 import { getUiLang } from '@genoffice/i18n'
 import type { OpenDocumentTab } from '../../shared/tabs-api'
 import {
@@ -156,6 +169,8 @@ import { askTab } from '../control-handlers'
 import { dataUrl, describeFile, IMAGE_MIME, isImage, MAX_FILES, savePasted } from './voice-files'
 import {
   VOICE_SHELL_CHANNELS,
+  type OwnVoiceResult,
+  type OwnVoiceState,
   type VoiceModelAccount,
   type VoiceModelBlock,
   type VoiceModelSettings,
@@ -203,7 +218,9 @@ import {
   createLinkTrial,
   type SpeechFormat,
   transcribeOpenAi,
+  UnknownVoiceError,
 } from './voice-endpoints'
+import { ownVoiceSampleFault, ownVoiceWav } from './voice-own-voice'
 import { chosenVoiceModels, sanitizeVoiceModels, voiceModelGaps } from '../../shared/voice-models'
 import { editNotes, sanitizeVoicePrefs } from '../../shared/voice-prefs'
 
@@ -237,9 +254,11 @@ export interface VoiceControlDeps {
   showWindow: () => void
   /** opens a blank file of a kind that has no MCP session, in a new tab in front */
   newTab: (kind: TabOnlyKind) => void | Promise<void>
-  /** the experimental switch in Settings, persisted in app-settings.json */
+  /** the switch in Settings, persisted in app-settings.json */
   enabled: () => boolean
   setEnabled: (on: boolean) => void
+  /** GenOffice in front, with the voice control settings open */
+  openSettings: () => void
 }
 
 const TAB_ONLY_KINDS = ['pdf', 'markdown', 'html', 'whiteboard'] as const
@@ -279,7 +298,7 @@ const PANEL_KINDS = new Set(['docs', 'sheets', 'slides', 'pdf', 'markdown', 'htm
 const GENSPARK_FAST_MODEL = 'deep-seek-v4.1-flash-ultrafast'
 // same billing bucket as the rest of GenOffice's proxy traffic
 const GENSPARK_HEADERS = { 'X-Agent-Type': 'genoffice' }
-const SETTINGS_PLACE = 'Settings \u203a General \u203a Voice control models'
+const SETTINGS_PLACE = 'Settings \u203a Voice \u203a Voice control models'
 const LLM_TIMEOUT_MS = 60_000
 
 let deps: VoiceControlDeps | null = null
@@ -3806,6 +3825,99 @@ function saveVoiceModels(raw: unknown): void {
   storedModels = settings
 }
 
+const ownVoicePath = (): string => join(app.getPath('userData'), OWN_VOICE_FILE)
+const ownVoice = (): StoredOwnVoice | null => readOwnVoice(ownVoicePath(), gskApiKey())
+
+const ownVoiceState = (): OwnVoiceState => ({
+  signedIn: Boolean(gskApiKey()),
+  status: ownVoiceStatus(ownVoice()),
+  making: makingOwnVoice,
+  speaksReplies: chosenVoiceModels(voiceModels(), Boolean(gskApiKey())).tts === 'genspark',
+})
+
+function tellOwnVoice(): void {
+  const parent = deps?.parentWindow()
+  if (parent && !parent.isDestroyed()) {
+    parent.webContents.send(VOICE_SHELL_CHANNELS.ownVoiceChanged, ownVoiceState())
+  }
+}
+
+const OWN_VOICE_CLONE_TIMEOUT_MS = 180_000
+const OWN_VOICE_CALL_TIMEOUT_MS = 60_000
+let makingOwnVoice = false
+
+async function createOwnVoice(pcm: unknown): Promise<OwnVoiceResult> {
+  const apiKey = gskApiKey()
+  if (!apiKey) return ownVoiceState()
+  if (makingOwnVoice) return { ...ownVoiceState(), error: 'A voice is already being made.' }
+  if (!(pcm instanceof ArrayBuffer) || ownVoiceSampleFault(pcm)) {
+    return { ...ownVoiceState(), error: 'The recording is too short or too long.' }
+  }
+  makingOwnVoice = true
+  tellOwnVoice()
+  let error: string | undefined
+  try {
+    const before = ownVoice()
+    const voiceId = await cloneOwnVoice(
+      apiKey,
+      ownVoiceWav(pcm),
+      AbortSignal.timeout(OWN_VOICE_CLONE_TIMEOUT_MS),
+    )
+    writeOwnVoice(ownVoicePath(), apiKey, { voiceId, lost: false })
+    // one voice an account: the one before gives its place at Genspark back
+    if (before) {
+      void deleteOwnVoice(
+        apiKey,
+        before.voiceId,
+        AbortSignal.timeout(OWN_VOICE_CALL_TIMEOUT_MS),
+      ).catch(() => {})
+    }
+  } catch (failure) {
+    error = failure instanceof Error ? failure.message : String(failure)
+  }
+  makingOwnVoice = false
+  tellOwnVoice()
+  return { ...ownVoiceState(), ...(error ? { error } : {}) }
+}
+
+async function removeOwnVoice(): Promise<OwnVoiceResult> {
+  const apiKey = gskApiKey()
+  const stored = ownVoice()
+  if (!stored) return ownVoiceState()
+  try {
+    await deleteOwnVoice(apiKey, stored.voiceId, AbortSignal.timeout(OWN_VOICE_CALL_TIMEOUT_MS))
+  } catch (error) {
+    // a voice Genspark no longer has leaves nothing there to remove
+    if (!stored.lost) {
+      return { ...ownVoiceState(), error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  writeOwnVoice(ownVoicePath(), apiKey, null)
+  return ownVoiceState()
+}
+
+async function previewOwnVoice(text: unknown): Promise<ArrayBuffer | null> {
+  if (typeof text !== 'string' || !text.trim()) return null
+  try {
+    const audio = await speakInOwnVoice(ownVoicePath(), text.slice(0, 300), {
+      model: OWN_VOICE_LIVE_MODEL,
+      signal: AbortSignal.timeout(OWN_VOICE_CALL_TIMEOUT_MS),
+    })
+    return audio.buffer
+  } catch {
+    return null
+  }
+}
+
+async function systemMicAllowed(): Promise<boolean> {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return true
+  const access = systemPreferences.getMediaAccessStatus('microphone')
+  // Windows has one switch for all desktop apps and nothing to ask
+  return process.platform === 'win32'
+    ? access !== 'denied'
+    : access === 'granted' || (await systemPreferences.askForMediaAccess('microphone'))
+}
+
 let storedPrefs: VoicePrefs | null = null
 let boundShortcut = ''
 const prefsPath = (): string => join(app.getPath('userData'), 'voice-preferences.json')
@@ -4622,6 +4734,26 @@ async function speakWith(
     const signal = AbortSignal.timeout(FIRST_AUDIO_TIMEOUT_MS)
     return onPart({ audio: await speechOpenAi(settings.tts.custom, text, signal) })
   }
+  const apiKey = gskApiKey()
+  const stored = voicePrefs().ownVoice ? readOwnVoice(ownVoicePath(), apiKey) : null
+  const own = stored && !stored.lost ? stored.voiceId : null
+  if (!own) return speakGenspark(text, onPart, null)
+  try {
+    return await speakGenspark(text, onPart, own)
+  } catch (error) {
+    // refused before any audio: the reply is spoken, in the default voice
+    if (!(error instanceof UnknownVoiceError)) throw error
+    markOwnVoiceLost(ownVoicePath(), apiKey, own)
+  }
+  return speakGenspark(text, onPart, null)
+}
+
+/** `voice`: the user's own, which speaks every language; without one the voice follows the text. */
+async function speakGenspark(
+  text: string,
+  onPart: (part: VoiceSpeechPart) => void,
+  voice: string | null,
+): Promise<void> {
   const silent = new AbortController()
   const timer = setTimeout(() => silent.abort(), FIRST_AUDIO_TIMEOUT_MS)
   if (speechFormat === 'mp3' && Date.now() >= pcmAgainAt) setLink('pcm', false)
@@ -4650,9 +4782,11 @@ async function speakWith(
         apiKey: gskApiKey(),
         // the fast voices are English speakers and read CJK text with an accent (heard 2026-12-17);
         // kana marks Japanese, which the Mandarin voice was not tried on
-        ...(/[\u4e00-\u9fff]/.test(text) && !/[\u3040-\u30ff]/.test(text)
-          ? { model: 'bytedance/seed-tts-2.0' }
-          : { model: 'elevenlabs/eleven_flash_v2_5', voice: ELEVENLABS_VOICE }),
+        ...(voice
+          ? { model: OWN_VOICE_LIVE_MODEL, voice }
+          : /[\u4e00-\u9fff]/.test(text) && !/[\u3040-\u30ff]/.test(text)
+            ? { model: 'bytedance/seed-tts-2.0' }
+            : { model: 'elevenlabs/eleven_flash_v2_5', voice: ELEVENLABS_VOICE }),
         headers: GENSPARK_HEADERS,
       },
       text,
@@ -4686,7 +4820,7 @@ async function speakWith(
   }
   if (slow.signal.aborted) {
     decide('mp3', false)
-    return speakWith(settings, text, onPart)
+    return speakGenspark(text, onPart, voice)
   }
   // a reply over before the trial could tell is played, and the link stays untried
   for (const part of kept.splice(0)) onPart(part)
@@ -4790,16 +4924,7 @@ function registerIpc(): void {
   ipcMain.handle(VOICE_CHANNELS.status, () => status())
   ipcMain.handle(VOICE_CHANNELS.micAccess, async () => {
     if (!requireEnabled()) return false
-    if (process.platform !== 'darwin' && process.platform !== 'win32') {
-      warmUp()
-      return true
-    }
-    const access = systemPreferences.getMediaAccessStatus('microphone')
-    // Windows has one switch for all desktop apps and nothing to ask
-    const allowed =
-      process.platform === 'win32'
-        ? access !== 'denied'
-        : access === 'granted' || (await systemPreferences.askForMediaAccess('microphone'))
+    const allowed = await systemMicAllowed()
     // asked for when the microphone is switched on: the first command is about to be said
     if (allowed) warmUp()
     return allowed
@@ -4864,6 +4989,9 @@ function registerIpc(): void {
     attached = []
     emitFiles()
   })
+  ipcMain.on(VOICE_CHANNELS.openSettings, () => {
+    if (requireEnabled()) deps?.openSettings()
+  })
   ipcMain.handle(VOICE_SHELL_CHANNELS.getEnabled, () => isEnabled())
   ipcMain.handle(VOICE_SHELL_CHANNELS.setEnabled, (_event, on: unknown) => {
     deps?.setEnabled(on === true)
@@ -4880,6 +5008,8 @@ function registerIpc(): void {
   ipcMain.handle(VOICE_SHELL_CHANNELS.getModels, () => modelsState())
   ipcMain.handle(VOICE_SHELL_CHANNELS.setModels, (_event, settings: unknown) => {
     saveVoiceModels(settings)
+    // replies through another service are not spoken in the user's own voice
+    tellOwnVoice()
     return modelsState()
   })
   ipcMain.handle(VOICE_SHELL_CHANNELS.testModels, (_event, settings: unknown) =>
@@ -4893,6 +5023,14 @@ function registerIpc(): void {
     saveVoicePrefs(stale ? rest : change)
     return prefsState()
   })
+  ipcMain.handle(VOICE_SHELL_CHANNELS.getOwnVoice, () => ownVoiceState())
+  ipcMain.handle(VOICE_SHELL_CHANNELS.createOwnVoice, (_event, pcm: unknown) => createOwnVoice(pcm))
+  ipcMain.handle(VOICE_SHELL_CHANNELS.removeOwnVoice, () => removeOwnVoice())
+  ipcMain.handle(VOICE_SHELL_CHANNELS.previewOwnVoice, (_event, text: unknown) =>
+    previewOwnVoice(text),
+  )
+  ipcMain.handle(VOICE_SHELL_CHANNELS.ownVoiceMicAccess, () => systemMicAllowed())
+  onOwnVoiceChange(tellOwnVoice)
   ipcMain.on(VOICE_SHELL_CHANNELS.showWindow, () => {
     if (!isEnabled()) return
     if (win && !win.isDestroyed()) win.show()

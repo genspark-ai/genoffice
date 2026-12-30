@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import {
+  gskArgv,
   gskChildEnv,
   setGskProxyUrl,
   parseGskOutput,
@@ -114,6 +115,56 @@ describe('parseGskOutput', () => {
       '[INFO] done',
     ].join('\n')
     expect(parseGskOutput(out)).toEqual({ status: 'ok', data: { n: 7 } })
+  })
+})
+
+describe('gskArgv', () => {
+  it('puts the text of a command after the end of the options', () => {
+    expect(
+      gskArgv(['audio_generation', '-5 degrees is the limit', '-m', 'm', '-o', 'out.mp3']),
+    ).toEqual([
+      'audio_generation',
+      '-m',
+      'm',
+      '-o',
+      'out.mp3',
+      '--output',
+      'json',
+      '--',
+      '-5 degrees is the limit',
+    ])
+    expect(gskArgv(['img', '--base-url=https://example.com', '--aspect_ratio', '16:9'])).toEqual([
+      'img',
+      '--aspect_ratio',
+      '16:9',
+      '--output',
+      'json',
+      '--',
+      '--base-url=https://example.com',
+    ])
+    expect(gskArgv(['search', '- a list item'])).toEqual([
+      'search',
+      '--output',
+      'json',
+      '--',
+      '- a list item',
+    ])
+  })
+
+  it('keeps text that names the config option from being taken for it', () => {
+    expect(gskArgv(['search', '--config=/tmp/x']).at(-1)).toBe(' --config=/tmp/x')
+    expect(gskArgv(['audio_generation', '--config']).at(-1)).toBe(' --config')
+  })
+
+  it('leaves a command with no text as it is', () => {
+    expect(gskArgv(['transcribe', '--audio_urls', 'a.mp3'])).toEqual([
+      'transcribe',
+      '--audio_urls',
+      'a.mp3',
+      '--output',
+      'json',
+    ])
+    expect(gskArgv(['login-info'])).toEqual(['login-info', '--output', 'json'])
   })
 })
 

@@ -10,6 +10,7 @@ import {
   swapAnchorWrap,
 } from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const ANCHOR_SQUARE_RIGHT_XML =
   '<w:p><w:r><w:drawing>' +
@@ -63,7 +64,8 @@ describe('image text wrap (wp:anchor)', () => {
     const inline = await parseDocx(
       await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true }),
     )
-    expect(inline.blocks[0].imageWrap).toBeUndefined()
+    expect(lonePictureOf(inline.blocks[0])).toBeDefined()
+    expect(lonePictureOf(inline.blocks[0])!.wrap).toBeUndefined()
   })
 
   it('parses the picture outline (pic:spPr a:ln solid fill, tdf#162551)', async () => {
@@ -139,7 +141,7 @@ describe('image text wrap (wp:anchor)', () => {
     expect(doc.blocks[0].imageWrapDistRightEmu).toBe(114300)
   })
 
-  it('keeps leading spaces and first-line indent on an atomic picture block (public issue #118)', async () => {
+  it('keeps leading spaces and first-line indent before a picture alone in its line (public issue #118)', async () => {
     const xml = IMAGE_PARAGRAPH_XML.replace(
       '<w:p>',
       '<w:p><w:pPr><w:ind w:firstLine="420"/>' +
@@ -148,13 +150,11 @@ describe('image text wrap (wp:anchor)', () => {
     )
     const doc = await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))
     const block = doc.blocks[0]
-    expect(block.type).toBe('image')
-    expect(block.imageLeadingText).toBe('    ')
-    expect(block.imageLeadingFont).toBe('SimSun')
-    expect(block.imageLeadingImplicitSpaceCount).toBe(4)
-    expect(block.imageLeadingExplicitSpaceWidthPx).toBeUndefined()
-    expect(block.imageParagraphIndentFirstLine).toBe(420)
-    expect(block.imageWidthPx).toBe(96)
+    // the spaces are a run of the paragraph, sized like any text of it
+    expect(block.runs!.map((run) => run.text)).toEqual(['    ', ''])
+    expect(block.runs![0].sizeHalfPoints).toBeUndefined()
+    expect(block.format?.indentFirstLine).toBe(420)
+    expect(lonePictureOf(block)).toMatchObject({ widthPx: 96, lineFontEastAsia: 'SimSun' })
 
     const explicit = xml.replace(
       '<w:r><w:t xml:space="preserve">    </w:t></w:r>',
@@ -162,8 +162,8 @@ describe('image text wrap (wp:anchor)', () => {
     )
     const explicitBlock = (await parseDocx(await buildDocx({ bodyXml: explicit, withImage: true })))
       .blocks[0]
-    expect(explicitBlock.imageLeadingExplicitSpaceWidthPx).toBe(32)
-    expect(explicitBlock.imageLeadingImplicitSpaceCount).toBeUndefined()
+    expect(explicitBlock.runs![0]).toMatchObject({ text: '    ', sizeHalfPoints: 24 })
+    expect(lonePictureOf(explicitBlock)?.widthPx).toBe(96)
   })
 
   it('keeps the picture paragraph line rule, mark rPr and a leading tab', async () => {
@@ -174,28 +174,31 @@ describe('image text wrap (wp:anchor)', () => {
         '<w:r><w:tab/></w:r>',
     )
     const block = (await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))).blocks[0]
-    expect(block.type).toBe('image')
-    expect(block.imageParagraphLineTwips).toBe(360)
-    expect(block.imageParagraphLineRule).toBe('auto')
-    expect(block.imageMarkFont).toBe('Verdana')
-    expect(block.imageMarkFontEastAsia).toBe('SimSun')
-    expect(block.imageMarkSizeHalfPoints).toBe(20)
-    expect(block.imageLeadingText).toBe('\t')
-    expect(block.imageLeadingImplicitSpaceCount).toBeUndefined()
+    expect(block.format?.lineRawTwips).toBe(360)
+    expect(block.format?.lineRule).toBe('auto')
+    expect(lonePictureOf(block)).toMatchObject({
+      lineFont: 'Verdana',
+      lineFontEastAsia: 'SimSun',
+      lineSizeHalfPoints: 20,
+    })
+    expect(block.runs!.map((run) => run.text)).toEqual(['\t', ''])
     const paired = xml.replace('<w:tab/>', '<w:tab></w:tab>')
     const pairedBlock = (await parseDocx(await buildDocx({ bodyXml: paired, withImage: true })))
       .blocks[0]
-    expect(pairedBlock.imageLeadingText).toBe('\t')
+    expect(pairedBlock.runs!.map((run) => run.text)).toEqual(['\t', ''])
+    expect(lonePictureOf(pairedBlock)).toBeDefined()
 
     const exact = xml.replace('w:line="360" w:lineRule="auto"', 'w:line="300" w:lineRule="exact"')
     const exactBlock = (await parseDocx(await buildDocx({ bodyXml: exact, withImage: true })))
       .blocks[0]
-    expect(exactBlock.imageParagraphLineRule).toBe('exact')
+    expect(exactBlock.format?.lineRule).toBe('exact')
+    expect(lonePictureOf(exactBlock)).toBeDefined()
     const plain = (
       await parseDocx(await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true }))
     ).blocks[0]
-    expect(plain.imageParagraphLineTwips).toBeUndefined()
-    expect(plain.imageMarkFont).toBeUndefined()
+    expect(plain.format?.lineRawTwips).toBeUndefined()
+    expect(lonePictureOf(plain)).toBeDefined()
+    expect(lonePictureOf(plain)!.lineFont).toBeUndefined()
   })
 
   it('the picture line font follows the drawing run and its style, not the paragraph mark', async () => {
@@ -211,9 +214,11 @@ describe('image text wrap (wp:anchor)', () => {
     const styled = (
       await parseDocx(await buildDocx({ bodyXml: xml, withImage: true, extraStylesXml: style }))
     ).blocks[0]
-    expect(styled.imageMarkFont).toBe('Book Antiqua')
-    expect(styled.imageMarkFontEastAsia).toBe('Times New Roman')
-    expect(styled.imageMarkSizeHalfPoints).toBe(20)
+    expect(lonePictureOf(styled)).toMatchObject({
+      lineFont: 'Book Antiqua',
+      lineFontEastAsia: 'Times New Roman',
+      lineSizeHalfPoints: 20,
+    })
 
     const direct = xml.replace(
       '<w:r><w:rPr><w:noProof/></w:rPr>',
@@ -222,8 +227,10 @@ describe('image text wrap (wp:anchor)', () => {
     const directBlock = (
       await parseDocx(await buildDocx({ bodyXml: direct, withImage: true, extraStylesXml: style }))
     ).blocks[0]
-    expect(directBlock.imageMarkFont).toBe('Verdana')
-    expect(directBlock.imageMarkSizeHalfPoints).toBe(36)
+    expect(lonePictureOf(directBlock)).toMatchObject({
+      lineFont: 'Verdana',
+      lineSizeHalfPoints: 36,
+    })
   })
 
   it('converts inline -> square anchor with position and wrap elements', () => {
@@ -310,8 +317,9 @@ describe('image text wrap (wp:anchor)', () => {
       { kind: 'xml', xml: applyImageWrap(p2.blocks[0].originalXml!, null) },
     ])
     const p3 = await parseDocx(backInline)
-    expect(p3.blocks[0].imageWrap).toBeUndefined()
-    expect(p3.blocks[0].imageDataUrl).toBeTruthy()
+    expect(p3.blocks[0].type).toBe('paragraph')
+    expect(lonePictureOf(p3.blocks[0])!.wrap).toBeUndefined()
+    expect(lonePictureOf(p3.blocks[0])!.dataUrl).toBeTruthy()
   })
 
   it('parses imageZOrder from a non-base relativeHeight (round-trip paint order)', async () => {
@@ -602,14 +610,14 @@ describe('picture paragraph layout metadata', () => {
       '<w:p><w:pPr><w:spacing w:before="200" w:after="280"/></w:pPr>',
     )
     const doc = await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))
-    expect(doc.blocks[0].type).toBe('image')
-    expect(doc.blocks[0].imageParagraphSpaceBefore).toBe(200)
-    expect(doc.blocks[0].imageParagraphSpaceAfter).toBe(280)
-    // no direct spacing: the docDefaults after-spacing the fixture declares (160) travels
-    // inline, the same value the base CSS rule gave the picture wrapper
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
+    expect(doc.blocks[0].format?.spaceBefore).toBe(200)
+    expect(doc.blocks[0].format?.spaceAfter).toBe(280)
+    // no direct spacing: the paragraph takes the docDefaults after-spacing the fixture declares (160)
     const bare = await parseDocx(await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true }))
-    expect(bare.blocks[0].imageParagraphSpaceAfter).toBe(bare.docDefaults?.spaceAfterTwips)
-    expect(bare.blocks[0].imageParagraphSpaceAfter).toBe(160)
+    expect(bare.blocks[0].format?.spaceAfter).toBeUndefined()
+    expect(bare.blocks[0].format?.effective?.spacing.after).toBe(bare.docDefaults?.spaceAfterTwips)
+    expect(bare.blocks[0].format?.effective?.spacing.after).toBe(160)
   })
 
   it('resolves an inline picture paragraph spacing through its style chain', async () => {
@@ -620,13 +628,15 @@ describe('picture paragraph layout metadata', () => {
       '<w:basedOn w:val="FigBase"/><w:pPr><w:spacing w:after="60"/></w:pPr></w:style>'
     const xml = IMAGE_PARAGRAPH_XML.replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Fig"/></w:pPr>')
     const doc = await parseDocx(await buildDocx({ bodyXml: xml, withImage: true, extraStylesXml }))
-    expect(doc.blocks[0].imageParagraphSpaceBefore).toBe(240)
-    expect(doc.blocks[0].imageParagraphSpaceAfter).toBe(60)
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
+    expect(doc.blocks[0].styleId).toBe('Fig')
+    expect(doc.blocks[0].format?.effective?.spacing).toMatchObject({ before: 240, after: 60 })
     const direct = xml.replace('</w:pPr>', '<w:spacing w:before="0"/></w:pPr>')
     const d2 = await parseDocx(
       await buildDocx({ bodyXml: direct, withImage: true, extraStylesXml }),
     )
-    expect(d2.blocks[0].imageParagraphSpaceBefore).toBe(0)
+    expect(d2.blocks[0].format?.spaceBefore).toBe(0)
+    expect(d2.blocks[0].format?.effective?.spacing.before).toBe(0)
   })
 
   it('keeps the inline picture effectExtent as extra line room', async () => {
@@ -635,10 +645,10 @@ describe('picture paragraph layout metadata', () => {
       '<wp:extent cx="914400" cy="914400"/><wp:effectExtent l="0" t="19050" r="0" b="6350"/>',
     )
     const doc = await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))
-    expect(doc.blocks[0].imageEffectExtentTopPx).toBe(2)
-    expect(doc.blocks[0].imageEffectExtentBottomPx).toBe(0.67)
+    expect(lonePictureOf(doc.blocks[0])).toMatchObject({ effectTopPx: 2, effectBottomPx: 0.67 })
     const bare = await parseDocx(await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true }))
-    expect(bare.blocks[0].imageEffectExtentBottomPx).toBeUndefined()
+    expect(lonePictureOf(bare.blocks[0])).toBeDefined()
+    expect(lonePictureOf(bare.blocks[0])!.effectBottomPx).toBeUndefined()
   })
   it('writes each axis of a position in the frame it is given', () => {
     const pos = (out: string, axis: 'H' | 'V') =>

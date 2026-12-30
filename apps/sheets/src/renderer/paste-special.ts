@@ -559,7 +559,7 @@ export async function applyPasteSpecial(
   if (source.kind === 'none') return { ok: false, reason: 'nothing' }
   if (!needsOwnLayer(options) || (source.kind === 'internal' && source.cut)) {
     const id = UNIVER_DELEGATE[options.type] ?? UNIVER_DELEGATE.all!
-    await runtime.univerAPI.executeCommand(id)
+    await runtime.univerAPI.executeCommand(id, {})
     return { ok: true }
   }
   const injector = runtime.univer.__getInjector()

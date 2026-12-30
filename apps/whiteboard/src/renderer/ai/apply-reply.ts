@@ -23,8 +23,9 @@ export function applyReply<T extends Canvas>(
   origin: (shapes: readonly Shape[]) => Point,
   id: () => string,
   alias?: ReadonlyMap<string, string>,
+  pages?: readonly string[],
 ): ReplyOutcome<T> | undefined {
-  const ops = reply.ops?.length ? applyOps(board, reply.ops, { id, alias }) : undefined
+  const ops = reply.ops?.length ? applyOps(board, reply.ops, { id, alias, pages }) : undefined
   const base = ops?.board ?? board
   const generates =
     !ops ||

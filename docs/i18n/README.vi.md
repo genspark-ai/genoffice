@@ -13,7 +13,10 @@
 Tệp Word, Excel, PowerPoint và PDF do bạn và AI của bạn cùng chỉnh sửa, được lưu lại đúng định dạng gốc.</p>
 
 <p align="center"><b>Mới:</b> <a href="#voice-control"><b>điều khiển bằng giọng nói — giống OpenAI Skydive, nhưng mã nguồn mở</b></a>.<br>
-Nói một câu lệnh và nó chỉnh sửa tệp thật, trên Mac, Windows và Linux. Thử nghiệm và tắt theo mặc định.</p>
+Nói một câu lệnh và nó chỉnh sửa tệp thật, trên Mac, Windows và Linux. Tắt theo mặc định.</p>
+
+<p align="center"><b>Mới:</b> <a href="#narrated-video"><b>slide tự thuyết trình — video thuyết minh và phim ngắn</b></a>.<br>
+Bộ slide trở thành một video dẫn người xem đi qua từng phần, bằng giọng có sẵn hoặc giọng của chính bạn. Câu nào cũng sửa được.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Nói một câu lệnh và nó chỉnh sửa tệp thật, trên Mac, Windows v�
 <p align="center">
   <a href="#download"><b>Tải xuống</b></a> ·
   <a href="#voice-control"><b>Điều khiển bằng giọng nói</b></a> ·
+  <a href="#narrated-video"><b>Video thuyết minh</b></a> ·
   <a href="#skills"><b>Skill</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -77,10 +81,14 @@ mở — lưu thì ghi OOXML, không bao giờ ghi định dạng nguồn.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, hoặc bất kỳ điểm cuối tương thích
   OpenAI nào, kể cả máy chủ mô hình cục bộ.
-- **Nói chuyện với nó.** Điều khiển bằng giọng nói thử nghiệm, theo tinh thần
+- **Nói chuyện với nó.** Điều khiển bằng giọng nói, theo tinh thần
   của OpenAI Skydive và mã nguồn mở: nói "make a three-slide deck from this"
   hoặc "undo that" và GenOffice chỉnh sửa tệp đang mở. Tắt theo mặc định — xem
   [Điều khiển bằng giọng nói](#voice-control).
+- **Gửi cả bài nói, không chỉ slide.** Slides viết kịch bản cho từng slide,
+  lồng tiếng, rồi xuất một video có phụ đề và con trỏ chỉ vào đúng nội dung
+  đang được nói — hoặc dựng lại bộ slide thành một phim ngắn. Xem
+  [Slide tự thuyết trình](#narrated-video).
 - **Viết script được và sẵn sàng cho agent.** Ứng dụng đi kèm dòng lệnh
   `genoffice` và một skill cho Claude Code, Codex, Cursor, Gemini CLI,
   GitHub Copilot, OpenCode và Windsurf, để agent lập trình có thể tạo,
@@ -125,15 +133,50 @@ giọng nói.
 | Quyền truy cập | Ứng dụng miễn phí; đăng nhập Genspark hoặc dùng mô hình của riêng bạn        | ChatGPT Pro và Business Premium      |
 | Hoạt động trên | Tài liệu đang mở trong GenOffice, và các ứng dụng khác trên macOS và Windows | Các ứng dụng trên máy Mac của bạn    |
 
-**Thử nghiệm và tắt theo mặc định.** Bật tại **Settings › General › Experimental
-› Voice control**; một nút micrô xuất hiện trên thanh tab. Hãy nói, hoặc gõ cùng
+**Tắt theo mặc định.** Bật tại **Settings › Voice**; một nút micrô xuất hiện trên thanh tab. Hãy nói, hoặc gõ cùng
 câu lệnh đó vào cửa sổ giọng nói. Khi bạn đã đăng nhập Genspark, giọng nói và
 câu lệnh của bạn được gửi tới Genspark để nhận dạng và thực hiện; nếu không, hãy
-điền mô hình của riêng bạn tại **Settings › General › Voice control models**. Mô
+điền mô hình của riêng bạn tại **Settings › Voice › Voice control models**. Mô
 hình quyết định cách thực hiện từng câu lệnh, nên cùng một câu không phải lúc
 nào cũng đi theo cùng một cách — hãy nói "undo that" khi một bước không đúng ý
 bạn. Việc điều khiển các ứng dụng khác cần quyền trợ năng và ghi màn hình của hệ
 thống, và có trên macOS và Windows.
+
+## <a id="narrated-video"></a>Slide tự thuyết trình — video thuyết minh và phim ngắn
+
+**Bộ slide bạn gửi đi sẽ đến nơi mà không có bạn. Giờ nó có thể mang theo cả
+bài nói.** Slides viết ra những gì người thuyết trình sẽ nói ở mỗi slide, lồng
+tiếng từng câu, rồi xuất một tệp `.mp4` trong đó bộ slide được trình bày trọn
+vẹn: phụ đề nằm dưới slide, và con trỏ chỉ vào biểu đồ, con số hay dòng chữ mà
+mỗi câu đang nói tới. Gửi cho khách hàng trước cuộc gọi, cho đồng nghiệp lỡ
+buổi họp, hoặc đăng lên — không ai phải ngồi xuống ghi âm gì cả.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Đoạn lặp không tiếng cho thấy GenOffice Slides tạo video thuyết minh cho bộ slide ra mắt gồm tám slide của một máy pha espresso hư cấu tên Brio One: một giọng có sẵn, kiểu chỉ bằng con trỏ và nhạc nhẹ được chọn trong phần cài đặt thuyết minh, một câu trong kịch bản của một slide được gõ lại và chỉ câu đó được lồng tiếng lại, video được xuất, video hoàn chỉnh cho thấy con trỏ di chuyển tới nội dung mà mỗi câu đang nói tới với câu đó làm phụ đề, và một phim ngắn dựng từ cùng bộ slide trình chiếu các con số nổi bật của nó" width="100%">
+
+Mọi thứ trong đoạn lặp đều là bản ghi từ ứng dụng; thời gian chờ được tua
+nhanh, và đoạn lặp không có tiếng.
+
+- **Một kịch bản, không phải hộp đen.** Kịch bản của mỗi slide nằm ngay bên
+  cạnh, trong ngăn Script. Gõ lại một câu, thêm một câu, cho nó chỉ vào một
+  phần tử khác, hoặc nhờ AI viết lại cả slide — chỉ những câu đã thay đổi mới
+  được lồng tiếng lại.
+- **Giọng có sẵn, hoặc giọng của bạn.** Chọn một trong các giọng có sẵn ở
+  nhiều ngôn ngữ, hoặc giọng bạn đã ghi tại **Settings › Voice**. Chọn tốc độ,
+  cách video chỉ vào nội dung — con trỏ, khung tô sáng hoặc đèn rọi — có hiện
+  phụ đề hay không, và nhạc nền.
+- **Hai kiểu video từ một bộ slide.** **Video thuyết minh** đi qua các slide
+  đúng như cách bạn sẽ trình bày, dành cho lúc nội dung là điều quan trọng.
+  **Phim ngắn** dựng lại cả bộ slide thành 20 đến 40 giây chuyển động kèm nhạc
+  nền, dành cho lúc bộ slide cần thu hút sự chú ý trước đã.
+- **Vẫn là một bộ slide.** Kịch bản và lời thuyết minh được lưu trong `.pptx`,
+  nên tệp vẫn mở, chỉnh sửa và trình chiếu như slide bình thường.
+
+Cả hai đều nằm trên thẻ **Video** trong Slides: **Create Narrated Video**, rồi
+**Export Video**; hoặc **Generate short film**. Giọng đọc cần đăng nhập
+Genspark, còn phim ngắn do mô hình đặt trong panel AI viết. Từ terminal hoặc
+từ một agent, `genoffice slides narrate deck.pptx` lồng tiếng cho bộ slide
+theo cùng cách — xem
+[Dòng lệnh và agent skill](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -213,7 +256,8 @@ PowerPoint.</td>
 **Slide Show → Record** ghi lời thuyết trình cho bộ slide từng slide một,
 có tạm dừng và tiếp tục. Lời thuyết trình cùng các mốc thời gian tự chuyển
 slide mà nó đo được được lưu vào `.pptx`, và PowerPoint phát lại đúng như
-vậy.
+vậy. Nếu muốn bộ slide được thuyết minh sẵn thay cho bạn, xem
+[Slide tự thuyết trình](#narrated-video).
 
 ### 4 · PDF — chỉnh sửa chữ PDF tại chỗ, chuyển PDF sang Word ngay trên máy
 

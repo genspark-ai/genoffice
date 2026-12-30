@@ -104,6 +104,8 @@ export interface VisioLine {
 }
 
 export interface VisioTextStyle {
+  /** the family named on the shape itself; absent where a style, the theme or a face table sets it */
+  font?: string
   size: number
   bold: boolean
   italic: boolean

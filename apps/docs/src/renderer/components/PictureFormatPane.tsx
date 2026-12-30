@@ -13,6 +13,7 @@ import {
   arrangeEditor,
   arrangeStateOf,
   type ArrangeState,
+  wrapModeOf,
 } from '../editor/arrange-target'
 import { selectedGraphicFill } from '../editor/graphics-fill'
 import type { HfFloatPick, HfFloatTarget } from '../editor/hf-float-edit'
@@ -565,16 +566,17 @@ function WrapFields({
 }) {
   const { t } = useI18n()
   const options = WRAP_OPTIONS.filter((o) => !o.picturesOnly || arrange.kind !== 'pictureFrame')
+  const mode = wrapModeOf(arrange.wrap) ?? NONE
   const sides = WRAP_DIST_SIDES.filter((o) => geometry?.wrapDistPx[o.side] !== undefined)
   return (
     <>
       <Row label={t('ribbonWrapStyle')}>
         <PaneDropdown
           wide
-          value={arrange.wrap ?? NONE}
+          value={mode}
           options={options.map((o) => ({ value: o.value ?? NONE, label: t(o.labelKey) }))}
           ariaLabel={t('ribbonWrapStyle')}
-          onPick={(value) => value !== (arrange.wrap ?? NONE) && run('picture-wrap', value)}
+          onPick={(value) => value !== mode && run('picture-wrap', value)}
         />
       </Row>
       {sides.length > 0 && (

@@ -77,6 +77,22 @@ export const ROTATE_ROWS: readonly ArrangeRow[] = [
   { cmd: 'format-object', payload: 'size', label: 'ribbonMoreRotationOptions', needs: 'align' },
 ]
 
+/** The Align and Rotate lists with their dividers */
+export const ALIGN_ENTRIES: readonly (ArrangeRow | null)[] = [
+  ...ALIGN_ROWS.slice(0, 3),
+  null,
+  ...ALIGN_ROWS.slice(3, 6),
+  null,
+  ...ALIGN_ROWS.slice(6),
+  null,
+  ...ALIGN_TARGET_ROWS,
+]
+export const ROTATE_ENTRIES: readonly (ArrangeRow | null)[] = [
+  ...ROTATE_ROWS.slice(0, 4),
+  null,
+  ...ROTATE_ROWS.slice(4),
+]
+
 /** PowerPoint's Home > Arrange menu; null is a divider */
 export const ARRANGE_SECTIONS: ReadonlyArray<{
   title: StringKey | null
@@ -106,9 +122,9 @@ export const ARRANGE_SECTIONS: ReadonlyArray<{
       {
         submenu: 'ribbonAlignMenu',
         icon: 'left',
-        rows: [...ALIGN_ROWS, ...ALIGN_TARGET_ROWS],
+        rows: ALIGN_ENTRIES,
       },
-      { submenu: 'appCtxRotate', icon: 'rotate-right', rows: ROTATE_ROWS },
+      { submenu: 'appCtxRotate', icon: 'rotate-right', rows: ROTATE_ENTRIES },
       row('selection-pane', 'ribbonSelectionPaneMore', 'deck'),
     ],
   },

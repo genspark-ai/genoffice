@@ -19,6 +19,8 @@ export const RENDERABLE = [
   'markdown',
   'html',
   'htm',
+  'board',
+  'whiteboard',
 ]
 
 export interface RenderOptions {
@@ -47,9 +49,9 @@ export function parseScale(raw: string | undefined): number {
   return scale
 }
 
-export function outputDirectory(spec: string | undefined, ctx: PathContext): string {
+export function outputDirectory(spec: string | undefined, ctx: PathContext, flag = 'out'): string {
   if (!spec)
-    throw new CliError(EXIT.usage, 'missing --out <directory>', undefined, {
+    throw new CliError(EXIT.usage, `missing --${flag} <directory>`, undefined, {
       reason: 'missing_argument',
     })
   const dir = isAbsolute(spec) ? spec : resolve(ctx.cwd, spec)

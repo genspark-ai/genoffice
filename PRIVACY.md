@@ -1,6 +1,6 @@
 # GenOffice Privacy
 
-Last updated: December 21, 2026
+Last updated: December 30, 2026
 
 GenOffice opens, edits, and saves documents locally. Document editing does not
 upload files to GenOffice. AI features require a network connection and send
@@ -28,9 +28,9 @@ keeps that request on the device. A custom URL pointing at a server you host
 sends the excerpts to that server instead of a vendor. Turning **Jev search
 reranking** off stops these requests entirely.
 
-## Voice control (experimental, off by default)
+## Voice control (off by default)
 
-Voice control is off until you turn it on under **Settings → General**. While
+Voice control is off until you turn it on under **Settings → Voice**. While
 its window is listening, it sends data to the services it runs on: Genspark
 when you are signed in, or the speech and model endpoints you set under
 **Voice control models**.
@@ -59,6 +59,34 @@ application's data folder: what was heard, what was replied, and the steps
 taken, without clipboard contents. It is kept to about 2 MB, is never uploaded,
 and can be deleted at any time.
 
+## A voice of your own
+
+The recording you make under **Settings → Voice** stays on this device, in
+memory, until you click **Make my voice**, which needs a Genspark sign-in. It
+is then uploaded to Genspark, where a voice is made of it with an ElevenLabs
+voice-cloning model and kept under your account. GenOffice keeps the id of that
+voice on this device and no copy of the recording.
+
+Text spoken in your voice (spoken replies, slide narration) is sent to Genspark
+together with that id. Removing the voice in Settings deletes the voice at
+Genspark; GenOffice does not delete the uploaded recording there.
+
+## Narrated video and short film (Slides)
+
+- **The deck's text** (what the slides, tables and charts say and, for a
+  narrated video, the notes) goes to the model set in the AI panel: once when
+  the dialog for either video opens, so the model can ask its questions, and
+  again, with your answers and anything you typed there, when the script is
+  written. The pictures themselves are not sent to it.
+- **Each sentence of the script** goes to the Genspark voice service to be
+  spoken: in a preset voice, or in your own voice as described above.
+- **A short film** also sends the descriptions of the pictures it asks for,
+  and a picture from the deck as a reference, to the image service in use:
+  Genspark, or the image provider you set in Settings.
+
+The video itself is put together on this device. Background music is made on
+this device and nothing is downloaded for it.
+
 ## Usage analytics
 
 Usage analytics is enabled by default in packaged official builds, including
@@ -78,8 +106,12 @@ When enabled, the app sends these events:
 - `app_launch` — no event-specific parameter
 - `file_open` — `ext`, the file extension such as `docx` or `xlsx`
 - `file_new` — `kind`, one of `docx`, `xlsx`, `pptx`, `md`, or `pdf`
-- `voice_control_on` — sent at launch while the experimental voice control
+- `voice_control_on` — sent at launch while the voice control
   setting is on, and when it is turned on; no event-specific parameter
+- `narrated_video_generate` — sent when Generate is clicked for a narrated
+  video in Slides; no event-specific parameter
+- `short_film_generate` — sent when Generate is clicked for a short film in
+  Slides; no event-specific parameter
 - `login_click` — no event-specific parameter
 - `login_success` — no event-specific parameter
 

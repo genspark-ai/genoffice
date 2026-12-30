@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDocx } from '../src/index'
 import { buildDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const LINKED_IMAGE_URL = 'https://example.com/cfimages?u1=abc&width=2560'
 
@@ -24,12 +25,12 @@ const INCLUDEPICTURE_PARAGRAPH =
   '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
 
 describe('linked (external) pictures', () => {
-  it('exposes the external URL as imageDataUrl instead of degrading to Drawing object', async () => {
+  it('exposes the external URL as the picture source instead of degrading to Drawing object', async () => {
     const bytes = await buildDocx({ bodyXml: LINKED_IMAGE_PARAGRAPH, extraRels: IMAGE_REL })
     const doc = await parseDocx(bytes)
-    const block = doc.blocks[0]
-    expect(block.type).toBe('image')
-    expect(block.imageDataUrl).toBe(LINKED_IMAGE_URL)
+    const picture = lonePictureOf(doc.blocks[0])!
+    expect(picture.dataUrl).toBe(LINKED_IMAGE_URL)
+    expect(picture.linkTarget).toBe(LINKED_IMAGE_URL)
   })
 
   it('shows the picture for INCLUDEPICTURE field paragraphs instead of a field chip', async () => {

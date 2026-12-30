@@ -1,4 +1,5 @@
 import { turnOf, type ArrowShape, type Point, type Shape } from '../shared/board'
+import { avoidRoute, crosses, type Lead } from './avoid-route'
 import { extent, turnedPoint, type Box } from './geometry'
 import { shapeDef } from './shape-library'
 
@@ -229,7 +230,7 @@ const ARC = 8
 const BEND = 12
 
 // A path with more corners keeps its runs and turns each corner into an arc.
-function rounded(path: Point[]): Point[] {
+function rounded(path: Point[], arc = ARC): Point[] {
   if (path.length < 3) return path
   const tidy = (value: number) => Math.round(value * 1000) / 1000
   const toward = (from: Point, to: Point, reach: number): Point => {
@@ -251,8 +252,8 @@ function rounded(path: Point[]): Point[] {
     )
     const a = toward(corner, before, reach)
     const b = toward(corner, after, reach)
-    for (let step = 0; step <= ARC; step++) {
-      const t = step / ARC
+    for (let step = 0; step <= arc; step++) {
+      const t = step / arc
       const u = 1 - t
       points.push({
         x: tidy(u * u * a.x + 2 * u * t * corner.x + t * t * b.x),
@@ -490,6 +491,89 @@ function isLoop(points: readonly Point[], ports: { from?: Port; to?: Port }): bo
   )
 }
 
+const CLEAR = 16
+const OUTS: readonly Point[] = [
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+]
+
+// the boxes a line may have to go round, kept for as long as the objects are the same
+const blocks = new WeakMap<ReadonlyMap<string, Shape>, { id: string; box: Box }[]>()
+function blocksOf(byId: ReadonlyMap<string, Shape>) {
+  let list = blocks.get(byId)
+  if (!list) {
+    list = [...byId.values()]
+      .filter(connectable)
+      .map((shape) => ({ id: shape.id, box: extent(shape) }))
+    blocks.set(byId, list)
+  }
+  return list
+}
+
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+// the ways an end can leave: out of its port, or out of any side of the object it is held by
+function leads(point: Point, shape?: Shape, port?: Port): Lead[] {
+  if (!shape) return [{ exit: point }]
+  const box = extent(shape)
+  const center = centerOf(shape)
+  if (port) {
+    const exit = portExit(shape, port)
+    const turn = turnOf(shape)
+    const at = turnedPoint(exit, center, -turn)
+    const dx = at.x - center.x
+    const dy = at.y - center.y
+    if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) {
+      // straight out of the outline there, as the object is turned: along the axis nearest to
+      // that, the line only gets further from the object
+      const local =
+        shape.type === 'ellipse'
+          ? { x: dx / shape.width ** 2, y: dy / shape.height ** 2 }
+          : shape.type === 'diamond'
+            ? { x: Math.sign(dx) / shape.width, y: Math.sign(dy) / shape.height }
+            : Math.abs(dx) * shape.height >= Math.abs(dy) * shape.width
+              ? { x: Math.sign(dx), y: 0 }
+              : { x: 0, y: Math.sign(dy) }
+      const normal = turnedPoint(local, { x: 0, y: 0 }, turn)
+      const across = Math.abs(normal.x) >= Math.abs(normal.y)
+      const out = across ? { x: Math.sign(normal.x), y: 0 } : { x: 0, y: Math.sign(normal.y) }
+      return [{ exit, box, out }]
+    }
+  }
+  return OUTS.map((out) => ({ exit: facePoint(shape, out.x, out.y), out, box }))
+}
+
+// The way round the objects `plain` passes through; nothing when it passes through none, or
+// no way round is found. An object an end lies on or in is not in its way: a line out of a box
+// drawn on a larger one leaves across it.
+function around(
+  plain: Point[],
+  start: Point,
+  end: Point,
+  from: Shape | undefined,
+  to: Shape | undefined,
+  ports: { from?: Port; to?: Port },
+  byId: ReadonlyMap<string, Shape>,
+): Point[] | undefined {
+  const at = (point: Point, shape?: Shape): Box =>
+    shape ? extent(shape) : { ...point, width: 0, height: 0 }
+  const a = at(start, from)
+  const b = at(end, to)
+  const touches = (box: Box, other: Box) =>
+    other.width ? overlaps(box, other) : crosses(box, other, other)
+  const inWay = blocksOf(byId)
+    .filter(
+      ({ id, box }) => id !== from?.id && id !== to?.id && !touches(box, a) && !touches(box, b),
+    )
+    .map(({ box }) => box)
+  const through = (box: Box) => plain.some((point, i) => i > 0 && crosses(box, plain[i - 1], point))
+  if (!inWay.some(through)) return
+  return avoidRoute(leads(start, from, ports.from), leads(end, to, ports.to), inWay, CLEAR)
+}
+
 /**
  * World points of the arrow path, following the objects its ends are attached to. A straight
  * line held by an object keeps its inner points as bends: they stay where they are while the
@@ -514,6 +598,19 @@ export function routePoints(
   const ports = { from: arrow.fromAt, to: arrow.toAt }
   // both ends on one object: a loop round it whatever the route, each end from its port
   const self = from && from === to ? from : undefined
+  if (arrow.avoid && arrow.route && arrow.route !== 'straight' && (from || to) && !self) {
+    // as it lies by itself while nothing is in its way: the path it is drawn along
+    const plain =
+      arrow.route === 'curved'
+        ? curve(elbow(start, end, from, to, arrow.axis, ports))
+        : elbow(start, end, from, to, arrow.axis, ports, arrow.shift)
+    const clear = around(plain, start, end, from, to, ports, byId)
+    // a line holds so many points: a curve takes its corners in fewer steps to stay within them
+    const corners = (clear?.length ?? 0) - 2
+    const arc = Math.min(ARC, Math.floor((MAX_LINE_POINTS - 2) / corners) - 1)
+    if (clear && clear.length <= MAX_LINE_POINTS && (arrow.route === 'elbow' || arc >= 1))
+      return arrow.route === 'curved' ? rounded(clear, arc) : clear
+  }
   if (arrow.route === 'elbow')
     return self
       ? loopAround(self, ports)
@@ -607,6 +704,12 @@ export function elbowRun(
   if ((arrow.detour && from && to) || (from && from === to)) return
   const points = routePoints(arrow, byId)
   if (points.length !== 4) return
+  // led round an object, it has no run of its own to set aside
+  if (arrow.avoid) {
+    const { avoid: _, ...plain } = arrow
+    const own = routePoints(plain, byId)
+    if (own.length !== 4 || own.some((p, i) => p.x !== points[i].x || p.y !== points[i].y)) return
+  }
   const [, a, b] = points
   return { a, b, upright: Math.abs(a.x - b.x) < Math.abs(a.y - b.y) }
 }

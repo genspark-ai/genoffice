@@ -567,6 +567,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          gensearch: { apiKey: '', baseUrl: '' },
         },
       },
     }
@@ -584,6 +585,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          gensearch: { apiKey: '', baseUrl: '' },
         },
       },
     }
@@ -605,6 +607,7 @@ describe('search-tools', () => {
           exa: { apiKey: 'e' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          gensearch: { apiKey: '', baseUrl: '' },
         },
       },
     }
@@ -622,6 +625,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: 'fc-1' },
           keenable: { apiKey: '' },
+          gensearch: { apiKey: '', baseUrl: '' },
         },
       },
     }
@@ -644,6 +648,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          gensearch: { apiKey: '', baseUrl: '' },
         },
       },
     }

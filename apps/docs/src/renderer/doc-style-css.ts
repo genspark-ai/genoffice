@@ -27,6 +27,7 @@ import {
   fontBoxCss,
   autoSpacingPt,
   spaceBeforeProp,
+  STYLE_SPACE_VAR,
   scaledLatinLineFactor,
 } from './line-metrics'
 import {
@@ -770,8 +771,15 @@ export function docStyleCss(
       `${SB}:${cssGridSpacingPt(beforePt)}`,
       `margin-bottom:${cssGridSpacingPt(afterPt)}`,
     ]
+    // what a paragraph that turns auto spacing off without a literal falls back to
+    const literalDecls = [
+      `${STYLE_SPACE_VAR.before}:${cssGridSpacingPt((normal?.spaceBeforeTwips ?? dd?.spaceBeforeTwips ?? 0) / 20)}`,
+      `${STYLE_SPACE_VAR.after}:${cssGridSpacingPt((normal?.spaceAfterTwips ?? dd?.spaceAfterTwips ?? 0) / 20)}`,
+    ]
     const blockDecls = [...spacingDecls, `line-height:${lh ?? cssGridLineBase()}`]
     rules.push(`${blockSel} { ${blockDecls.join(';')} }`)
+    // .doc-textbox-stray: an anchor paragraph's own line copies its paragraph's spacing declarations
+    rules.push(`${blockSel}, .doc-page .doc-textbox-stray { ${literalDecls.join(';')} }`)
     // a picture or chart paragraph spaces like any paragraph; the static 8pt
     // chip margin put every in-flow picture 8pt too low in documents whose
     // default after-spacing is 0 (their strut and line-height stay untouched)
@@ -1253,12 +1261,18 @@ export function docStyleCss(
       d.spaceBeforeTwips ?? (offNormalChain ? (dd?.spaceBeforeTwips ?? 0) : undefined)
     if (beforeAuto) decls.push(`${SB}:${cssGridSpacingPt(autoPt)}`)
     else if (beforeTwips !== undefined) decls.push(`${SB}:${cssGridSpacingPt(beforeTwips / 20)}`)
+    // what a paragraph of this style falls back to when it turns auto spacing off
+    const literalDecls: string[] = []
+    if (beforeTwips !== undefined)
+      literalDecls.push(`${STYLE_SPACE_VAR.before}:${cssGridSpacingPt(beforeTwips / 20)}`)
     const afterAuto = d.spaceAfterAuto ?? dd?.spaceAfterAuto
     const afterTwips =
       d.spaceAfterTwips ?? (offNormalChain ? (dd?.spaceAfterTwips ?? 0) : undefined)
     if (afterAuto) decls.push(`margin-bottom:${cssGridSpacingPt(autoPt)}`)
     else if (afterTwips !== undefined)
       decls.push(`margin-bottom:${cssGridSpacingPt(afterTwips / 20)}`)
+    if (afterTwips !== undefined)
+      literalDecls.push(`${STYLE_SPACE_VAR.after}:${cssGridSpacingPt(afterTwips / 20)}`)
     // inside the flow-root holder a stray line's space after cannot collapse with the next space before
     if (!afterAuto && afterTwips && !d.contextualSpacing) {
       const id = CSS.escape(info.styleId)
@@ -1322,6 +1336,11 @@ export function docStyleCss(
     if (info.headingLevel && info.headingLevel >= 4 && !d.italic) decls.push('font-style:normal')
     if (decls.length > 0) {
       rules.push(`.doc-page [data-style="${CSS.escape(info.styleId)}"] { ${decls.join(';')} }`)
+    }
+    if (literalDecls.length > 0) {
+      rules.push(
+        `.doc-page [data-style="${CSS.escape(info.styleId)}"] { ${literalDecls.join(';')} }`,
+      )
     }
     {
       const cell = cellPadResetDecls(d, parsed.docDefaults?.borderSides)

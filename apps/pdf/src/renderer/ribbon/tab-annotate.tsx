@@ -3,6 +3,8 @@ import { PdfGroup } from './group'
 import { ColorPickerPopover } from '../ColorPicker'
 import { DRAW_TOOLS, REDACT_PATTERN_LABELS } from './host'
 import { RbCaret } from './caret'
+import { WordGlyph } from '@genoffice/ui/word-glyph'
+import { REDACT_GLYPHS } from './menu-glyphs'
 import { DocsGlyph, PdfGlyph } from './pdf-glyphs'
 import { REDACT_PATTERNS } from '../redact-patterns'
 import { STROKE_WIDTHS } from '../draw-prefs'
@@ -161,14 +163,18 @@ export function AnnotateTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
             <span>{t('redactFind')}</span>
           </button>
           {redactFindOpen && (
-            <div className="rb-drop rb-menu">
+            <div className="rb-drop layout-menu rb-icon-menu" role="menu">
               {REDACT_PATTERNS.map((p) => (
-                <button key={p} onClick={() => runRedactFind([p])}>
+                <button key={p} role="menuitem" onClick={() => runRedactFind([p])}>
+                  <WordGlyph glyph={REDACT_GLYPHS[p]} />
                   {t(REDACT_PATTERN_LABELS[p])}
                 </button>
               ))}
               <div className="rb-menu-sep" />
-              <button onClick={() => runRedactFind(REDACT_PATTERNS)}>{t('redactFindAll')}</button>
+              <button role="menuitem" onClick={() => runRedactFind(REDACT_PATTERNS)}>
+                <WordGlyph glyph={REDACT_GLYPHS.all} />
+                {t('redactFindAll')}
+              </button>
             </div>
           )}
         </div>
@@ -268,10 +274,7 @@ export function AnnotateTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
             onClick={() => setColorOpen((v) => !v)}
           >
             <span className="rb-big-icon">
-              <span className="rb-big-icon-colored">
-                <PdfGlyph name="drawColor" />
-                <span className="rb-color-bar" style={{ background: cssRgb(drawColor) }} />
-              </span>
+              <PdfGlyph name="drawColor" accent={cssRgb(drawColor)} />
               <RbCaret />
             </span>
             <span>{t('drawColor')}</span>
@@ -301,7 +304,7 @@ export function AnnotateTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
             <span>{t('drawWidth')}</span>
           </button>
           {widthOpen && (
-            <div className="rb-drop rb-menu" role="menu">
+            <div className="rb-drop layout-menu rb-icon-menu" role="menu">
               {STROKE_WIDTHS.map((w) => (
                 <button
                   key={w}
@@ -313,8 +316,9 @@ export function AnnotateTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
                     setWidthOpen(false)
                   }}
                 >
+                  <span className="rb-menu-check" aria-hidden="true" />
                   <span className="rb-width-line" style={{ height: w }} />
-                  <span>{w} pt</span>
+                  {w} pt
                 </button>
               ))}
             </div>

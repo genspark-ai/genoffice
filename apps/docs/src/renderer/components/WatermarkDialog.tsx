@@ -17,6 +17,7 @@ import {
 import { useI18n } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { hfWashoutFilter, wordArtSvgMarkup } from '../editor/hf-dom'
+import { pickStorablePicture } from '../editor/pick-picture'
 import { imageSizeOf } from './ribbon-tabs'
 import { ColorDropdown } from './ColorDropdown'
 import { isSubmitEnter, useModalKeys } from './modal-keys'
@@ -27,7 +28,6 @@ const SCALES = [500, 200, 150, 100, 50]
 const SIZES = [36, 40, 44, 48, 54, 60, 66, 72, 80, 90, 96, 105, 120, 144]
 const DEFAULT_COLOR = 'C0C0C0'
 const DEFAULT_FONT = 'Calibri'
-const PICKABLE_MIME = new Set(['image/png', 'image/jpeg', 'image/gif'])
 
 export interface WatermarkDialogCurrent {
   text: string | null
@@ -234,24 +234,15 @@ export function WatermarkDialog({
   const canApply = mode === 'none' || resolved !== null
 
   const pick = async () => {
-    const picked = await window.desktop.pickImage()
+    const picked = await pickStorablePicture(() => setPickError(true))
     if (!picked) return
-    if (!PICKABLE_MIME.has(picked.mime)) {
-      setPickError(true)
-      return
-    }
-    try {
-      const natural = await imageSizeOf(`data:${picked.mime};base64,${picked.base64}`)
-      setImage({
-        base64: picked.base64,
-        mime: picked.mime as PictureWatermarkSpec['image']['mime'],
-        widthPx: natural.width,
-        heightPx: natural.height,
-      })
-      setPickError(false)
-    } catch {
-      setPickError(true)
-    }
+    setImage({
+      base64: picked.base64,
+      mime: picked.mime,
+      widthPx: picked.widthPx,
+      heightPx: picked.heightPx,
+    })
+    setPickError(false)
   }
 
   const submit = () => {

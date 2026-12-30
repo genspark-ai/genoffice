@@ -2746,6 +2746,7 @@ html[dir='rtl'] .quick-title-row {
 .kb-ask .ai-input-footer {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 4px 8px 8px 10px;
 }
 .kb-ask .ai-send-btn {
@@ -2753,6 +2754,7 @@ html[dir='rtl'] .quick-title-row {
   align-items: center;
   justify-content: center;
   margin-left: auto;
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   padding: 0;

@@ -536,6 +536,7 @@ impl WorkbookSessions {
                 show_row_col_headers: dimensions.show_row_col_headers,
                 right_to_left: dimensions.right_to_left,
                 zoom_scale: dimensions.zoom_scale,
+                view_position: dimensions.view_position,
                 outline_level_row: dimensions.outline_level_row,
                 outline_level_col: dimensions.outline_level_col,
                 outline_summary_below: dimensions.outline_summary_below,

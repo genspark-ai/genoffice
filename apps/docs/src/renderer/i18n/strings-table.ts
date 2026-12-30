@@ -63,13 +63,55 @@ const hu: Record<keyof typeof en, string> = {
   ribbonCellMargins: 'Alapértelmezett cellamargók',
 }
 
+const zh: Record<keyof typeof en, string> = {
+  ribbonTableStyleOptions: '表格样式选项',
+  ribbonTableFirstRow: '标题行',
+  ribbonTableLastRow: '汇总行',
+  ribbonTableBandedRows: '镶边行',
+  ribbonTableFirstColumn: '第一列',
+  ribbonTableLastColumn: '最后一列',
+  ribbonTableBandedColumns: '镶边列',
+  ribbonAutoFit: '自动调整',
+  ribbonAutoFitContents: '根据内容自动调整表格',
+  ribbonAutoFitWindow: '根据窗口自动调整表格',
+  ribbonFixedColumnWidth: '固定列宽',
+  ribbonRepeatHeaderRows: '重复标题行',
+  ribbonTableProperties: '表格属性',
+  ribbonTableData: '表',
+  ribbonHorizontalPosition: '水平位置',
+  ribbonVerticalPosition: '垂直位置',
+  ribbonDistanceFromText: '距正文',
+  ribbonCellMargins: '默认单元格边距',
+}
+
+const zhTW: Record<keyof typeof en, string> = {
+  ribbonTableStyleOptions: '表格樣式選項',
+  ribbonTableFirstRow: '標題列',
+  ribbonTableLastRow: '合計列',
+  ribbonTableBandedRows: '帶狀列',
+  ribbonTableFirstColumn: '首欄',
+  ribbonTableLastColumn: '末欄',
+  ribbonTableBandedColumns: '帶狀欄',
+  ribbonAutoFit: '自動調整',
+  ribbonAutoFitContents: '自動調整內容',
+  ribbonAutoFitWindow: '自動調整視窗',
+  ribbonFixedColumnWidth: '固定欄寬',
+  ribbonRepeatHeaderRows: '重複標題列',
+  ribbonTableProperties: '表格內容',
+  ribbonTableData: '表格',
+  ribbonHorizontalPosition: '水平位置',
+  ribbonVerticalPosition: '垂直位置',
+  ribbonDistanceFromText: '與文字距離',
+  ribbonCellMargins: '預設儲存格邊界',
+}
+
 /**
  * New table controls deliberately fall back to English until each locale has
  * reviewed terminology. Keeping one complete key set prevents partially
  * translated dialogs and lets language packs override the shard incrementally.
  */
 export const tableStrings = defineStrings({
-  zh: en,
+  zh,
   en,
   ja: en,
   ko: en,
@@ -88,7 +130,7 @@ export const tableStrings = defineStrings({
   ms: en,
   he: en,
   hi: en,
-  'zh-TW': en,
+  'zh-TW': zhTW,
   vi: en,
   tr: en,
   hu,

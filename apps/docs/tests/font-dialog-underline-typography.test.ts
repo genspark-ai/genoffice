@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it, vi } from 'vitest'
+import { rubyBaseLineCss } from '../src/renderer/editor/extensions'
 import type { Run } from '@genoffice/docx-engine'
 import {
   FontDialog,
@@ -95,7 +96,13 @@ describe('CSS for the run typography', () => {
       'text-decoration-thickness:0.12em',
     ])
     expect(underlineDecls('dash', null)).toEqual(['text-decoration-style:dashed'])
-    expect(underlineDecls('dotDotDash', null)).toEqual(['text-decoration-style:dashed'])
+    // CSS has no dash-dot decoration: a background along the foot of the text draws it
+    const dotDash = underlineDecls('dotDash', null).join(';')
+    const dotDotDash = underlineDecls('dotDotDash', 'C00000').join(';')
+    expect(dotDash).toContain('text-decoration-line:none')
+    expect(dotDash.match(/currentColor/g)).toHaveLength(2)
+    expect(dotDotDash.match(/#C00000/g)).toHaveLength(3)
+    expect(underlineDecls('dashDotHeavy', null).join(';')).toContain('max(2px,.12em)')
     expect(underlineDecls('wave', 'FF0000')).toEqual([
       'text-decoration-style:wavy',
       'text-decoration-color:#FF0000',
@@ -368,5 +375,32 @@ describe('the dialog', () => {
     expect(editor.isActive('bold')).toBe(true)
     dialog.close()
     editor.destroy()
+  })
+})
+
+describe('rubyBaseLineCss', () => {
+  const mark = (name: string, attrs: Record<string, unknown> = {}) =>
+    ({ type: { name }, attrs }) as unknown as Parameters<typeof rubyBaseLineCss>[0][number]
+  const css = (line: string | null, color: string | null, strike: boolean) =>
+    rubyBaseLineCss([mark('underline', { line, color }), ...(strike ? [mark('strike')] : [])])
+
+  it('keeps the style and colour of the underline beside a strikethrough', () => {
+    expect(css('wave', 'FF0000', true)).toBe(
+      'text-decoration-line:underline line-through;text-decoration-style:wavy;text-decoration-color:#FF0000',
+    )
+    expect(css('thick', null, true)).toContain('text-decoration-thickness:0.12em')
+  })
+
+  it('draws a dash-dot underline and the strikethrough together', () => {
+    const both = css('dotDash', null, true)
+    expect(both).toContain('background-image:linear-gradient')
+    expect(both).toContain('text-decoration-line:line-through')
+    expect(both).not.toContain('text-decoration-line:none')
+    expect(css('dotDash', null, false)).toContain('text-decoration-line:none')
+  })
+
+  it('is empty without either', () => {
+    expect(rubyBaseLineCss([])).toBe('')
+    expect(rubyBaseLineCss([mark('strike')])).toBe('text-decoration-line:line-through')
   })
 })

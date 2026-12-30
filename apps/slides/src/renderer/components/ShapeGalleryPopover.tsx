@@ -6,7 +6,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEscOverlay } from '../esc-overlay'
 import { isLineDrawKind } from '../draw-shape'
-import { SHAPE_GALLERY } from '../insert-presets'
+import { SHAPE_GALLERY, TOOLBAR_SHAPE_GALLERY } from '../insert-presets'
 import { ShapePreview } from './gallery-previews'
 
 // Line entries are insert-only: their kinds are aliases resolved at insert
@@ -15,10 +15,15 @@ import { ShapePreview } from './gallery-previews'
 // excludes lines for the same reason. The original group objects are kept
 // (not spread): their `group` title is a live getter that follows the UI
 // language, so it must be read at render time.
-const CHANGE_SHAPE_GALLERY = SHAPE_GALLERY.map((group) => ({
-  group,
-  shapes: group.shapes.filter((s) => !isLineDrawKind(s.prst)),
-})).filter((entry) => entry.shapes.length > 0)
+const withoutLines = (gallery: typeof SHAPE_GALLERY) =>
+  gallery
+    .map((group) => ({
+      group,
+      shapes: group.shapes.filter((s) => !isLineDrawKind(s.prst)),
+    }))
+    .filter((entry) => entry.shapes.length > 0)
+const CHANGE_SHAPE_GALLERY = withoutLines(SHAPE_GALLERY)
+const TOOLBAR_CHANGE_GALLERY = withoutLines(TOOLBAR_SHAPE_GALLERY)
 
 interface Props {
   x: number
@@ -32,17 +37,22 @@ export function ShapeGalleryContent({
   onPick,
   includeLines = false,
   ribbon = false,
+  sharedOrder = false,
 }: Pick<Props, 'onPick'> & {
   includeLines?: boolean
   /** on the ribbon: Word's filled 30px silhouettes on 42px plates */
   ribbon?: boolean
+  /** list the shapes as the shared gallery does, whatever the look */
+  sharedOrder?: boolean
 }) {
   // Both gallery shapes keep a live `group` getter (the title follows the UI
   // language); normalize to a title + shapes pair at render time so every read
   // re-evaluates it.
   const gallery = includeLines
-    ? SHAPE_GALLERY
-    : CHANGE_SHAPE_GALLERY.map(({ group, shapes }) => ({ group: group.group, shapes }))
+    ? TOOLBAR_SHAPE_GALLERY
+    : (ribbon && !sharedOrder ? TOOLBAR_CHANGE_GALLERY : CHANGE_SHAPE_GALLERY).map(
+        ({ group, shapes }) => ({ group: group.group, shapes }),
+      )
   return (
     <div className={`rb-shape-gallery${ribbon ? ' rb-shape-gallery-filled' : ''}`}>
       {gallery.map(({ group, shapes }, index) => (

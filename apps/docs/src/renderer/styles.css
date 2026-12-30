@@ -1671,6 +1671,83 @@ html.genoffice-popover-open .ribbon-tabs {
   z-index: 60;
 }
 
+/* Shape Fill / Shape Outline: the colours and the rows under them share one panel */
+.color-pop-more {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--docs-shadow-menu);
+}
+
+.color-pop-more .gcp-palette {
+  border: none;
+  border-radius: 8px 8px 0 0;
+  box-shadow: none;
+}
+
+.color-pop-rows {
+  padding: 5px;
+  border-top: 1px solid var(--border);
+}
+
+.color-pop-rows button:not(.shape-gradient-tile) {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.color-pop-rows button:not(.shape-gradient-tile):hover {
+  background: var(--hover);
+}
+
+.color-pop-rows button.active:not(.shape-gradient-tile) {
+  background: var(--active-bg);
+}
+
+.color-pop-rows .chart-menu-family[aria-disabled] {
+  opacity: 0.4;
+  background: none;
+}
+
+.color-pop-rows .chart-submenu {
+  top: auto;
+  bottom: -6px;
+  padding: 5px;
+  overflow: visible;
+}
+
+.color-pop-rows .chart-submenu svg {
+  display: block;
+}
+
+.shape-gradient-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 26px);
+  gap: 4px;
+  padding: 3px;
+}
+
+.shape-gradient-tile {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.shape-gradient-tile:hover,
+.shape-gradient-tile.active {
+  outline: 2px solid var(--accent);
+}
+
 .color-section-title {
   margin: 12px 0 6px;
   color: var(--text);
@@ -2082,6 +2159,23 @@ html.genoffice-popover-open .ribbon-tabs {
   background: var(--active-bg);
 }
 
+.symbol-more {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  padding: 7px 8px;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.symbol-more:hover {
+  background: var(--hover);
+}
+
 /* ---- Shape picker dropdown ---- */
 
 .shape-palette {
@@ -2166,57 +2260,6 @@ html.genoffice-popover-open .ribbon-tabs {
 
 .wordart-cell:hover {
   border-color: var(--accent);
-}
-
-/* ---- Drop cap dropdown menu ---- */
-
-.dropcap-menu {
-  position: fixed;
-  position-anchor: --rb-drop-wrap;
-  top: calc(anchor(bottom) + 4px);
-  left: anchor(left);
-  position-try-fallbacks: flip-inline;
-  position-visibility: anchors-visible;
-  z-index: 60;
-  display: flex;
-  flex-direction: row;
-  gap: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  box-shadow: var(--docs-shadow-menu);
-  padding: 8px;
-  min-width: 200px;
-}
-
-.dropcap-option {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: none;
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--text);
-  min-width: 56px;
-}
-
-.dropcap-option:hover {
-  background: var(--active-bg);
-  border-color: var(--border);
-}
-
-.dropcap-preview {
-  font-size: 28px;
-  font-weight: bold;
-  line-height: 1;
-  color: var(--text);
-  min-height: 32px;
-  display: flex;
-  align-items: center;
 }
 
 /* ---- Equations: built-in equation library dropdown + LaTeX insert dialog ---- */
@@ -2345,53 +2388,26 @@ html.genoffice-popover-open .ribbon-tabs {
 
 /* ---- Layout: preset menus + paragraph spinners ---- */
 
-.layout-menu {
-  position: fixed;
-  position-anchor: --rb-drop-wrap;
-  top: calc(anchor(bottom) + 4px);
-  left: anchor(left);
-  position-try-fallbacks: flip-inline;
-  position-visibility: anchors-visible;
-  z-index: 60;
-  min-width: 200px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  box-shadow: var(--docs-shadow-menu);
-  padding: 5px;
+/* Insert > Drop Cap: larger pictures, its options row lined up under them */
+.dropcap-menu > button {
+  grid-template-columns: 32px minmax(0, 1fr);
 }
 
-.layout-menu button {
+.dropcap-menu > button > .wd-icon {
+  justify-self: center;
+}
+
+/* Home > Underline: the lines themselves, as wide as the menu */
+.underline-menu > .underline-line {
+  display: block;
+  padding: 7px 10px;
+  line-height: 0;
+}
+
+.table-picker-custom:has(> .wd-icon) {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  width: 100%;
-  border: none;
-  background: none;
-  padding: 7px 12px;
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--text);
-  font-size: 13px;
-}
-
-.layout-menu button span {
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.layout-menu button:not(:disabled):hover {
-  background: var(--hover);
-}
-
-.layout-menu button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.layout-menu button.active {
-  background: var(--active-bg);
+  align-items: center;
+  gap: 8px;
 }
 
 /* Insert > Chart: Word for Mac's family menu, a 16px glyph, the name and a ▶;
@@ -2400,67 +2416,24 @@ html.genoffice-popover-open .ribbon-tabs {
   min-width: 180px;
 }
 
-.chart-menu-family {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px 5px 10px;
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--text);
-  cursor: default;
-  outline: none;
-}
-
-.chart-menu-family:hover,
-.chart-menu-family:focus-within {
-  background: var(--hover);
-}
-
-.chart-menu-label {
-  flex: 1;
-  white-space: nowrap;
-}
-
-.chart-menu-arrow {
-  font-size: 9px;
-  color: var(--text-dim);
-}
-
-.chart-submenu {
-  position: absolute;
-  top: -6px;
-  left: calc(100% + 4px);
-  display: none;
-  min-width: 140px;
-  padding: 5px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  box-shadow: var(--docs-shadow-menu);
-}
-
-/* a bridge over the 4px gap so the pointer can cross into the fly-out */
-.chart-submenu::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -6px;
-  width: 6px;
-}
-
-.chart-menu-family:hover > .chart-submenu,
-.chart-menu-family:focus-within > .chart-submenu {
-  display: block;
-}
-
 /* the fly-out is Word's gallery: a grey section bar, then picture tiles */
 .chart-submenu {
   min-width: 0;
   padding: 0 0 6px;
   overflow: hidden;
+}
+
+/* Page Number: the same fly-outs, each a short list of rows */
+.page-number-menu > .chart-menu-family {
+  gap: 9px;
+  padding: 6px 8px 6px 9px;
+}
+
+.page-number-menu .chart-submenu {
+  min-width: 150px;
+  padding: 5px;
+  /* the bridge to the menu lies outside the box */
+  overflow: visible;
 }
 
 .chart-gallery-head {
@@ -2526,22 +2499,6 @@ html.genoffice-popover-open .ribbon-tabs {
 
 .chart-thumb .chart-thumb-accent {
   stroke: var(--wd-ico-orange);
-}
-
-.layout-menu-head {
-  padding: 6px 12px 3px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
-}
-
-.layout-menu-head + button {
-  margin-top: 0;
-}
-
-.layout-menu.layout-menu-scroll {
-  max-height: min(70vh, 560px);
-  overflow-y: auto;
 }
 
 /* w:trHeight hRule="exact": Word clips overflow instead of growing the row. td height is
@@ -2722,21 +2679,21 @@ th[data-rev-fmt] {
   background: none;
 }
 
-/* Arrange group position gallery: 3x3 page thumbnail grid, dots indicate image placement */
+/* Arrange > Position: a gallery of small pages, the picture where the preset puts it */
 .pos-grid {
   display: grid;
-  grid-template-columns: repeat(3, 36px);
+  grid-template-columns: repeat(3, 52px);
   gap: 4px;
-  padding: 6px 8px 4px;
+  padding: 4px 12px 6px;
 }
 
 .layout-menu button.pos-cell {
-  display: flex;
-  width: 36px;
-  height: 36px;
-  padding: 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 58px;
+  padding: 0;
+  border: 1px solid transparent;
 }
 
 .layout-menu button.pos-cell.active {
@@ -2744,30 +2701,72 @@ th[data-rev-fmt] {
   background: var(--active-bg);
 }
 
-.pos-cell .pos-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--text-dim);
+.pos-page {
+  fill: var(--surface);
+  stroke: var(--border-strong);
 }
 
-.pos-cell.ph-left {
-  justify-content: flex-start;
+.pos-lines {
+  fill: none;
+  stroke: var(--text-dim);
+  opacity: 0.6;
 }
-.pos-cell.ph-center {
-  justify-content: center;
+
+.pos-picture {
+  fill: var(--wd-ico-blue);
+  stroke: var(--wd-ico-blue);
 }
-.pos-cell.ph-right {
+
+.rb-icon-menu > button.pos-more {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 12px;
+}
+
+/* Insert > Header / Footer: the built-in designs, each named over the strip it makes */
+.hf-design-list {
+  width: 300px;
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+}
+
+.layout-menu .hf-design-list > button {
+  gap: 4px;
+  padding: 6px 10px 8px;
+}
+
+.layout-menu .hf-design-name {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.layout-menu .hf-design-page {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 52px;
+  padding: 10px 18px;
+  overflow: hidden;
+  background: var(--docs-paper);
+  border: 1px solid var(--border-strong);
+  color: var(--docs-paper-ink-dim);
+}
+
+.hf-design-page.footer {
   justify-content: flex-end;
 }
-.pos-cell.pv-top {
-  align-items: flex-start;
+
+.layout-menu .hf-design-line,
+.layout-menu .hf-design-line span {
+  font-size: 9px;
+  line-height: 14px;
+  color: inherit;
+  white-space: pre;
 }
-.pos-cell.pv-center {
-  align-items: center;
-}
-.pos-cell.pv-bottom {
-  align-items: flex-end;
+
+.hf-design-line.tabbed {
+  display: flex;
+  justify-content: space-between;
 }
 
 /* Switch Windows sits at the ribbon's right edge — anchor right so it isn't clipped */
@@ -4184,7 +4183,22 @@ th[data-rev-fmt] {
 /* --page-cx: the block's page centered on a wider shared paper (differing-width
    documents); page-relative anchors below undo the column shift only */
 .editor-scroll .doc-page:not(.measuring-columns) .doc-col-block {
-  transform: translate(calc(var(--col-dx, 0px) + var(--page-cx, 0px)), var(--col-dy, 0px));
+  --col-tx: calc(var(--col-dx, 0px) + var(--page-cx, 0px));
+  --col-ty: var(--col-dy, 0px);
+  transform: translate(var(--col-tx), var(--col-ty));
+}
+/* where the block's column puts it, for a block whose inline transform carries
+   its own offset (an anchored text box): that transform adds these in. Not
+   inherited, so what stands inside the block is not moved a second time. */
+@property --col-tx {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --col-ty {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
 /* Under the canvas zoom the rows of a table can come out taller than they were
    laid out (a border thinner than a device pixel is drawn one device pixel
@@ -4202,10 +4216,7 @@ th[data-rev-fmt] {
     .doc-vert-table,
     [data-page-pin-dx]
   ) {
-  transform: translate(
-    calc(var(--col-dx, 0px) + var(--page-cx, 0px)),
-    calc(var(--col-dy, 0px) + var(--col-zoom-dy, 0px))
-  );
+  --col-ty: calc(var(--col-dy, 0px) + var(--col-zoom-dy, 0px));
 }
 /* a paragraph that runs on into the next column, below such a table: its head
    stands lower, its tails are lifted as much further and stay at their column top */
@@ -4314,10 +4325,9 @@ th[data-rev-fmt] {
   height: var(--col-w);
   width: fit-content;
   margin-bottom: var(--vert-mb, 0px) !important;
-  transform: translate(
-    var(--pv-vdx, calc(var(--col-dx, 0px) + var(--page-cx, 0px))),
-    var(--pv-vdy, var(--col-dy, 0px))
-  );
+  --col-tx: var(--pv-vdx, calc(var(--col-dx, 0px) + var(--page-cx, 0px)));
+  --col-ty: var(--pv-vdy, var(--col-dy, 0px));
+  transform: translate(var(--col-tx), var(--col-ty));
 }
 .doc-page:not(.measuring-columns) .doc-vert-block:not(.doc-vert-first) {
   margin-top: 0 !important;
@@ -4334,10 +4344,9 @@ th[data-rev-fmt] {
    start their lines past it (a border, so the measured line length drops) */
 .doc-page:not(.measuring-columns) .doc-vert-table {
   margin-bottom: var(--vert-mb, 0px) !important;
-  transform: translate(
-    var(--pv-vdx, calc(var(--col-dx, 0px) + var(--page-cx, 0px))),
-    var(--pv-vdy, var(--col-dy, 0px))
-  );
+  --col-tx: var(--pv-vdx, calc(var(--col-dx, 0px) + var(--page-cx, 0px)));
+  --col-ty: var(--pv-vdy, var(--col-dy, 0px));
+  transform: translate(var(--col-tx), var(--col-ty));
 }
 .doc-page.measuring-columns .doc-vert-table {
   margin-bottom: calc(-1 * var(--vert-tbl-h, 0px)) !important;
@@ -5818,12 +5827,6 @@ th[data-rev-fmt] {
   flex: none;
 }
 
-.layout-menu .rb-menu-sep {
-  height: 1px;
-  margin: 4px 0;
-  background: var(--border);
-}
-
 /* comment composer (new comment) */
 .comment-compose {
   border-bottom: 1px solid var(--border);
@@ -6805,6 +6808,12 @@ th[data-rev-fmt] {
    pages. */
 .doc-balanced-space {
   font-family: 'GenOffice Balanced Space';
+}
+
+/* Word draws a line's trailing spaces no further than the right indent: an
+   underlined line of them is a rule that ends there */
+.doc-blank-line {
+  overflow-x: clip;
 }
 
 /* dark page in the light theme: Word's gray band around the dark paper — one
@@ -8282,7 +8291,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 .doc-protected-textboxes:hover > .box-rotator > .box-resize-handle,
-.ProseMirror-focused
+:is(.ProseMirror-focused, .shape-caret-ready)
   .doc-protected-textboxes.ProseMirror-selectednode
   > .box-rotator
   > .box-resize-handle {
@@ -8324,7 +8333,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 .doc-protected-textboxes:hover > .box-rotator > .box-rotate-handle,
-.ProseMirror-focused
+:is(.ProseMirror-focused, .shape-caret-ready)
   .doc-protected-textboxes.ProseMirror-selectednode
   > .box-rotator
   > .box-rotate-handle {
@@ -8342,7 +8351,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
    outlines itself (the outline turns with the transform, like Word) */
 .doc-protected-textboxes.has-turned-box,
 .doc-protected-textboxes.has-turned-box:hover,
-.ProseMirror-focused
+:is(.ProseMirror-focused, .shape-caret-ready)
   .doc-protected.doc-protected-textboxes.has-turned-box.ProseMirror-selectednode {
   border-color: transparent;
 }
@@ -8351,7 +8360,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   outline: 1px dashed var(--border);
 }
 
-.ProseMirror-focused
+:is(.ProseMirror-focused, .shape-caret-ready)
   .doc-protected.doc-protected-textboxes.has-turned-box.ProseMirror-selectednode
   > .box-rotator
   > .doc-textbox {
@@ -8960,7 +8969,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   margin-bottom: 0;
 }
 
-.ProseMirror-focused
+:is(.ProseMirror-focused, .shape-caret-ready)
   .doc-protected.doc-protected-textboxes:not(.doc-protected-floating).ProseMirror-selectednode {
   outline: 1px dashed var(--word-blue);
   outline-offset: -1px;
@@ -9208,7 +9217,8 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   translate: calc(-1 * var(--pv-mr, 0px)) calc(var(--pv-mt, 0px) + var(--pv-hoist-dy, 0px));
 }
 
-.ProseMirror-focused .doc-protected.doc-protected-textboxes.ProseMirror-selectednode {
+:is(.ProseMirror-focused, .shape-caret-ready)
+  .doc-protected.doc-protected-textboxes.ProseMirror-selectednode {
   border-color: var(--word-blue);
   outline: none;
   background: transparent;
@@ -9295,11 +9305,40 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   background: var(--li-marker-pic) center / contain no-repeat;
 }
 
+/* w:suff space/nothing, as on .doc-li: no tab, the text follows the marker (+ one space) */
+.doc-textbox-para[data-suff]::before {
+  min-width: 0;
+}
+
+.doc-textbox-para[data-suff='space'][data-marker]:not([data-marker-pic])::before {
+  content: attr(data-marker) '\00a0';
+}
+
+.doc-textbox-para[data-suff][data-marker-pic]::before {
+  margin-inline-end: 0;
+}
+
+.doc-textbox-para[data-suff='space'][data-marker-pic]::before {
+  margin-inline-end: 0.25em;
+}
+
 /* numbered anchor paragraph (Word keeps it in the list): its stray line runs on the
    .doc-li geometry; ListNumberingExtension decorates the protected wrapper with
    --li-marker since attr() cannot read an ancestor */
 .doc-page .doc-li-stray {
   padding-inline-start: var(--li-left, var(--style-li-left, 0));
+}
+
+/* the wrapper's list properties are the stray line's alone: its boxes start clean */
+.doc-page [data-stray-marker] > :not(.doc-li-stray) {
+  text-indent: 0;
+  --li-hang: initial;
+  --li-tab: initial;
+  --li-marker-font: initial;
+  --li-marker-size: initial;
+  --li-marker-lh: initial;
+  --li-marker-va: initial;
+  --li-marker-color: initial;
 }
 
 .doc-page [data-stray-marker] .doc-li-stray::before {
@@ -9339,9 +9378,64 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 /* picture-only paragraph (extensions isPictureOnlyContent): the line is the
    picture extent, no strut or descent below it; an auto multiple adds its
    (m - 1) x single line under the picture like Word (cf. .doc-img-para) */
+.doc-page .doc-p-pic {
+  --doc-pic-room-t: 0px;
+  --doc-pic-room-b: 0px;
+}
+
 .doc-page .doc-p-pic:not(.doc-lh-fixed) {
   line-height: 0;
-  padding-bottom: calc((var(--doc-line-mult, 1) - 1) * var(--doc-line-factor, 1.2) * 1em);
+  --doc-pic-room-b: calc((var(--doc-line-mult, 1) - 1) * var(--doc-line-factor, 1.2) * 1em);
+  padding-top: var(--doc-pic-room-t);
+  padding-bottom: var(--doc-pic-room-b);
+}
+
+/* one picture alone on its line, as Word sets it: a style-level exact / atLeast rule
+   (--doc-line-fixed) pins the multiple to 1 like a direct one, and the effectExtent is line room */
+.doc-page .doc-p-pic-one:not(.doc-lh-fixed) {
+  --doc-pic-mult: calc(1 + (var(--doc-line-mult, 1) - 1) * (1 - var(--doc-line-fixed, 0)));
+  --doc-pic-extra: calc((var(--doc-pic-mult) - 1) * var(--doc-line-factor, 1.2) * 1em);
+  --doc-pic-room-t: var(--doc-pic-effect-t, 0px);
+  --doc-pic-room-b: calc(var(--doc-pic-effect-b, 0px) + var(--doc-pic-extra));
+  top: 0;
+}
+
+/* under an atLeast rule the line is the picture's too: its effectExtent stays line room */
+.doc-page .doc-p-pic-one.doc-lh-fixed:not(.doc-lh-exact) {
+  --doc-pic-room-t: var(--doc-pic-effect-t, 0px);
+  --doc-pic-room-b: var(--doc-pic-effect-b, 0px);
+  padding-top: var(--doc-pic-room-t);
+  padding-bottom: var(--doc-pic-room-b);
+}
+
+/* Word never shrinks an in-line picture to the column: one wider than the text runs into the
+   margin at full size; a cell, a header or footer strip and a text box keep clamping theirs */
+.doc-page
+  p:not(td *, th *, .page-gap *, .page-hf-editor *, .doc-textbox *, #hf-strip-probe *)
+  .doc-inline-pic,
+.doc-page
+  p:not(td *, th *, .page-gap *, .page-hf-editor *, .doc-textbox *, #hf-strip-probe *)
+  .doc-inline-pic
+  > .doc-inline-img {
+  max-width: none;
+}
+
+/* alone in its paragraph it stays on the paragraph's one line */
+.doc-page
+  .doc-p-pic-one:not(
+    td *,
+    th *,
+    .page-gap *,
+    .page-hf-editor *,
+    .doc-textbox *,
+    #hf-strip-probe *
+  ) {
+  white-space: nowrap;
+}
+
+/* the indent places the picture on the line once; inherited into its box it would apply twice */
+.doc-page .doc-p-pic-one .doc-inline-pic {
+  text-indent: 0;
 }
 
 .doc-page .doc-p-pic .doc-inline-img {
@@ -10423,12 +10517,13 @@ body.docs-pic-turning * {
 
 /* a floating anchor wrapper's selected border would push every block below
    it by 2px and turn a knife-edge page bottom (the outline stays) */
-.ProseMirror-focused .doc-protected.doc-protected-floating.ProseMirror-selectednode {
+:is(.ProseMirror-focused, .shape-caret-ready)
+  .doc-protected.doc-protected-floating.ProseMirror-selectednode {
   border: none;
 }
 
 /* the zero-height wrapper shows no frame: a selected photo box outlines itself */
-.ProseMirror-focused
+:is(.ProseMirror-focused, .shape-caret-ready)
   .doc-protected.doc-protected-floating.ProseMirror-selectednode
   > .doc-textbox-picture {
   outline: 1px solid var(--word-blue);
@@ -12273,7 +12368,9 @@ body.docs-crop-active
   gap: 4px;
   height: 36px;
   padding: 0 12px;
-  flex-shrink: 0;
+  /* a long translation ellipsizes; never narrower than the mark */
+  min-width: 34px;
+  flex-shrink: 10;
   font-size: var(--text-small);
   font-weight: 400;
   line-height: 1.29;
@@ -12308,9 +12405,9 @@ body.docs-crop-active
 }
 
 /* Docs has one more pill in the row than the other editors, so the names run out of
-   room sooner. Both pills drop their label together, never one at a time, and only when
-   both really do not fit: "+" and send with their gaps take 96px, the tracking pill 104,
-   a typical model pill 138 - about 340px in all. */
+   room sooner. The model and the tracking pill drop theirs together, never one at a time,
+   and only when both really do not fit: "+" and send with their gaps take 96px, the
+   tracking pill 104, a typical model pill 138 - about 340px in all. */
 @container ai-input-footer (max-width: 340px) {
   .ai-input-footer:has(.ai-track-btn) .ai-model-chip:has(.gs-provider-logo) {
     gap: 4px;
@@ -12324,6 +12421,18 @@ body.docs-crop-active
 
   .ai-input-footer .ai-track-btn {
     padding: 0 7px;
+  }
+}
+
+/* the narrowest panel: five marks fit once they stand closer (a container query cannot
+   restyle the footer itself, so the gap is taken back on its controls) */
+@container ai-input-footer (max-width: 245px) {
+  .ai-input-footer:has(.ai-track-btn) > * + * {
+    margin-inline-start: -4px;
+  }
+
+  .ai-input-footer:has(.ai-track-btn) > .ai-send-btn {
+    margin-inline-start: auto;
   }
 }
 
@@ -14185,7 +14294,7 @@ body.docs-crop-active
 
   /* selection highlight is UI state: the auto-selected first node must not
      print a blue plate/border */
-  .ProseMirror-focused .doc-protected.ProseMirror-selectednode {
+  :is(.ProseMirror-focused, .shape-caret-ready) .doc-protected.ProseMirror-selectednode {
     border-color: transparent !important;
     outline: none !important;
     background: none !important;
@@ -18516,6 +18625,17 @@ tr > .page-gap-cut {
   ::highlight(docs-spelling) {
     text-decoration: underline wavy var(--docs-spelling-mark);
   }
+
+  ::highlight(docs-multipage-selection) {
+    background-color: Highlight;
+  }
+
+  .mp-page
+    :is(.page-gap, .page-gap-peer, .page-gap *, .page-gap-peer *)::highlight(
+      docs-multipage-selection
+    ) {
+    background-color: transparent;
+  }
 }
 
 .modal-actions.spelling-buttons {
@@ -20018,10 +20138,14 @@ img.doc-inline-img.doc-multi-selected,
 }
 
 .ProseMirror-focused .doc-enclose-chars.ProseMirror-selectednode,
-.ProseMirror-focused .doc-eq-single.ProseMirror-selectednode,
 .ProseMirror-focused .doc-combine-chars.ProseMirror-selectednode {
   outline: 2px solid var(--word-blue);
   border-radius: 2px;
+}
+
+/* an answer blank reads as text, so it is selected the way text is: a frame around it looks like an input box */
+.ProseMirror-focused .doc-eq-single.ProseMirror-selectednode {
+  background: Highlight;
 }
 
 .eq-layout-dialog .eq-layout-preview {
@@ -20331,8 +20455,12 @@ span[data-ea-brackets='curly']::after {
 }
 
 .spacing-menu.text-fx-gallery .text-fx-more {
+  display: flex;
   grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
   margin-block: -3px;
+  padding-inline: 8px;
   white-space: nowrap;
 }
 
@@ -22588,6 +22716,57 @@ span[data-ea-brackets='curly']::after {
   width: 16px !important;
   height: 16px !important;
   stroke-width: 2 !important;
+}
+
+/* three captioned rows (Review > Proofing, Comments): a 20px row holds an 18px
+   glyph; the line stays 1px */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-pair, .rb-col-wide):has(> * + * + *)
+  .rb-small
+  > :is(.fl-icon, .wd-icon):first-child {
+  width: 18px !important;
+  height: 18px !important;
+}
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-pair, .rb-col-wide):has(> * + * + *)
+  .rb-small
+  > .wd-icon[data-fl-size='16']:first-child {
+  stroke-width: 0.89 !important;
+}
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-pair, .rb-col-wide):has(> * + * + *)
+  .rb-small
+  > .wd-icon[data-fl-size='32']:first-child {
+  stroke-width: 1.78 !important;
+}
+
+/* a pair of captioned rows (Design > Paragraph Spacing / Set as Default,
+   References, Mailings): two 22px rows have the height for 20px glyphs; at
+   16px they read small beside the 32px buttons. The line stays 1px. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col.rb-pair:not(.rb-col-wide)
+  .rb-small
+  > :is(.fl-icon, .wd-icon):first-child {
+  width: 20px !important;
+  height: 20px !important;
+}
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col.rb-pair:not(.rb-col-wide)
+  .rb-small
+  > .wd-icon[data-fl-size='16']:first-child {
+  stroke-width: 0.8 !important;
+}
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col.rb-pair:not(.rb-col-wide)
+  .rb-small
+  > .wd-icon[data-fl-size='32']:first-child {
+  stroke-width: 1.6 !important;
 }
 
 /* their hover plate is sized for the 22px glyph of the stack's own metrics

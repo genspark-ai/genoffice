@@ -4,6 +4,7 @@ import { parseDocx, saveDocx, type TextboxDisplay } from '@genoffice/docx-engine
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { textboxEditorsIn } from '../src/renderer/editor/active-editor'
+import { insertTextboxAt } from '../src/renderer/components/ribbon-tabs'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
 const TXBX_CONTENT =
@@ -362,6 +363,81 @@ describe('first text on a textless shape', () => {
     const after = editor.state.doc.nodeAt(pos)!.attrs.textboxes as TextboxDisplay[]
     expect(after[0].paras).toEqual([])
     expect(pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks).changedCount).toBe(0)
+    editor.destroy()
+  })
+})
+
+describe('a new text box before anything is typed', () => {
+  it('is not an edit: leaving it keeps its empty run, which the text controls of the ribbon go by', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+    })
+    editor.commands.setContent({ type: 'doc', content: [{ type: 'docParagraph' }] })
+    insertTextboxAt(editor)
+    const pos = textboxNodePos(editor)
+    const doc = editor.state.doc
+    const dom = editor.view.nodeDOM(pos) as HTMLElement
+    for (const entry of textboxEditorsIn(dom)) entry.commit()
+    expect(editor.state.doc).toBe(doc)
+    const [box] = doc.nodeAt(pos)!.attrs.textboxes as TextboxDisplay[]
+    expect(box.paras[0].runs).toHaveLength(1)
+    editor.destroy()
+  })
+
+  /** a text box holding `runs` in its first line, and the call that leaves it */
+  function boxWith(runs: TextboxDisplay['paras'][number]['runs']) {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+    })
+    editor.commands.setContent({ type: 'doc', content: [{ type: 'docParagraph' }] })
+    insertTextboxAt(editor)
+    const pos = textboxNodePos(editor)
+    const node = editor.state.doc.nodeAt(pos)!
+    const [box] = node.attrs.textboxes as TextboxDisplay[]
+    const paras = [{ runs }, { runs: [{ text: 'tail' }] }]
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        textboxes: [{ ...box, paras }],
+      }),
+    )
+    const [entry] = textboxEditorsIn(editor.view.nodeDOM(pos) as HTMLElement)
+    const stored = () =>
+      (editor.state.doc.nodeAt(pos)!.attrs.textboxes as TextboxDisplay[])[0].paras[0].runs
+    return { editor, entry, stored }
+  }
+
+  it.each([
+    ['a plain empty run', [{ text: '' }]],
+    ['a bold empty run', [{ text: '', bold: true }]],
+    ['an empty run with a size', [{ text: '', sizeHalfPoints: 28 }]],
+    ['an empty run kept as raw properties', [{ text: '', rawRPr: '<w:rPr><w:b/></w:rPr>' }]],
+    ['text and a bold empty run', [{ text: 'Hi' }, { text: '', bold: true }]],
+    ['formatted text', [{ text: 'Hi', bold: true, color: 'C00000', sizeHalfPoints: 28 }]],
+    ['no run', []],
+  ])('leaves a line as the file has it when nothing was changed: %s', (_, runs) => {
+    const { editor, entry, stored } = boxWith(runs)
+    const doc = editor.state.doc
+    entry.commit()
+    expect(editor.state.doc).toBe(doc)
+    expect(stored()).toEqual(runs)
+    editor.destroy()
+  })
+
+  it('writes what was typed beside a formatted empty run, and what was deleted', () => {
+    const { editor, entry, stored } = boxWith([{ text: 'Hi' }, { text: '', bold: true }])
+    const text = () =>
+      stored()
+        .map((r) => r.text)
+        .join('')
+    entry.editor.commands.insertContentAt(3, ' there')
+    entry.commit()
+    expect(text()).toBe('Hi there')
+    entry.editor.commands.deleteRange({ from: 1, to: 9 })
+    entry.commit()
+    expect(text()).toBe('')
     editor.destroy()
   })
 })

@@ -723,8 +723,6 @@ export const pl = {
   appVisualHintEdit:
     'Przeciągnij, aby przenieść · uchwyty do zmiany rozmiaru · kliknij dwukrotnie, aby edytować',
   appVisualHint: 'Przeciągnij, aby przenieść · uchwyty do zmiany rozmiaru',
-  appVisualHintImage:
-    'Przeciągnij, aby przenieść · uchwyty do zmiany rozmiaru · kliknij dwukrotnie, aby wyświetlić',
   appDeleteVisualTitle: 'Usuń ten obiekt',
   appDrawingObject: 'Obiekt rysunkowy',
   appImageLoadFailed: 'Nie można załadować obrazu.',
@@ -1456,7 +1454,7 @@ export const pl = {
   appTableStyleLight1: 'Jasny 1 (szary)',
   appTableStyleLight9: 'Jasny 9 (niebieski)',
   appTableStyleMedium2: 'Średni 2 (niebieski)',
-  appTableStyleMedium4: 'Średni 4 (pomarańczowy)',
+  appTableStyleMedium3: 'Średni 3 (pomarańczowy)',
   appTableStyleMedium7: 'Średni 7 (zielony)',
   appTableStyleDark2: 'Ciemny 2 (granatowy)',
   appCellStyles: 'Style komórki',

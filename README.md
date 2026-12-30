@@ -13,7 +13,10 @@
 Word, Excel, PowerPoint and PDF files, edited by you and your AI, saved back in the real formats.</p>
 
 <p align="center"><b>New:</b> <a href="#voice-control--like-openai-skydive-but-open-source"><b>voice control — like OpenAI Skydive, but open source</b></a>.<br>
-Speak a command and it edits the real file, on Mac, Windows and Linux. Experimental, and off by default.</p>
+Speak a command and it edits the real file, on Mac, Windows and Linux. Off by default.</p>
+
+<p align="center"><b>New:</b> <a href="#slides-that-present-themselves--narrated-video-and-short-film"><b>slides that present themselves — narrated video and short film</b></a>.<br>
+A deck becomes a video that talks the viewer through it, in a preset voice or your own. Every sentence stays editable.</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Speak a command and it edits the real file, on Mac, Windows and Linux. Experimen
 <p align="center">
   <a href="#download"><b>Download</b></a> ·
   <a href="#voice-control--like-openai-skydive-but-open-source"><b>Voice control</b></a> ·
+  <a href="#slides-that-present-themselves--narrated-video-and-short-film"><b>Narrated video</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -72,10 +76,14 @@ the imports are open-only — saving writes OOXML, never the source format.
   key for Claude, OpenAI, Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax,
   Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud, or any OpenAI-compatible endpoint, local
   servers included.
-- **Talk to it.** Experimental voice control, in the spirit of OpenAI Skydive
+- **Talk to it.** Voice control, in the spirit of OpenAI Skydive
   and open source: say "make a three-slide deck from this" or "undo that" and
   GenOffice edits the open file. Off by default — see
   [Voice control](#voice-control--like-openai-skydive-but-open-source).
+- **Send the talk, not just the slides.** Slides writes a script for each
+  slide, voices it, and exports a video with subtitles and a pointer on what
+  is being said — or recomposes the deck into a short film. See
+  [Slides that present themselves](#slides-that-present-themselves--narrated-video-and-short-film).
 - **Scriptable and agent-ready.** The app ships a `genoffice` command line and
   a skill for Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode
   and Windsurf, so a coding agent can create, convert, read and edit real
@@ -118,16 +126,51 @@ window by a script.
 | Access           | Free app; sign in with Genspark or bring your own models                    | ChatGPT Pro and Business Premium |
 | What it works on | The document open in GenOffice, and other applications on macOS and Windows | The applications on your Mac     |
 
-**Experimental, and off by default.** Turn it on under
-**Settings › General › Experimental › Voice control**; a microphone button
+**Off by default.** Turn it on under
+**Settings › Voice**; a microphone button
 appears on the tab bar. Speak, or type the same command into the voice window.
 When you are signed in to Genspark, your speech and the command go to Genspark
 to be recognized and carried out; otherwise fill in your own models under
-**Settings › General › Voice control models**. The model decides how to carry
+**Settings › Voice › Voice control models**. The model decides how to carry
 out each command, so the same sentence does not always take the same route —
 say "undo that" when a step is not what you meant. Operating other applications
 needs the system's accessibility and screen-recording permission and is
 available on macOS and Windows.
+
+## Slides that present themselves — narrated video and short film
+
+**A deck you send arrives without you. Now it can bring the talk along.**
+Slides writes what a presenter would say on each slide, voices it sentence by
+sentence, and exports an `.mp4` in which the deck is presented: subtitles
+under the slide, and a pointer on the chart, number or line each sentence is
+about. Send it to a client before the call, to the colleague who missed the
+meeting, or post it — nobody has to sit down and record anything.
+
+<img src="docs/assets/readme/slides-narrated-video-motion.webp" alt="A silent loop of GenOffice Slides making a narrated video of an eight-slide launch deck for a made-up espresso machine called Brio One: a preset voice, the cursor pointer and soft music are chosen in the narration settings, one sentence of a slide's script is retyped and only that sentence is voiced again, the video is exported, the finished video shows a cursor moving to what each sentence is about with the sentence as a subtitle, and a short film made from the same deck plays its headline numbers" width="100%">
+
+Everything in the loop is a recording of the app; the waits are sped up, and
+the loop has no sound.
+
+- **A script, not a black box.** Each slide's script sits beside it in the
+  Script pane. Retype a sentence, add one, point it at another element, or
+  have the AI rewrite a slide — only the sentences that changed are voiced
+  again.
+- **A preset voice, or your own.** Pick one of the preset voices in several
+  languages, or the voice you recorded under **Settings › Voice**. Choose the
+  speed, how the video points — a cursor, a highlight box or a spotlight —
+  whether subtitles show, and the background music.
+- **Two kinds of video from one deck.** The **narrated video** goes through
+  the slides the way you would present them, for when the content matters.
+  The **short film** recomposes the whole deck into 20 to 40 seconds of motion
+  with a soundtrack, for when the deck has to earn attention first.
+- **It stays a deck.** The script and the narration are saved in the `.pptx`,
+  so the file still opens, edits and presents as slides.
+
+Both are on the **Video** tab in Slides: **Create Narrated Video**, then
+**Export Video**; or **Generate short film**. Voices need a Genspark sign-in,
+and the short film is written by the model set in the AI panel. From a
+terminal or an agent, `genoffice slides narrate deck.pptx` voices a deck the
+same way — see [Command line and agent skill](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -180,7 +223,9 @@ can read in the panel.
 
 **Slide Show → Record** narrates the deck slide by slide, with pause and
 resume. The narration and the auto-advance timings it measures are saved into
-the `.pptx`, and PowerPoint plays them back the same way.
+the `.pptx`, and PowerPoint plays them back the same way. To have the deck
+narrated for you instead, see
+[Slides that present themselves](#slides-that-present-themselves--narrated-video-and-short-film).
 
 ### 4 · PDF — edit PDF text in place, convert PDF to Word on-device
 
@@ -394,7 +439,7 @@ DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
 Cheaper Inference, Atlas Cloud, SiliconFlow, PPIO, Command Code and OpenCode Zen/Go, plus a
 custom slot for any OpenAI-compatible endpoint (base URL + key), including local model servers. Search and media have their own
 per-capability providers under **AI Media & Search**: Serper, Serply, SearchApi, Tavily, Parallel,
-Keenable, Exa or Firecrawl for web search, and OpenAI, Gemini, Doubao/Seedream, GLM, Grok,
+Keenable, Exa, Firecrawl or a self-hosted Gen Search index for web search, and OpenAI, Gemini, Doubao/Seedream, GLM, Grok,
 Qwen, MiniMax, Stability, FLUX or any OpenAI-compatible images endpoint for image
 generation and image/video analysis, plus DeepSeek V4.1 Flash for image analysis.
 
@@ -410,6 +455,12 @@ default web search whenever no Genspark login or search key is configured, and
 it runs ahead of the DuckDuckGo scrape. Select Parallel under Web search and
 enter a [Parallel](https://platform.parallel.ai/) key to use the Search API
 instead. Keenable is keyless too; a key only raises the rate limits.
+
+**Gen Search (local)** points web search at a Gen Search index you host, such as
+an offline Wikipedia and news library on your LAN. Enter its address (for
+example `http://192.168.1.20:8199`) and, if the index requires one, its key.
+While it is selected, web search asks only that index: no query goes to an
+internet search service, and image search returns nothing.
 
 The whole suite ships light, dark and system themes. Themes only change what
 is on screen: exports, prints and saved files always keep the document's own

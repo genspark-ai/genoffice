@@ -215,6 +215,21 @@ const filterColumnStateSchema = z
     { message: 'A filter column needs values, a blank flag, or custom criteria.' },
   )
 
+const A1_CELL_PATTERN = /^[A-Z]{1,3}[1-9][0-9]{0,6}$/
+const SQREF_PATTERN =
+  /^[A-Z]{1,3}[1-9][0-9]{0,6}(?::[A-Z]{1,3}[1-9][0-9]{0,6})?(?: [A-Z]{1,3}[1-9][0-9]{0,6}(?::[A-Z]{1,3}[1-9][0-9]{0,6})?)*$/
+export const MAX_SQREF_LENGTH = 2_000
+
+/// A1 references as the file has them; the renderer checks them against the grid.
+const sheetViewPositionSchema = z
+  .object({
+    topLeftCell: z.string().max(16).optional(),
+    activeCell: z.string().max(16).optional(),
+    sqref: z.string().max(MAX_SQREF_LENGTH).optional(),
+    tabSelected: z.boolean().optional(),
+  })
+  .strict()
+
 const worksheetMetadataSchema = z
   .object({
     id: z.string().min(1),
@@ -283,6 +298,8 @@ const worksheetMetadataSchema = z
     rightToLeft: z.boolean().optional(),
     /// Saved normal-view zoom percent (10-400); omitted at the 100% default.
     zoomScale: z.number().int().min(10).max(400).optional(),
+    /// Where the sheet was left when it was saved (the first sheetView).
+    viewPosition: sheetViewPositionSchema.optional(),
     /// sheetFormatPr/@outlineLevelRow|Col — outline depth before rows stream in.
     outlineLevelRow: z.number().int().min(1).max(7).optional(),
     outlineLevelCol: z.number().int().min(1).max(7).optional(),
@@ -1669,6 +1686,17 @@ export const workbookPageSetupStateSchema = z
     /// Frozen pane counts; both present together, 0/0 removes the pane.
     frozenRows: z.number().int().min(0).max(1_048_575).optional(),
     frozenColumns: z.number().int().min(0).max(16_383).optional(),
+    /// Where the sheet is left: the top-left cell of the area that scrolls,
+    /// the selection, and whether this is the tab the workbook opens on.
+    topLeftCell: z.string().regex(A1_CELL_PATTERN).optional(),
+    selection: z
+      .object({
+        activeCell: z.string().regex(A1_CELL_PATTERN),
+        sqref: z.string().max(MAX_SQREF_LENGTH).regex(SQREF_PATTERN),
+      })
+      .strict()
+      .optional(),
+    tabSelected: z.boolean().optional(),
     /// Printed header/footer sections, or null to clear that half.
     header: z.union([headerFooterPartsSchema, z.null()]).optional(),
     footer: z.union([headerFooterPartsSchema, z.null()]).optional(),
@@ -3313,7 +3341,11 @@ export const aiSettingsInputSchema = z
     search: z
       .object({
         provider: z.string().min(1),
-        providers: z.record(z.string(), z.object({ apiKey: z.string() }).strict()),
+        providers: z.record(
+          z.string(),
+          // baseUrl: Gen Search only; the URL gate runs in sanitizeAiSettings
+          z.object({ apiKey: z.string(), baseUrl: z.string().max(2048).optional() }).strict(),
+        ),
       })
       .strict()
       .optional(),

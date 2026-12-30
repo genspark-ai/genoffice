@@ -273,6 +273,28 @@ export interface HtmlAiDeps {
   onBriefConfirmed(brief: Brief): void
   /** page the AI is still writing (null when done): mirrored over the preview */
   previewDraft(html: string | null): void
+  /** where the current run stands; null once it ended, however it ended */
+  onStageChange(stage: AiStage | null): void
+}
+
+/** what the AI is doing: thinking, waiting for an answer or a confirmed plan, or writing the page */
+export type AiStage = 'thinking' | 'answer' | 'confirm' | 'writing'
+
+/** what a step is called while it runs; the finished one brings its own summary, which some languages word as done */
+const RUNNING_LABELS = {
+  ask_clarification: 'canvasAwaitAnswer',
+  plan_page: 'aiDraftingBrief',
+  write_document: 'canvasWriting',
+  get_outline: 'aiToolOutline',
+  read_source: 'aiToolReadSource',
+  search_images: 'aiToolImageSearch',
+  generate_image: 'aiToolGenImage',
+  web_search: 'aiToolWebSearch',
+} as const
+
+function runningLabel(tool: string): string {
+  const key = RUNNING_LABELS[tool as keyof typeof RUNNING_LABELS]
+  return key ? tGlobal(key) : tool.replace(/[_-]+/g, ' ')
 }
 
 /** how often the streaming draft is pushed into the preview mirror */
@@ -315,6 +337,7 @@ export const AiPanel = memo(function AiPanel({
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
+  const [writingPage, setWritingPage] = useState(false)
   /** wall-clock start of the current run: the running work-session row counts up from it */
   const [workSince, setWorkSince] = useState<number | null>(null)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
@@ -338,6 +361,19 @@ export const AiPanel = memo(function AiPanel({
   /** the page writer stopped early: keep-or-discard card for what arrived */
   const [activePartial, setActivePartial] = useState<{ lines: number } | null>(null)
   const partialResolverRef = useRef<((keep: boolean) => void) | null>(null)
+  const { onStageChange } = deps
+  const stage: AiStage | null = !busy
+    ? null
+    : activeClarify
+      ? 'answer'
+      : activeBrief
+        ? 'confirm'
+        : writingPage
+          ? 'writing'
+          : 'thinking'
+  useEffect(() => onStageChange(stage), [stage, onStageChange])
+  // an unmounted panel has no run
+  useEffect(() => () => onStageChange(null), [onStageChange])
   /** answered receipts rendered after the user message they belong to (view-only, not chat data) */
   const [receipts, setReceipts] = useState<
     Array<{ afterIdx: number; qa?: Array<{ q: string; a: string }>; brief?: Brief }>
@@ -691,8 +727,16 @@ export const AiPanel = memo(function AiPanel({
           if (timer === null) timer = window.setTimeout(flush, DRAFT_PREVIEW_MS)
         },
       })
+    setWritingPage(true)
+    // the step that drafted the plan goes on to write the page
+    patchLast((last) => ({
+      tools: last.tools?.map((tl) =>
+        tl.running ? { ...tl, summary: tGlobal('canvasWriting') } : tl,
+      ),
+    }))
     let outcome = await attempt()
     if (outcome.status === 'empty' && !signal?.aborted) outcome = await attempt()
+    setWritingPage(false)
     // nothing may touch the mirror after this point, or the overlay would outlive the landed page
     closed = true
     if (timer !== null) window.clearTimeout(timer)
@@ -796,7 +840,7 @@ export const AiPanel = memo(function AiPanel({
           patchLast((last) => ({
             tools: [
               ...(last.tools ?? []),
-              { name: call.name, summary: call.name.replace(/[_-]+/g, ' '), running: true },
+              { name: call.name, summary: runningLabel(call.name), running: true },
             ],
           }))
         },
@@ -1705,7 +1749,6 @@ export const AiPanel = memo(function AiPanel({
         )}
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         <AiComposer
-          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

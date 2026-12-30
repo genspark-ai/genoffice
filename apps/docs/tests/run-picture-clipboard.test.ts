@@ -229,16 +229,36 @@ describe('a picture in a line of text selected alone, copied or cut', () => {
     close()
   })
 
-  it('still pastes the copy of a picture block as a picture block', async () => {
+  it('still pastes the copy of a floating picture block as a picture block', async () => {
     const { editor, pasteAtEnd, close } = await open()
     const dataUrl = pictures(editor)[0].node!.attrs.dataUrl as string
-    pasteAtEnd(bridgeHtml(dataUrl, JSON.stringify({ imageWidthPx: 80, imageHeightPx: 40 })))
+    const meta = { imageWidthPx: 80, imageHeightPx: 40, imageWrap: 'square' }
+    pasteAtEnd(bridgeHtml(dataUrl, JSON.stringify(meta)))
     expect(pictures(editor)).toHaveLength(1)
     let block: PmNode['attrs'] | null = null
     editor.state.doc.descendants((node) => {
       if (node.type.name === 'docProtected') block = node.attrs
     })
-    expect(block).toMatchObject({ blockType: 'image', imageWidthPx: 80, imageHeightPx: 40 })
+    expect(block).toMatchObject({ blockType: 'image', ...meta })
+    close()
+  })
+
+  it('pastes a bitmap that names no wrap into the line, at the size it states', async () => {
+    const { editor, pasteAtEnd, close } = await open()
+    const dataUrl = pictures(editor)[0].node!.attrs.dataUrl as string
+    pasteAtEnd(bridgeHtml(dataUrl, JSON.stringify({ imageWidthPx: 80, imageHeightPx: 40 })))
+    expect(editor.state.doc.childCount).toBe(2)
+    let blocks = 0
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'docProtected') blocks++
+    })
+    expect(blocks).toBe(0)
+    const all = pictures(editor)
+    expect(all).toHaveLength(2)
+    expect(all[1].node!.attrs).toMatchObject({ dataUrl, widthPx: 80, heightPx: 40 })
+    const target = editor.state.doc.child(1)
+    expect(target.textContent).toBe('Target')
+    expect(target.lastChild?.type.name).toBe('docInlineImage')
     close()
   })
 })

@@ -1,3 +1,4 @@
+import { shapeArrowsOf, type ShapeArrows } from '../editor/shape-style'
 import { hasLabelSheet } from '../mail-merge/label-sheet'
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
@@ -81,6 +82,10 @@ export interface RibbonFormatState {
   /** outline width of the selected shape in CSS px (a:ln w; null = Word's own default) */
   shapeBorderWidthPx: number | null
   shapePrst: string | null
+  shapeFillGradient: TextboxDisplay['fillGradient'] | null
+  /** solid, or the a:prstDash value of the outline */
+  shapeDash: string
+  shapeArrows: ShapeArrows
   /** wps:bodyPr vert of the selected box; null = horizontal */
   shapeVert: string | null
   /**
@@ -178,6 +183,9 @@ export const EMPTY_FORMAT_STATE: RibbonFormatState = {
   shapeBorderColor: null,
   shapeBorderWidthPx: null,
   shapePrst: null,
+  shapeFillGradient: null,
+  shapeDash: 'solid',
+  shapeArrows: 'none',
   shapeVert: null,
   shapeHasText: false,
   shapeTextBold: false,
@@ -451,6 +459,9 @@ export function computeFormatState(
     shapeBorderColor: str(box?.borderColor),
     shapeBorderWidthPx: num(box?.borderWidthPx),
     shapePrst: str(box?.prst),
+    shapeFillGradient: box?.fillGradient ?? null,
+    shapeDash: box?.borderDashStyle ?? 'solid',
+    shapeArrows: box ? shapeArrowsOf(box) : 'none',
     shapeVert: str(box?.vert),
     ...shapeTextStateOf(box),
     cellKey,

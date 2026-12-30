@@ -9,8 +9,6 @@ import {
   computeNodeStates,
   resolveAnimState,
   parseParaStateKey,
-  pointAtPath,
-  samplePathPoints,
 } from '../src/renderer/animation-play'
 import type { AnimationItem } from '../src/shared/ipc'
 
@@ -221,20 +219,36 @@ describe('motion paths', () => {
   const H = 540
   const W = 960
 
-  it('samples M/L polylines and closes Z back to the start', () => {
-    const pts = samplePathPoints('M 0 0 L 0.5 0 L 0.5 0.5 Z')
-    expect(pts[0]).toEqual({ x: 0, y: 0 })
-    expect(pts.at(-1)).toEqual({ x: 0, y: 0 })
-    // The arc-length midpoint lies on the polyline
-    const mid = pointAtPath(pts, 0.5)
-    expect(mid.x).toBeCloseTo(0.5, 5)
+  const box = { x: 100, y: 200, w: 120, h: 60 }
+  const at = (steps: ReturnType<typeof buildSteps>, played: number, ms: number | null) =>
+    resolveAnimState(computeNodeStates(steps, played, ms, H, W).get('a')!, box, W, H)
+
+  it('follows M/L runs by length and closes Z back to the start', () => {
+    const steps = buildSteps([
+      item({
+        sourceId: 'a',
+        effect: 'motionPath',
+        motionPath: 'M 0 0 L 0.5 0 L 0.5 0.5 Z',
+        durationMs: 1000,
+      }),
+    ])
+    const third = at(steps, 0, 500)
+    expect(third.dx).toBeGreaterThan(0.25 * W)
+    expect(at(steps, 1, null).dx).toBeCloseTo(0, 5)
+    expect(at(steps, 1, null).dy).toBeCloseTo(0, 5)
   })
 
-  it('subdivides cubic beziers', () => {
-    const pts = samplePathPoints('M 0 0 C 0.069 0 0.125 0.056 0.125 0.125')
-    expect(pts.length).toBeGreaterThan(10)
-    expect(pts.at(-1)!.x).toBeCloseTo(0.125, 5)
-    expect(pts.at(-1)!.y).toBeCloseTo(0.125, 5)
+  it('follows cubic beziers to their end', () => {
+    const steps = buildSteps([
+      item({
+        sourceId: 'a',
+        effect: 'motionPath',
+        motionPath: 'M 0 0 C 0.069 0 0.125 0.056 0.125 0.125',
+      }),
+    ])
+    const done = at(steps, 1, null)
+    expect(done.dx).toBeCloseTo(0.125 * W, 5)
+    expect(done.dy).toBeCloseTo(0.125 * H, 5)
   })
 
   it('moves the node along the path and keeps it at the end point', () => {
@@ -243,31 +257,96 @@ describe('motion paths', () => {
     ])
     // Not played: the motion path target stays visible (not an entrance type)
     expect(computeNodeStates(steps, 0, null, H, W).get('a')!.hidden).toBe(false)
-    const mid = computeNodeStates(steps, 0, 500, H, W).get('a')!
-    expect(mid.dx).toBeGreaterThan(0)
-    expect(mid.dx).toBeLessThan(0.5 * W)
+    const mid = at(steps, 0, 500)
     expect(mid.dy).toBe(0)
     // eased in over the first half and out over the second, as PowerPoint writes a path of its own
     expect(mid.dx).toBeCloseTo(0.25 * W, 5)
-    expect(computeNodeStates(steps, 0, 250, H, W).get('a')!.dx).toBeCloseTo(0.0625 * W, 5)
-    expect(computeNodeStates(steps, 0, 750, H, W).get('a')!.dx).toBeCloseTo(0.4375 * W, 5)
+    expect(at(steps, 0, 250).dx).toBeCloseTo(0.0625 * W, 5)
+    expect(at(steps, 0, 750).dx).toBeCloseTo(0.4375 * W, 5)
     // When finished, it rests at the path end (0.5 × canvas width)
-    const done = computeNodeStates(steps, 1, null, H, W).get('a')!
-    expect(done.dx).toBeCloseTo(0.5 * W, 5)
+    expect(at(steps, 1, null).dx).toBeCloseTo(0.5 * W, 5)
   })
 
   it('a path that starts away from the node, as a reversed one does, starts the node there and ends where it sits', () => {
     const steps = buildSteps([
       item({ sourceId: 'a', effect: 'motionPath', motionPath: 'M 0.25 0 L 0 0', durationMs: 1000 }),
     ])
-    expect(computeNodeStates(steps, 0, 0.001, H, W).get('a')!.dx).toBeCloseTo(0.25 * W, 2)
-    expect(computeNodeStates(steps, 1, null, H, W).get('a')!.dx).toBeCloseTo(0, 5)
+    expect(at(steps, 0, 0.001).dx).toBeCloseTo(0.25 * W, 2)
+    expect(at(steps, 1, null).dx).toBeCloseTo(0, 5)
   })
 
   it('legacy items without motionPath fall back to the default path (no crash)', () => {
     const steps = buildSteps([item({ sourceId: 'a', effect: 'motionPath', durationMs: 1000 })])
-    const done = computeNodeStates(steps, 1, null, H, W).get('a')!
-    expect(done.dx).toBeCloseTo(0.25 * W, 5)
+    expect(at(steps, 1, null).dx).toBeCloseTo(0.25 * W, 5)
+  })
+
+  describe('several paths on one object (genoffice#3520)', () => {
+    const own = (motionPath: string): AnimationItem =>
+      item({ sourceId: 'a', effect: 'motionPath', motionPath, durationMs: 1000 })
+    // PowerPoint's Right, kept as the preset it is: played from the preset's own node
+    const right: AnimationItem = { ...own('M 0 0 L 0.25 0 E'), pathPreset: 63 }
+    const kept = (path: string): AnimationItem => ({
+      ...own(path),
+      presetXml:
+        '<p:par><p:cTn presetID="0" presetClass="path" accel="50000" decel="50000" fill="hold">' +
+        `<p:childTnLst><p:animMotion origin="layout" path="${path} E" pathEditMode="relative">` +
+        '<p:cBhvr><p:cTn dur="2000" fill="hold"/>' +
+        '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst>' +
+        '</p:cBhvr></p:animMotion></p:childTnLst></p:cTn></p:par>',
+    })
+    const second = 'M 0.25 0 L 0.5 0'
+
+    it.each([
+      ['a preset then a path of its own', right, own(second)],
+      ['a preset then a path the file wrote', right, kept(second)],
+      ['a path of its own then one the file wrote', own('M 0 0 L 0.25 0'), kept(second)],
+      ['two paths the file wrote', kept('M 0 0 L 0.25 0'), kept(second)],
+      ['two paths of its own', own('M 0 0 L 0.25 0'), own(second)],
+    ])('%s: the second is measured from where the object sits', (_name, first, next) => {
+      const steps = buildSteps([first, next])
+      expect(at(steps, 1, null).dx).toBeCloseTo(0.25 * W, 5)
+      // the second starts where it says, not that far beyond where the first ended
+      expect(at(steps, 1, 0.001).dx).toBeCloseTo(0.25 * W, 1)
+      expect(at(steps, 1, 500).dx).toBeCloseTo(0.375 * W, 5)
+      expect(at(steps, 2, null).dx).toBeCloseTo(0.5 * W, 5)
+    })
+
+    it('a second path that starts at 0,0 takes the object back to where it sits', () => {
+      const steps = buildSteps([right, own('M 0 0 L 0 0.2')])
+      const done = at(steps, 2, null)
+      expect(done.dx).toBeCloseTo(0, 5)
+      expect(done.dy).toBeCloseTo(0.2 * H, 5)
+    })
+
+    it('a path waiting for its click leaves the earlier one where it ended', () => {
+      const steps = buildSteps([right, own(second), own('M 0 0 L 0 0.2')])
+      expect(at(steps, 2, null).dx).toBeCloseTo(0.5 * W, 5)
+    })
+
+    it('a path is kept through a later effect that is not one, and a spin adds to it', () => {
+      const steps = buildSteps([
+        own('M 0 0 L 0.5 0'),
+        item({ sourceId: 'a', effect: 'spin', durationMs: 1000 }),
+      ])
+      const during = at(steps, 1, 500)
+      expect(during.dx).toBeCloseTo(0.5 * W, 5)
+      expect(during.rotationDeg).not.toBe(0)
+      expect(at(steps, 2, null).dx).toBeCloseTo(0.5 * W, 5)
+    })
+
+    it('a move by an amount still adds to where the path left the object', () => {
+      const nudge: AnimationItem = {
+        ...item({ sourceId: 'a', effect: 'pulse', durationMs: 1000 }),
+        presetXml:
+          '<p:par><p:cTn presetID="0" presetClass="emph" fill="hold"><p:childTnLst>' +
+          '<p:anim by="0.1" calcmode="lin" valueType="num"><p:cBhvr additive="base">' +
+          '<p:cTn dur="1000" fill="hold"/>' +
+          '<p:attrNameLst><p:attrName>ppt_x</p:attrName></p:attrNameLst></p:cBhvr></p:anim>' +
+          '</p:childTnLst></p:cTn></p:par>',
+      }
+      const steps = buildSteps([own('M 0 0 L 0.25 0'), nudge])
+      expect(at(steps, 2, null).dx).toBeCloseTo(0.35 * W, 5)
+    })
   })
 })
 

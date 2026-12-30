@@ -452,7 +452,8 @@ export interface MarkdownApi {
   /** Mirror unsaved-changes state to the main process; drives the save prompt before closing a tab/window */
   setDirty(dirty: boolean): void
   /** Shell menu Save / Save As → renderer serializes and calls save() with the given mode */
-  onSaveRequest(handler: (mode: SaveMode) => void): () => void
+  /** `unattended`: a tool asked (MCP), nobody is there to answer a dialog */
+  onSaveRequest(handler: (mode: SaveMode, unattended: boolean) => void): () => void
   /** Resolves a menu-save waiter when doSave exits without ever invoking save() (busy/loading) */
   sendSaveRequestAck(ok: boolean): void
   /**
@@ -508,7 +509,7 @@ export interface MarkdownApi {
    * refused and says so.
    */
   setImageHost(config: ImageHostConfig | null): Promise<ImageHostSaveResult>
-  /** Whether the source view folds long lines instead of scrolling sideways (#3098) */
+  /** Whether the source view folds long lines instead of scrolling sideways */
   getSourceWrap(): Promise<boolean>
   setSourceWrap(wrap: boolean): Promise<boolean>
   /**

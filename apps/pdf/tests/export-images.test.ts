@@ -19,11 +19,13 @@ vi.mock('electron', () => ({
   },
   dialog: { showOpenDialog: state.showOpenDialog },
   shell: { showItemInFolder: state.showItemInFolder },
+  nativeTheme: { shouldUseDarkColors: false },
   BrowserWindow: class {
     static fromWebContents = vi.fn(() => null)
     static getFocusedWindow = vi.fn(() => null)
   },
   WebContentsView: class {
+    setBackgroundColor = vi.fn()
     webContents = {
       id: state.senderId,
       once: vi.fn(),

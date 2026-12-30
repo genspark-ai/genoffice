@@ -9,6 +9,7 @@ import {
   editBlockLinkField,
   isWordDocumentLink,
   linkResultIsPlain,
+  NEW_PICTURE_SVG_SUFFIX,
   parseDocx,
   parseLinkInstruction,
   pictureLinkToken,
@@ -26,7 +27,8 @@ import {
 import type { LinkSourceResult } from '../../shared/ipc'
 import { fetchDocBytes } from '../doc-bytes'
 import type { HfFieldLinkRow, HfPictureLinkRow } from '../hf-sections'
-import { storablePictureUrl, type StoredPictureMime } from './picture-decode'
+import { storablePicture, type StoredPictureMime } from './picture-decode'
+import { pictureVectorAttr } from './picture-vectors'
 import { heldPictureToken } from './convert'
 import type { StringKey } from '../i18n/locale'
 import { insertFileBody, type InsertFileNotes, type InsertFileSource } from './insert-file'
@@ -163,7 +165,9 @@ function putRunImage(
       link: next.linkTarget ?? null,
       widthPx: next.widthPx ?? node.attrs.widthPx,
       heightPx: next.heightPx ?? node.attrs.heightPx,
-      ...(next.dataUrl !== node.attrs.dataUrl ? { vector: null } : {}),
+      ...(next.dataUrl !== node.attrs.dataUrl
+        ? { vector: pictureVectorAttr(next.dataUrl, next.vectorUrl) }
+        : {}),
     })
     return true
   }
@@ -467,6 +471,7 @@ function updateRunPicture(
   link: Extract<DocLink, { type: 'picture' }>,
   dataUrl: string,
   natural: { width: number; height: number },
+  vectorUrl?: string,
 ): LinkUpdateResult {
   const tr = editor.state.tr
   const image = runImageOf(tr.doc, link)
@@ -474,9 +479,11 @@ function updateRunPicture(
   if (image.dataUrl === dataUrl) return { status: 'updated', leftOut: 0 }
   const widthPx = image.widthPx || Math.min(natural.width, 620)
   const { vectorUrl: _old, ...kept } = image
+  const token = heldPictureToken()
   const next: RunImage = {
     ...kept,
     dataUrl,
+    ...(vectorUrl ? { vectorUrl } : {}),
     // in a line the save writes the new height into the drawing; a text box keeps the frame it has
     ...(link.at?.in === 'line'
       ? {
@@ -485,7 +492,9 @@ function updateRunPicture(
         }
       : {}),
     // a picture not saved yet has no drawing: the save writes one from its bytes
-    xml: image.xml && retargetImageBlip(image.xml, heldPictureToken()),
+    xml:
+      image.xml &&
+      retargetImageBlip(image.xml, token, vectorUrl ? token + NEW_PICTURE_SVG_SUFFIX : undefined),
   }
   if (!putRunImage(tr, link, withRunImageLink(next, link.target)))
     return { status: 'failed', reason: 'failed' }
@@ -495,6 +504,8 @@ function updateRunPicture(
 
 type PictureRead = Omit<Extract<LinkSourceResult, { kind: 'picture' }>, 'mime'> & {
   mime: StoredPictureMime
+  /** the SVG the bytes were drawn from, when the file is one */
+  vectorUrl?: string
 }
 
 /**
@@ -507,11 +518,15 @@ export async function readLinkedPicture(
   const read = await window.desktop.readLinkSource(target, 'picture')
   if (!read.ok) return { status: 'failed', reason: read.reason }
   if (read.kind !== 'picture') return { status: 'failed', reason: 'unsupported' }
-  const stored = /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(
-    (await storablePictureUrl(`data:${read.mime};base64,${read.base64}`)) ?? '',
-  )
+  const picture = await storablePicture(`data:${read.mime};base64,${read.base64}`)
+  const stored = /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(picture?.dataUrl ?? '')
   if (!stored) return { status: 'failed', reason: 'unsupported' }
-  return { ...read, mime: stored[1] as StoredPictureMime, base64: stored[2] }
+  return {
+    ...read,
+    mime: stored[1] as StoredPictureMime,
+    base64: stored[2],
+    ...(picture?.vectorUrl ? { vectorUrl: picture.vectorUrl } : {}),
+  }
 }
 
 async function updatePicture(
@@ -526,7 +541,7 @@ async function updatePicture(
   const natural = await imageSizeOf(dataUrl).catch(() => null)
   if (link.at)
     return natural
-      ? updateRunPicture(editor, link, dataUrl, natural)
+      ? updateRunPicture(editor, link, dataUrl, natural, read.vectorUrl)
       : { status: 'failed', reason: 'failed' }
   const node = editor.state.doc.nodeAt(pos)
   if (!natural || node?.type.name !== 'docProtected' || node.attrs.imageLink !== target)
@@ -539,7 +554,7 @@ async function updatePicture(
     editor.state.tr.setNodeMarkup(pos, undefined, {
       ...node.attrs,
       imageDataUrl: dataUrl,
-      imageVector: null,
+      imageVector: pictureVectorAttr(dataUrl, read.vectorUrl),
       imageHeightPx: heightPx,
       imageCrop: null,
       imageFillRect: null,

@@ -14,15 +14,23 @@ import { useSystemFontFamilies } from '../system-fonts'
 import { useFontCatalog } from '../font-manager'
 import { parseLengthEmu } from '@genoffice/ui/measurement'
 import { unitSuffixes, useMeasurementUnit } from '../measurement-unit'
-import { GensparkMark, IconAiBeautify, IconAiFactCheck, IconAiImage } from './icons'
+import {
+  GensparkMark,
+  IconAiBeautify,
+  IconAiFactCheck,
+  IconAiImage,
+  IconAiNarratedVideo,
+  IconAiShortFilm,
+} from './icons'
 import { Fl, Og, Sg, GLYPH_ROW, FL_SMALL } from './ribbon-glyphs'
-import { SmartArtPreview } from './gallery-previews'
+import { SmartArtTiles } from './tile-galleries'
 import { CONVERT_SMARTART } from '../insert-presets'
 import { InsertShapeGallery } from './RibbonInsertTab'
 import type { CommandId } from '../../shared/commands'
 import { ARRANGE_SECTIONS } from '../commands/arrange-menu'
 import { ArrangeRows } from './ArrangeMenu'
 import { onMenuArrowKeys } from './RibbonSubmenu'
+import { MenuPreview, Mg, type RowGlyphName } from './menu-glyphs'
 import type { StringKey } from '../i18n/locale'
 import {
   BIG,
@@ -62,6 +70,16 @@ const SECTION_ITEMS: ReadonlyArray<readonly [CommandId, StringKey, 'none' | 'any
   ['collapse-sections', 'appCtxCollapseAll', 'any'],
   ['expand-sections', 'appCtxExpandAll', 'any'],
 ]
+const SECTION_GLYPHS: Partial<Record<CommandId, RowGlyphName>> = {
+  'add-section': 'sectionAdd',
+  'rename-section': 'sectionRename',
+  'remove-section': 'sectionRemove',
+  'remove-all-sections': 'sectionRemoveAll',
+  'collapse-sections': 'sectionCollapse',
+  'expand-sections': 'sectionExpand',
+}
+/** the rows that open a new block of the Section menu */
+const SECTION_BLOCKS: ReadonlySet<CommandId> = new Set(['remove-section', 'collapse-sections'])
 
 // Symbol fonts (Wingdings & co.) render their own name as pictographs, so the
 // picker shows those names in the UI font (like Word) instead of the font itself.
@@ -80,6 +98,8 @@ export function RibbonAiCard({ rb, locked }: { rb: RibbonTabCtx; locked: boolean
     hasDoc,
     insertDrop: homeDrop,
     onAiPreset,
+    onNarrGenerate,
+    onFilm,
     onToggleAi,
     closePanels,
     setInsertDrop,
@@ -140,6 +160,8 @@ export function RibbonAiCard({ rb, locked }: { rb: RibbonTabCtx; locked: boolean
                     () => onAiPreset(t('aiFactCheckPrompt')),
                   ],
                   ['aiImageBtn', <IconAiImage key="i" />, () => onAiPreset(t('aiImagePrompt'))],
+                  ['narrAiBtn', <IconAiNarratedVideo key="n" />, () => onNarrGenerate()],
+                  ['filmAiBtn', <IconAiShortFilm key="s" />, () => onFilm()],
                 ] as const
               ).map(([label, icon, run]) => (
                 <button
@@ -176,6 +198,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
     curTextFmt,
     onTextFmtChanged,
     textBody,
+    textMarks,
     canConvertSmartArt,
     curFontFamily,
     curFontSizeMixed,
@@ -371,14 +394,17 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                   onPaste()
                 }}
               >
+                <Mg name="paste" />
                 {t('ribbonPaste')}
               </button>
+              <div className="rb-menu-sep" />
               <button
                 onClick={() => {
                   setInsertDrop(null)
                   onCommand('paste-special')
                 }}
               >
+                <Mg name="pasteSpecial" />
                 {t('ribbonPasteSpecial')}
               </button>
             </div>
@@ -433,6 +459,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                     onCopy()
                   }}
                 >
+                  <Mg name="copy" />
                   {t('appCtxCopy')}
                 </button>
                 <button
@@ -441,6 +468,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                     onCommand('duplicate')
                   }}
                 >
+                  <Mg name="duplicate" />
                   {t('ribbonDuplicate')}
                 </button>
               </div>
@@ -661,18 +689,21 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
             {homeDrop === 'section' && (
               <div className="rb-drop rb-menu" onMouseDown={(e) => e.stopPropagation()}>
                 {SECTION_ITEMS.map(([cmd, labelKey, needs]) => (
-                  <button
-                    key={cmd}
-                    disabled={
-                      needs === 'current' ? !currentInSection : needs === 'any' && !hasSections
-                    }
-                    onClick={() => {
-                      setInsertDrop(null)
-                      onCommand(cmd)
-                    }}
-                  >
-                    {t(labelKey)}
-                  </button>
+                  <Fragment key={cmd}>
+                    {SECTION_BLOCKS.has(cmd) && <div className="rb-menu-sep" />}
+                    <button
+                      disabled={
+                        needs === 'current' ? !currentInSection : needs === 'any' && !hasSections
+                      }
+                      onClick={() => {
+                        setInsertDrop(null)
+                        onCommand(cmd)
+                      }}
+                    >
+                      <Mg name={SECTION_GLYPHS[cmd]!} />
+                      {t(labelKey)}
+                    </button>
+                  </Fragment>
                 ))}
               </div>
             )}
@@ -1435,22 +1466,24 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                 >
                   {(
                     [
-                      [100, '1.0'],
-                      [115, '1.15'],
-                      [150, '1.5'],
-                      [200, '2.0'],
-                      [250, '2.5'],
-                      [300, '3.0'],
+                      [100, '1.0', 'spacing100'],
+                      [115, '1.15', 'spacing115'],
+                      [150, '1.5', 'spacing150'],
+                      [200, '2.0', 'spacing200'],
+                      [250, '2.5', 'spacing250'],
+                      [300, '3.0', 'spacing300'],
                     ] as const
-                  ).map(([pct, label]) => (
+                  ).map(([pct, label, glyph]) => (
                     <button
                       key={pct}
+                      className={textMarks?.lineSpacingPct === pct ? 'active' : ''}
                       onMouseDown={(e) => {
                         e.preventDefault()
                         onParagraphFormat({ lineSpacingPct: pct })
                         setLineSpacingOpen(false)
                       }}
                     >
+                      <Mg name={glyph} />
                       {label}
                     </button>
                   ))}
@@ -1459,11 +1492,12 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                       spaceBeforePt/spaceAfterPt all along */}
                   {(
                     [
-                      ['ribbonSpaceBefore', 'spaceBeforePt'],
-                      ['ribbonSpaceAfter', 'spaceAfterPt'],
+                      ['ribbonSpaceBefore', 'spaceBeforePt', 'spaceBefore'],
+                      ['ribbonSpaceAfter', 'spaceAfterPt', 'spaceAfter'],
                     ] as const
-                  ).map(([labelKey, field]) => (
+                  ).map(([labelKey, field, glyph]) => (
                     <label key={field} className="rb-menu-input">
+                      <Mg name={glyph} />
                       <span>{t(labelKey)}</span>
                       <input
                         type="text"
@@ -1509,19 +1543,21 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                 <div className="rb-drop rb-menu" onMouseDown={(e) => e.stopPropagation()}>
                   {(
                     [
-                      ['1', 'ribbonTdColOne'],
-                      ['2', 'ribbonTdColTwo'],
-                      ['3', 'ribbonTdColThree'],
+                      ['1', 'ribbonTdColOne', 'columns1'],
+                      ['2', 'ribbonTdColTwo', 'columns2'],
+                      ['3', 'ribbonTdColThree', 'columns3'],
                     ] as const
-                  ).map(([count, labelKey]) => (
+                  ).map(([count, labelKey, preview]) => (
                     <button
                       key={count}
+                      className={`rb-preview-row rb-preview-small${textMarks?.columns === Number(count) ? ' active' : ''}`}
                       onMouseDown={(e) => {
                         e.preventDefault()
                         setInsertDrop(null)
                         onCommand('columns', count)
                       }}
                     >
+                      <MenuPreview name={preview} />
                       {t(labelKey)}
                     </button>
                   ))}
@@ -1533,6 +1569,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                       onCommand('columns-dialog')
                     }}
                   >
+                    <Mg name="moreColumns" />
                     {t('ribbonTdMoreColumns')}
                   </button>
                 </div>
@@ -1663,25 +1700,21 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
               </button>
               {homeDrop === 'convertSmartArt' && (
                 <div
-                  className="rb-drop rb-menu rb-menu-wide rb-convert-smartart"
+                  className="rb-drop rb-menu rb-menu-wide rb-tiles rb-tiles-smartart rb-convert-smartart"
                   onMouseDown={(e) => e.stopPropagation()}
                 >
-                  {CONVERT_SMARTART.map((def) => (
-                    <button
-                      key={def.layout}
-                      data-layout={def.layout}
-                      onMouseDown={(e) => {
+                  <SmartArtTiles
+                    items={CONVERT_SMARTART}
+                    label={(def) => t(def.key)}
+                    tileProps={(def) => ({
+                      'data-layout': def.layout,
+                      onMouseDown: (e) => {
                         e.preventDefault()
                         setInsertDrop(null)
                         onCommand('convert-to-smartart', def.layout)
-                      }}
-                    >
-                      <span className="rb-menu-glyph rb-menu-thumb">
-                        <SmartArtPreview layout={def.layout} width={40} />
-                      </span>
-                      {t(def.key)}
-                    </button>
-                  ))}
+                      },
+                    })}
+                  />
                 </div>
               )}
             </div>
@@ -1768,6 +1801,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
             >
               {ARRANGE_SECTIONS.map((section, si) => (
                 <Fragment key={si}>
+                  {si > 0 && <div className="rb-menu-sep" />}
                   {section.title && <div className="rb-drop-title">{t(section.title)}</div>}
                   <ArrangeRows
                     rows={section.rows}

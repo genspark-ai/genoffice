@@ -1,6 +1,14 @@
-import type { ArrowShape, Point, Shape } from '../../shared/board'
-import { centerOf, connectable, followConnectors } from '../connectors'
-import { bounds, type Box } from '../geometry'
+import {
+  turnOf,
+  type ArrowShape,
+  type MindStructure,
+  type Point,
+  type Shape,
+  type SummarySide,
+} from '../../shared/board'
+import { arrowThrough, centerOf, connectable, followConnectors } from '../connectors'
+import { bounds, turnedPoint, type Box } from '../geometry'
+import { labelRoom } from '../shape-layout'
 import { LIBRARY, libraryEntry, libraryShape, type ShapeName } from '../shape-library'
 import { LANE_HEADER, laneAt, poolLanes, sizePool, swimlaneShapes } from '../swimlanes'
 
@@ -60,7 +68,8 @@ export function nodeShape(kind: string, id: string, text: string): Shape {
 
 /**
  * Layers by longest path from the roots (back edges of a cycle are ignored for
- * ranking), then orders each layer by the mean position of its parents.
+ * ranking), then orders each layer by the mean position of its parents, and from there for the
+ * fewest lines crossing.
  */
 export function layerNodes(spec: Graph, walk?: string[]): string[][] {
   const ids = spec.nodes.map((node) => node.id)
@@ -101,7 +110,7 @@ export function layerNodes(spec: Graph, walk?: string[]): string[][] {
   const layers: string[][] = []
   for (const id of ids) (layers[rank.get(id)!] ??= []).push(id)
   const position = new Map<string, number>()
-  return layers.filter(Boolean).map((layer) => {
+  const first = layers.filter(Boolean).map((layer) => {
     const parents = (id: string) =>
       forward.filter((e) => e.to === id && position.has(e.from)).map((e) => position.get(e.from)!)
     const ordered = layer
@@ -114,6 +123,122 @@ export function layerNodes(spec: Graph, walk?: string[]): string[][] {
     ordered.forEach((id, index) => position.set(id, index))
     return ordered
   })
+  return uncrossed(first, forward)
+}
+
+const SWEEPS = 8
+
+/**
+ * The layers with their nodes in the order that has the fewest lines crossing, of those a few
+ * sweeps down and up find: each layer in turn is ordered by where the nodes it joins in the
+ * layer beside it stand, then neighbours change places where that parts their lines. A line
+ * past several layers has a place in each it passes. The order given is kept unless another has
+ * fewer crossings.
+ */
+function uncrossed(given: string[][], edges: { from: string; to: string }[]): string[][] {
+  const depth = new Map(given.flatMap((layer, at) => layer.map((id) => [id, at] as const)))
+  const layers = given.map((layer) => [...layer])
+  // joined[0] of a node are those it joins in the layer before, joined[1] in the layer after
+  const joined = new Map<string, [string[], string[]]>()
+  const join = (upper: string, lower: string) => {
+    for (const id of [upper, lower]) if (!joined.has(id)) joined.set(id, [[], []])
+    joined.get(upper)![1].push(lower)
+    joined.get(lower)![0].push(upper)
+  }
+  const passing = new Set<string>()
+  edges.forEach(({ from, to }, index) => {
+    const [top, end] = [depth.get(from)!, depth.get(to)!]
+    let last = from
+    for (let at = top + 1; at < end; at++) {
+      const through = `\u0000${index}:${at}`
+      passing.add(through)
+      // beside the node the line comes from, to start with
+      layers[at].splice(Math.min(layers[at].length, layers[top].indexOf(from)), 0, through)
+      join(last, through)
+      last = through
+    }
+    join(last, to)
+  })
+  if (!joined.size) return given
+  const place = new Map<string, number>()
+  const settle = (layer: string[]) => layer.forEach((id, at) => place.set(id, at))
+  layers.forEach(settle)
+  const beside = (id: string, side: 0 | 1) => joined.get(id)?.[side] ?? []
+  // how many lines between a layer and the one after it cross
+  const crossings = (order: string[][]) => {
+    let count = 0
+    const at = new Map(order.flatMap((layer) => layer.map((id, index) => [id, index] as const)))
+    for (const layer of order.slice(0, -1)) {
+      const ends = layer.flatMap((id) =>
+        beside(id, 1)
+          .map((other) => at.get(other)!)
+          .sort((a, b) => a - b),
+      )
+      // inversions, by merging
+      const sort = (run: number[]): number[] => {
+        if (run.length < 2) return run
+        const left = sort(run.slice(0, run.length >> 1))
+        const right = sort(run.slice(run.length >> 1))
+        const merged: number[] = []
+        let l = 0
+        for (const value of right) {
+          while (l < left.length && left[l] <= value) merged.push(left[l++])
+          count += left.length - l
+          merged.push(value)
+        }
+        return merged.concat(left.slice(l))
+      }
+      sort(ends)
+    }
+    return count
+  }
+  // lines of `a` that cross lines of `b` when `a` stands before `b`
+  const across = (a: string, b: string, side: 0 | 1) => {
+    let count = 0
+    for (const one of beside(a, side))
+      for (const other of beside(b, side)) if (place.get(one)! > place.get(other)!) count++
+    return count
+  }
+  const order = (layer: string[], side: 0 | 1) => {
+    const mean = (id: string) => {
+      const ends = beside(id, side)
+      return ends.length ? ends.reduce((sum, end) => sum + place.get(end)!, 0) / ends.length : -1
+    }
+    // a node that joins nothing on that side stays where it is; the others take the places left
+    const keys = layer.map((id) => ({ id, key: mean(id) }))
+    const moved = keys.filter((item) => item.key >= 0).sort((a, b) => a.key - b.key)
+    let next = 0
+    keys.forEach((item, at) => {
+      if (item.key >= 0) layer[at] = moved[next++].id
+    })
+    settle(layer)
+    for (let again = true, turns = 0; again && turns < layer.length; turns++) {
+      again = false
+      for (let at = 0; at + 1 < layer.length; at++) {
+        const [a, b] = [layer[at], layer[at + 1]]
+        const now = across(a, b, 0) + across(a, b, 1)
+        const then = across(b, a, 0) + across(b, a, 1)
+        if (then >= now) continue
+        layer[at] = b
+        layer[at + 1] = a
+        place.set(b, at).set(a, at + 1)
+        again = true
+      }
+    }
+  }
+  let best = layers.map((layer) => [...layer])
+  let least = crossings(best)
+  const start = least
+  for (let sweep = 0; sweep < SWEEPS && least; sweep++) {
+    const down = sweep % 2 === 0
+    for (let step = 1; step < layers.length; step++)
+      order(layers[down ? step : layers.length - 1 - step], down ? 0 : 1)
+    const count = crossings(layers)
+    if (count >= least) continue
+    least = count
+    best = layers.map((layer) => [...layer])
+  }
+  return least < start ? best.map((layer) => layer.filter((id) => !passing.has(id))) : given
 }
 
 // Boxes with x across the flow and y along it, the first layer at 0 and each layer centered.
@@ -323,7 +448,7 @@ const BRANCH = ['#bfdbfe', '#bbf7d0', '#fef08a', '#fecdd3', '#e9d5ff', '#fed7aa'
 const TOPIC_GAP = { along: 72, across: 18 }
 
 // tall enough for the text at the board's own size, a wide character counting for two
-function topicHeight(text: string, width: number, least: number): number {
+export function topicHeight(text: string, width: number, least: number): number {
   const perLine = Math.max(4, Math.floor((width - 28) / 9.5))
   const lines = text.split('\n').reduce((sum, line) => {
     const units = Array.from(line).reduce((n, char) => n + (char.codePointAt(0)! > 255 ? 2 : 1), 0)
@@ -363,6 +488,188 @@ function mindPlace(
   return new Map(
     [...at].map(([node, point]) => [node, { x: point.x - corner.x, y: point.y - corner.y }]),
   )
+}
+
+export const LIST_INDENT = 40
+export const LIST_TRUNK = 16
+
+// An indented list: every topic under the one it hangs from, set in by one step.
+function listPlace(
+  tree: Tree,
+  box: (node: string) => { width: number; height: number },
+): Map<string, Point> {
+  const at = new Map<string, Point>()
+  const put = (node: string, x: number, y: number): number => {
+    at.set(node, { x, y })
+    let bottom = y + box(node).height
+    for (const kid of tree.children.get(node)!)
+      bottom = put(kid, x + LIST_INDENT, bottom + TOPIC_GAP.across)
+    return bottom
+  }
+  put(tree.root, 0, 0)
+  return at
+}
+
+// How a branch is drawn where the structure draws it itself: the ports its ends meet, the
+// bends it takes on the way (from the corner of the map), straight, or behind the topics.
+interface Drawn {
+  fromAt?: Point
+  toAt?: Point
+  bends?: Point[]
+  straight?: boolean
+  back?: boolean
+}
+interface Laid {
+  at: Map<string, Point>
+  lines: Map<string, Drawn>
+}
+
+/** How far a bone of a fishbone leans along the spine for every step away from it. */
+export const BONE_LEAN = 0.5
+
+/**
+ * Where a topic stands among those beside it, read from its middle: across a row for the
+ * topics of an org chart and the main topics of a timeline, along the spine for the main
+ * topics of a fishbone, down a column anywhere else. `main` tells the topics hang from the
+ * central one, `center` is its middle.
+ */
+export const placeAmong =
+  (structure: MindStructure, main: boolean, center: Point) =>
+  (at: Point): number =>
+    structure === 'org' || (main && structure === 'timeline')
+      ? at.x
+      : main && structure === 'fishbone'
+        ? at.x - BONE_LEAN * Math.abs(at.y - center.y)
+        : at.y
+/** Whether the topics under one stand in a row: read across, not down. */
+export const inRow = (structure: MindStructure, main: boolean): boolean =>
+  structure === 'org' || (main && (structure === 'timeline' || structure === 'fishbone'))
+
+// a topic and all under it to its right, from the corner of them all
+function rightBlock(
+  tree: Tree,
+  node: string,
+  box: (node: string) => { width: number; height: number },
+) {
+  const at = mindPlace({ root: node, children: tree.children }, [tree.children.get(node)!, []], box)
+  const all = bounds([...at].map(([unit, point]) => ({ ...box(unit), ...point })))
+  return { node, at, width: all.width, height: all.height }
+}
+
+// from the corner of all the topics, the bends with them
+function fromCorner(laid: Laid): Laid {
+  const x = Math.min(...[...laid.at.values()].map((point) => point.x))
+  const y = Math.min(...[...laid.at.values()].map((point) => point.y))
+  const moved = (point: Point) => ({ x: point.x - x, y: point.y - y })
+  return {
+    at: new Map([...laid.at].map(([unit, point]) => [unit, moved(point)])),
+    lines: new Map(
+      [...laid.lines].map(([unit, line]) => [
+        unit,
+        line.bends ? { ...line, bends: line.bends.map(moved) } : line,
+      ]),
+    ),
+  }
+}
+
+// A timeline: the main topics one after another along a line out of the central topic, what
+// is under them listed above the line and below it in turn.
+function timelinePlace(tree: Tree, box: (node: string) => { width: number; height: number }): Laid {
+  const at = new Map<string, Point>([[tree.root, { x: 0, y: 0 }]])
+  const lines = new Map<string, Drawn>()
+  const line = box(tree.root).height / 2
+  let right = box(tree.root).width
+  const free = [0, 0]
+  tree.children.get(tree.root)!.forEach((main, index) => {
+    const up = index % 2 === 0
+    const size = box(main)
+    const blocks = tree.children.get(main)!.map((kid) => rightBlock(tree, kid, box))
+    const tall = blocks.reduce((sum, block) => sum + block.height + TOPIC_GAP.across, 0)
+    const x = Math.max(right + TOPIC_GAP.along / 2, free[Number(up)] - LIST_INDENT)
+    at.set(main, { x, y: line - size.height / 2 })
+    lines.set(main, {
+      fromAt: { x: 1, y: 0.5 },
+      toAt: { x: 0, y: 0.5 },
+      straight: true,
+      back: true,
+    })
+    let y = up ? line - size.height / 2 - tall : line + size.height / 2 + TOPIC_GAP.across
+    for (const block of blocks) {
+      for (const [unit, point] of block.at)
+        at.set(unit, { x: x + LIST_INDENT + point.x, y: y + point.y })
+      lines.set(block.node, {
+        fromAt: { x: Math.min(1, LIST_TRUNK / size.width), y: up ? 0 : 1 },
+        toAt: { x: 0, y: 0.5 },
+      })
+      y += block.height + TOPIC_GAP.across
+    }
+    right = x + size.width
+    free[Number(up)] =
+      x + LIST_INDENT + Math.max(0, ...blocks.map((block) => block.width)) + TOPIC_GAP.along / 2
+  })
+  return fromCorner({ at, lines })
+}
+
+const BONE = { start: 28, out: 20, apart: 28 }
+
+// A fishbone: a spine out of the central topic, the main topics at the ends of bones that
+// lean off it above and below in turn, what is under them listed along their bone.
+function fishbonePlace(tree: Tree, box: (node: string) => { width: number; height: number }): Laid {
+  const at = new Map<string, Point>([[tree.root, { x: 0, y: 0 }]])
+  const lines = new Map<string, Drawn>()
+  const spine = box(tree.root).height / 2
+  let foot = box(tree.root).width + BONE.apart
+  const free = [foot, foot]
+  tree.children.get(tree.root)!.forEach((main, index) => {
+    const up = index % 2 === 0
+    const size = box(main)
+    const blocks = tree.children.get(main)!.map((kid) => rightBlock(tree, kid, box))
+    // bones lean alike, so room is kept along the spine: a topic or a list reaches as far
+    // to either side of its bone as it is wide and, leaning, as it is tall
+    const skew = (BONE_LEAN * size.height) / 2
+    const before = Math.max(
+      size.width / 2 + skew,
+      ...blocks.map((block) => BONE_LEAN * block.height - BONE.out),
+    )
+    const after = Math.max(
+      size.width / 2 + skew,
+      ...blocks.map((block) => BONE.out + block.width + BONE_LEAN * block.height),
+    )
+    foot = Math.max(foot + (index ? BONE.apart : 0), free[Number(up)] + before)
+    // the middle of the topic lies on the line of its bone, so its place along the spine
+    // reads from its middle whatever its height; the bone ends where that line meets the
+    // topic: on the edge towards the spine, or on the left side of a topic tall for its width
+    const end =
+      skew <= size.width / 2
+        ? { x: 0.5 - skew / size.width, y: up ? 1 : 0 }
+        : { x: 0, y: 0.5 + ((up ? 1 : -1) * size.width) / (2 * BONE_LEAN * size.height) }
+    // nearest the spine first: above it the last of them, below it the first
+    let far = BONE.start
+    for (const block of up ? [...blocks].reverse() : blocks) {
+      const top = up ? spine - far - block.height : spine + far
+      const middle = top + block.at.get(block.node)!.y + box(block.node).height / 2
+      const bone = foot + BONE_LEAN * Math.abs(middle - spine)
+      for (const [unit, point] of block.at)
+        at.set(unit, { x: bone + BONE.out + point.x, y: top + point.y })
+      lines.set(block.node, {
+        fromAt: end,
+        toAt: { x: 0, y: 0.5 },
+        straight: true,
+        bends: [{ x: bone, y: middle }],
+      })
+      far += block.height + TOPIC_GAP.across
+    }
+    const tip = foot + BONE_LEAN * (far + size.height / 2)
+    at.set(main, { x: tip - size.width / 2, y: up ? spine - far - size.height : spine + far })
+    lines.set(main, {
+      fromAt: { x: 1, y: 0.5 },
+      toAt: end,
+      straight: true,
+      bends: [{ x: foot, y: spine }],
+    })
+    free[Number(up)] = foot + after + BONE.apart
+  })
+  return fromCorner({ at, lines })
 }
 
 // The central topic in the middle, its branches fanned out to the right and then to the left,
@@ -420,6 +727,7 @@ function mindMap(spec: DiagramSpec, tree: Tree, origin: Point, id: () => string)
         color: '#64748b',
         strokeWidth: 2,
         ends: 'none',
+        branch: true,
         axis: 'horizontal',
         ...(label ? { label } : {}),
       }
@@ -862,6 +1170,123 @@ function tidiedTiers(
 
 const unitOf = (shape: Shape) => (shape.group ? `g:${shape.group}` : `s:${shape.id}`)
 
+// Where the frames around topics of a mind map go when it is laid out again: each stays
+// around the topics it was around, as far from them as it was. A topic just put under one
+// of them joins them with all under it; a frame with anything else in it is left alone.
+function framesAround(
+  shapes: readonly Shape[],
+  members: Map<string, Shape[]>,
+  boxes: Map<string, Box>,
+  tree: Tree,
+  picked: ReadonlySet<string>,
+  moves: Map<string, Point>,
+  structure: MindStructure,
+): Map<string, Box & { summary?: SummarySide }> {
+  const parent = new Map<string, string>()
+  for (const [from, kids] of tree.children) for (const kid of kids) parent.set(kid, from)
+  const under = (unit: string): string[] => [
+    unit,
+    ...tree.children.get(unit)!.flatMap((kid) => under(kid)),
+  ]
+  const moved = (unit: string): Box => {
+    const box = boxes.get(unit)!
+    const by = moves.get(unit)!
+    return { ...box, x: box.x + by.x, y: box.y + by.y }
+  }
+  const to = new Map<string, Box & { summary?: SummarySide }>()
+  for (const frame of shapes) {
+    if (frame.type !== 'frame' || frame.group || frame.locked) continue
+    const inside = [...members].flatMap(([unit, parts]) => {
+      const { x, y } = centerOf(bounds(parts))
+      const within =
+        parts.every(connectable) &&
+        x >= frame.x &&
+        x <= frame.x + frame.width &&
+        y >= frame.y &&
+        y <= frame.y + frame.height
+      return within ? [unit] : []
+    })
+    if (!inside.length || inside.some((unit) => !boxes.has(unit))) continue
+    const held = new Set(inside)
+    for (const unit of picked) {
+      const above = parent.get(unit)
+      if (!above || !boxes.has(unit)) continue
+      // one that was moved out from under them, and no longer stands among them, leaves
+      if (inside.includes(above)) for (const each of under(unit)) held.add(each)
+      else if (!inside.includes(unit)) for (const each of under(unit)) held.delete(each)
+    }
+    const topics = held.size ? [...held] : inside
+    const was = bounds(inside.map((unit) => boxes.get(unit)!))
+    const now = bounds(topics.map(moved))
+    const pad = {
+      left: Math.max(0, was.x - frame.x),
+      top: Math.max(0, was.y - frame.y),
+      right: Math.max(0, frame.x + frame.width - was.x - was.width),
+      bottom: Math.max(0, frame.y + frame.height - was.y - was.height),
+    }
+    const box = {
+      x: now.x - pad.left,
+      y: now.y - pad.top,
+      width: now.width + pad.left + pad.right,
+      height: now.height + pad.top + pad.bottom,
+    }
+    // a summary keeps its brace on the outer side of what it is around
+    const summary = frame.summary && summarySide(structure, box, moved(tree.root))
+    if (
+      box.x !== frame.x ||
+      box.y !== frame.y ||
+      box.width !== frame.width ||
+      box.height !== frame.height ||
+      summary !== frame.summary
+    )
+      to.set(frame.id, summary ? { ...box, summary } : box)
+  }
+  return to
+}
+
+/**
+ * The side of its topics a summary's brace is on, away from where their map grows from:
+ * `around` the topics, `home` the central topic. Along a timeline or a fishbone the next
+ * topics stand beside them, so the brace is over or under them.
+ */
+export function summarySide(structure: MindStructure, around: Box, home: Box): SummarySide {
+  const [x, y] = [around.x + around.width / 2, around.y + around.height / 2]
+  if (structure === 'org') return 'down'
+  if (structure === 'timeline' || structure === 'fishbone')
+    return y < home.y + home.height / 2 ? 'up' : 'down'
+  return (structure === 'map' || structure === 'left') && x < home.x + home.width / 2
+    ? 'left'
+    : 'right'
+}
+
+const sameSpot = (a?: { x: number; y: number }, b?: { x: number; y: number }) =>
+  a?.x === b?.x && a?.y === b?.y
+
+// A structure sets the end of a line on the upright box around a topic; on a turned topic
+// that is the port where the way from its middle to that point leaves it.
+function portOn(shape: Shape, box: Box, at: Point): Point {
+  const turn = turnOf(shape)
+  if (!turn) return at
+  const center = centerOf(shape)
+  const toward = turnedPoint(
+    { x: box.x + box.width * at.x, y: box.y + box.height * at.y },
+    center,
+    -turn,
+  )
+  const dx = toward.x - center.x
+  const dy = toward.y - center.y
+  if (!dx && !dy) return at
+  const reach = Math.min(
+    dx ? shape.width / 2 / Math.abs(dx) : Infinity,
+    dy ? shape.height / 2 / Math.abs(dy) : Infinity,
+  )
+  const share = (value: number) => Math.min(1, Math.max(0, Math.round(value * 1e4) / 1e4))
+  return {
+    x: share(0.5 + (dx * reach) / shape.width),
+    y: share(0.5 + (dy * reach) / shape.height),
+  }
+}
+
 export function relayout(
   shapes: Shape[],
   ids: ReadonlySet<string>,
@@ -870,11 +1295,17 @@ export function relayout(
   return tidied(shapes, ids, direction) ?? shapes
 }
 
-/** The diagram laid out again: the list itself when it is tidy already, nothing when no connector joins the objects. */
+/**
+ * The diagram laid out again: the list itself when it is tidy already, nothing when no
+ * connector joins the objects. A mind map is laid out in the structure its central topic
+ * names; `was` is the structure it stood in until now, by which the order of its topics is
+ * read when it changes.
+ */
 export function tidied(
   shapes: Shape[],
   ids: ReadonlySet<string>,
   direction?: Direction,
+  was?: MindStructure,
 ): Shape[] | undefined {
   const byId = new Map(shapes.map((shape) => [shape.id, shape]))
   const members = new Map<string, Shape[]>()
@@ -920,10 +1351,38 @@ export function tidied(
   const boxes = new Map<string, Box>()
   for (const edge of edges)
     for (const unit of [edge.from, edge.to])
-      if (!boxes.has(unit)) boxes.set(unit, bounds(members.get(unit)!))
+      if (!boxes.has(unit)) {
+        // the labels under a topic are part of the room it takes
+        const parts = members.get(unit)!
+        const box = bounds(parts)
+        const under = Math.max(...parts.map(labelRoom))
+        boxes.set(unit, under ? { ...box, height: box.height + under } : box)
+      }
   const middle = (unit: string) => {
     const box = boxes.get(unit)!
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  // a mind map is laid out by its branches alone: any other line between its topics is a
+  // relationship that follows them, and what such a line leads to stays where it is
+  let mapped = false
+  const marked = edges.filter((edge) => edge.arrow.branch)
+  if (!direction && marked.length) {
+    const seeds = ids.size && picked.size < 2 ? [...picked, ...touched] : []
+    const topics = new Set(seeds.length ? seeds : marked.flatMap((edge) => [edge.from, edge.to]))
+    for (let grew = true; grew;) {
+      grew = false
+      for (const edge of marked)
+        if (topics.has(edge.from) !== topics.has(edge.to)) {
+          topics.add(edge.from).add(edge.to)
+          grew = true
+        }
+    }
+    const branches = marked.filter((edge) => topics.has(edge.from))
+    if (branches.length && treeOf({ nodes: [...topics].map((id) => ({ id })), edges: branches })) {
+      mapped = true
+      edges = branches
+      for (const unit of [...boxes.keys()]) if (!topics.has(unit)) boxes.delete(unit)
+    }
   }
   const run = edges.reduce(
     (sum, edge) => ({
@@ -956,27 +1415,39 @@ export function tidied(
   }
   // a single root with one parent for every other object is an org chart: laid out as a tree
   const tree = pool ? undefined : treeOf(graph)
-  // a tree of plain lines out of both sides of its root is a mind map, and stays one
-  const sides =
-    tree && !direction && edges.every((edge) => edge.arrow.ends === 'none')
-      ? ([false, true] as const).map((left) =>
-          tree.children
-            .get(tree.root)!
-            .filter((kid) => middle(kid).x < middle(tree.root).x === left)
-            .sort((a, b) => middle(a).y - middle(b).y),
-        )
-      : undefined
-  // one main branch is drawn to the right alone
-  const mind =
-    tree &&
-    sides &&
-    (sides.every((side) => side.length) ||
-      (tree.children.get(tree.root)!.length === 1 &&
-        edges.every((edge) => edge.arrow.axis === 'horizontal')))
-  for (const kids of tree?.children.values() ?? [])
-    kids.sort((a, b) => (mind ? middle(a).y - middle(b).y : across(a) - across(b)))
+  const structure: MindStructure | undefined =
+    tree && mapped ? (members.get(tree.root)![0].structure ?? 'map') : undefined
+  const mind = Boolean(tree && structure)
+  // the order of the topics is read from where they stand: across a row or down a column,
+  // the main topics of a map to both sides those on the right before those on the left
+  const read = was ?? structure
+  const leftOf = (unit: string) => middle(unit).x < middle(tree!.root).x
+  for (const [from, kids] of tree?.children ?? []) {
+    const among = read && placeAmong(read, from === tree!.root, middle(tree!.root))
+    kids.sort((a, b) =>
+      !among
+        ? across(a) - across(b)
+        : (read === 'map' && from === tree!.root ? Number(leftOf(a)) - Number(leftOf(b)) : 0) ||
+          among(middle(a)) - among(middle(b)),
+    )
+  }
+  const main = tree?.children.get(tree.root) ?? []
+  // the main topics of a map to both sides stay on the side they are on
+  const sides: [string[], string[]] | undefined = !mind
+    ? undefined
+    : structure === 'right'
+      ? [main, []]
+      : structure === 'left'
+        ? [[], main]
+        : structure !== 'map'
+          ? undefined
+          : was
+            ? [main.slice(0, Math.ceil(main.length / 2)), main.slice(Math.ceil(main.length / 2))]
+            : [main.filter((kid) => !leftOf(kid)), main.filter(leftOf)]
   const axis: ArrowShape['axis'] = mind
-    ? 'horizontal'
+    ? structure === 'org'
+      ? 'vertical'
+      : 'horizontal'
     : pool || tree
       ? down
         ? 'vertical'
@@ -996,10 +1467,59 @@ export function tidied(
     origin = bounds(rows)
   } else if (tree) ({ at, layers } = treePlace(tree, size))
   else at = place(layers, size)
+  const laid =
+    tree && structure === 'timeline'
+      ? timelinePlace(tree, (unit) => boxes.get(unit)!)
+      : tree && structure === 'fishbone'
+        ? fishbonePlace(tree, (unit) => boxes.get(unit)!)
+        : undefined
   const spots =
-    tree && mind
-      ? mindPlace(tree, sides as [string[], string[]], (unit) => boxes.get(unit)!)
-      : undefined
+    !tree || !mind
+      ? undefined
+      : laid
+        ? laid.at
+        : sides
+          ? mindPlace(tree, sides, (unit) => boxes.get(unit)!)
+          : structure === 'org'
+            ? new Map(
+                [
+                  ...treePlace(
+                    tree,
+                    (unit) => ({ across: boxes.get(unit)!.width, along: boxes.get(unit)!.height }),
+                    { along: 56, across: TOPIC_GAP.across },
+                  ).at,
+                ].map(([unit, box]) => [unit, { x: box.x, y: box.y }]),
+              )
+            : listPlace(tree, (unit) => boxes.get(unit)!)
+  // a mind map stays where its central topic is
+  if (tree && spots) {
+    const home = boxes.get(tree.root)!
+    origin = { x: home.x - spots.get(tree.root)!.x, y: home.y - spots.get(tree.root)!.y }
+  }
+  // a list hangs each topic from a trunk under the one above, a timeline and a fishbone draw
+  // their own lines; the other structures leave the ends of a branch free
+  const ports = new Map<string, Drawn>()
+  if (mind && (structure === 'tree' || laid || was))
+    for (const edge of edges) {
+      if (edge.arrow.locked) continue
+      const drawn: Drawn =
+        structure === 'tree'
+          ? {
+              fromAt: { x: Math.min(1, LIST_TRUNK / boxes.get(edge.from)!.width), y: 1 },
+              toAt: { x: 0, y: 0.5 },
+            }
+          : (laid?.lines.get(edge.to) ?? {})
+      ports.set(edge.arrow.id, {
+        ...drawn,
+        ...(drawn.fromAt
+          ? { fromAt: portOn(byId.get(edge.arrow.from!)!, boxes.get(edge.from)!, drawn.fromAt) }
+          : {}),
+        ...(drawn.toAt
+          ? { toAt: portOn(byId.get(edge.arrow.to!)!, boxes.get(edge.to)!, drawn.toAt) }
+          : {}),
+      })
+    }
+  const drew = was === 'timeline' || was === 'fishbone'
   const moves = new Map<string, Point>()
   for (const [unit, box] of boxes) {
     const to = spots ? spots.get(unit)! : at.get(unit)!
@@ -1008,26 +1528,75 @@ export function tidied(
       y: origin.y + (down || spots ? to.y : to.x) - box.y,
     })
   }
+  const frames =
+    tree && spots
+      ? framesAround(shapes, members, boxes, tree, picked, moves, structure!)
+      : undefined
   const detourFor = spots ? () => undefined : detours(layers, at, down)
   const lanes = new Map<string, ArrowShape['detour']>()
   for (const edge of edges)
     if (cornered(edge.arrow) && !edge.arrow.locked) lanes.set(edge.arrow.id, detourFor(edge))
   let changed = false
   const next = shapes.map((shape) => {
-    if (shape.type === 'arrow' && lanes.has(shape.id)) {
-      const detour = lanes.get(shape.id)
+    if (shape.type === 'arrow' && (lanes.has(shape.id) || ports.has(shape.id))) {
+      const detour = lanes.has(shape.id) ? lanes.get(shape.id) : shape.detour
+      const turn = lanes.has(shape.id) ? axis : shape.axis
+      const style = ports.get(shape.id)
+      const ends = style ?? shape
+      // a line the structure drew is an elbow again once the map is in another, or once its
+      // topic is somewhere the structure draws no line of its own
+      const straight = (shape.route ?? 'straight') === 'straight'
+      const route = style?.straight
+        ? 'straight'
+        : style && straight && (drew || laid)
+          ? 'elbow'
+          : shape.route
+      const world = shape.points.map((point) => ({ x: shape.x + point.x, y: shape.y + point.y }))
+      const had = straight ? world.slice(1, -1) : []
+      const bends = style?.straight
+        ? (style.bends ?? []).map((bend) => ({ x: origin.x + bend.x, y: origin.y + bend.y }))
+        : had
       if (
         detour?.side === shape.detour?.side &&
         detour?.offset === shape.detour?.offset &&
-        axis === shape.axis
+        turn === shape.axis &&
+        route === shape.route &&
+        sameSpot(ends.fromAt, shape.fromAt) &&
+        sameSpot(ends.toAt, shape.toAt) &&
+        bends.length === had.length &&
+        bends.every((bend, index) => sameSpot(bend, had[index]))
       )
         return shape
       changed = true
-      const { detour: _, axis: __, shift: ___, ...rest } = shape
-      return { ...rest, ...(axis ? { axis } : {}), ...(detour ? { detour } : {}) }
+      const {
+        detour: _,
+        axis: __,
+        shift: ___,
+        fromAt: ____,
+        toAt: _____,
+        route: ______,
+        ...rest
+      } = shape
+      const arrow: ArrowShape = {
+        ...rest,
+        ...(route ? { route } : {}),
+        ...(turn ? { axis: turn } : {}),
+        ...(detour ? { detour } : {}),
+        ...(lanes.has(shape.id) || !shape.shift ? {} : { shift: shape.shift }),
+        ...(ends.fromAt ? { fromAt: ends.fromAt } : {}),
+        ...(ends.toAt ? { toAt: ends.toAt } : {}),
+      }
+      return style?.straight
+        ? arrowThrough(arrow, [world[0], ...bends, world[world.length - 1]])
+        : arrow
     }
     // a loose arrow in a group travels with it; attached ones follow their objects
     if (shape.type === 'arrow' && (shape.from || shape.to || shape.locked)) return shape
+    const around = frames?.get(shape.id)
+    if (around) {
+      changed = true
+      return { ...shape, ...around }
+    }
     const move = moves.get(unitOf(shape))
     if (!move || (!move.x && !move.y)) return shape
     changed = true
@@ -1037,5 +1606,9 @@ export function tidied(
     const sized = sizePool(next, pool, fitted.sizes, fitted.length)
     return sized === next && !changed ? shapes : followConnectors(sized)
   }
-  return changed ? followConnectors(next) : shapes
+  // a line that runs on behind the topics it passes is drawn before them all
+  const back = (shape: Shape) => Boolean(ports.get(shape.id)?.back)
+  const sorted = next.some(back) ? [...next.filter(back), ...next.filter((s) => !back(s))] : next
+  if (sorted.some((shape, index) => shape !== next[index])) changed = true
+  return changed ? followConnectors(sorted) : shapes
 }

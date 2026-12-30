@@ -29,8 +29,10 @@ vi.mock('electron', () => ({
   app: { on: vi.fn(), whenReady: () => new Promise(() => {}) },
   dialog: { showSaveDialog: (...args: unknown[]) => pick(...args) },
   shell: {},
+  nativeTheme: { shouldUseDarkColors: false },
   BrowserWindow: { fromWebContents: () => null },
   WebContentsView: class {
+    setBackgroundColor = vi.fn()
     webContents = (lastContents = new FakeContents())
   },
   ipcMain: {

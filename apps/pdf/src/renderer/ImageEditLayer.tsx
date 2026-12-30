@@ -19,6 +19,8 @@ export interface LocalImageEdit {
       from this so they set an absolute level instead of compounding. Cleared by any
       other pixel edit (flip/crop/cutout/replace/insert-rotate). */
   opacityBase?: string
+  /** Percent transparent the current bytes were baked at; only meaningful with opacityBase */
+  opacityPct?: number
 }
 
 /** Existing images are addressed by their listed rect; stable across renders, not saves */

@@ -104,7 +104,7 @@ describe('shape-style fontRef supplies the text color', () => {
 })
 
 describe('textless custGeom shapes', () => {
-  it('a solid-filled custGeom becomes a readOnly box with normalized pathData', async () => {
+  it('a solid-filled custGeom becomes a box that takes text, with normalized pathData', async () => {
     const doc = await parseDocx(
       await buildDocx({
         bodyXml: anchorParagraph(
@@ -119,7 +119,7 @@ describe('textless custGeom shapes', () => {
     )
     const box = doc.blocks[0].textboxes?.[0]
     expect(box).toBeTruthy()
-    expect(box!.readOnly).toBe(true)
+    expect(box!.readOnly).toBeUndefined()
     expect(box!.fill).toBe('1A295D')
     expect(box!.pathData?.path).toBe('M 0 1 L 1 1 L 1 0 L 0 0 Z')
     expect(box!.widthPx).toBe(100)

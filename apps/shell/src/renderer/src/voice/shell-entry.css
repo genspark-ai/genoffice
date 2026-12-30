@@ -73,3 +73,22 @@
 .set-dialog .set-voice-notes {
   font-family: inherit;
 }
+
+.set-voice-own-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.set-voice-own-script {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text);
+  line-height: 1.6;
+  user-select: text;
+}

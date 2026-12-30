@@ -31,8 +31,12 @@ import {
   TRANSPARENCY_STEPS,
   type PictureStylePreset,
 } from '../picture-presets'
+import { recolorKey } from '../menu-marks'
+import { EFFECT_TILES, EffectPreview } from './effect-previews'
+import { MenuGlyph, Mg, ratioGlyph, rowGlyph, type RowGlyphName } from './menu-glyphs'
 import { useModalDialog } from './modal-dialog'
 import { ShapeGalleryContent } from './ShapeGalleryPopover'
+import { Tile } from './tile-galleries'
 
 /** a pick must not take the focus: the menu closes on it, nothing else moves */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault()
@@ -172,6 +176,7 @@ const TONE_CELLS = TONE_STEPS.map((colorTemp) => ({
 
 export function ColorMenu({
   url,
+  look,
   host,
   single,
   onRecolor,
@@ -180,6 +185,8 @@ export function ColorMenu({
   onOptions,
 }: {
   url?: string
+  /** the picture's pixel adjustments: which Recolor cell it is on */
+  look: Parameters<typeof recolorKey>[0]
   host: PictureEffectHost
   /** one picture on the slide itself: what Set Transparent Color needs */
   single: boolean
@@ -202,6 +209,7 @@ export function ColorMenu({
   }, [])
   const accentHex = (accent: number, kind: 'dark' | 'light') =>
     theme?.[accent ? `accent${accent}` : kind === 'dark' ? 'dk2' : 'lt2']
+  const recolored = recolorKey(look, accentHex)
   const accentLabel = (accent: number, kind: 'dark' | 'light') => {
     const hex = accentHex(accent, kind)
     const plain =
@@ -249,9 +257,10 @@ export function ColorMenu({
           return (
             <button
               key={p.key}
-              className="rb-pic-cell"
+              className={`rb-pic-cell${recolored === p.key ? ' active' : ''}`}
               data-tip={label}
               aria-label={label}
+              aria-pressed={recolored === p.key}
               onMouseDown={keepFocus}
               onClick={() => onRecolor(p.recolor)}
             >
@@ -266,9 +275,10 @@ export function ColorMenu({
             return (
               <button
                 key={`${kind}${accent}`}
-                className="rb-pic-cell rb-pic-duotone"
+                className={`rb-pic-cell rb-pic-duotone${recolored === `${kind}${accent}` ? ' active' : ''}`}
                 data-tip={label}
                 aria-label={label}
+                aria-pressed={recolored === `${kind}${accent}`}
                 onMouseDown={keepFocus}
                 onClick={() => onRecolor({ kind, accent })}
               >
@@ -291,6 +301,7 @@ export function ColorMenu({
       <div className="rb-menu-sep" />
       <div className="rb-menu rb-pic-menu-items">
         <label className="rb-menu-input">
+          <Mg name="moreColors" />
           {t('ribbonPicMoreVariations')}
           <input
             type="color"
@@ -300,9 +311,11 @@ export function ColorMenu({
           />
         </label>
         <button disabled={!single} onMouseDown={keepFocus} onClick={onSetTransparent}>
+          <Mg name="transparentColor" />
           {t('ribbonPicSetTransparent')}
         </button>
         <button onMouseDown={keepFocus} onClick={onOptions}>
+          <Mg name="options" />
           {t('ribbonPicColorOptions')}
         </button>
       </div>
@@ -342,6 +355,7 @@ export function ArtisticEffectsMenu({
       <div className="rb-menu-sep" />
       <div className="rb-menu rb-pic-menu-items">
         <button onMouseDown={keepFocus} onClick={onOptions}>
+          <Mg name="options" />
           {t('ribbonPicArtisticOptions')}
         </button>
       </div>
@@ -386,12 +400,21 @@ export function TransparencyMenu({
       <div className="rb-menu-sep" />
       <div className="rb-menu rb-pic-menu-items">
         <button onMouseDown={keepFocus} onClick={onOptions}>
+          <Mg name="options" />
           {t('ribbonPicTransparencyOptions')}
         </button>
       </div>
     </div>
   )
 }
+
+const CROP_GLYPH = {
+  crop: 'crop',
+  auto: 'cropAuto',
+  fill: 'cropFill',
+  fit: 'cropFit',
+  reset: 'cropReset',
+} as const
 
 /** Crop ▾ in PowerPoint's order, with its two submenus */
 export function CropMenu({
@@ -417,6 +440,7 @@ export function CropMenu({
       onMouseDown={keepFocus}
       onClick={() => onCommand({ kind })}
     >
+      <Mg name={CROP_GLYPH[kind]} />
       {label}
     </button>
   )
@@ -424,10 +448,23 @@ export function CropMenu({
     <div className="rb-menu rb-pic-crop" data-rb-menu="" onKeyDown={onMenuArrowKeys}>
       {row('crop', t('ribbonCrop'))}
       {row('auto', t('ribbonCropAuto'))}
-      <RbSubmenu label={t('ribbonCropToShape')} panelClass="rb-pic-crop-shapes">
-        <ShapeGalleryContent onPick={(prst) => onCommand({ kind: 'shape', prst })} />
+      <RbSubmenu
+        label={t('ribbonCropToShape')}
+        glyph={rowGlyph('cropToShape')}
+        panelClass="rb-pic-crop-shapes"
+      >
+        <ShapeGalleryContent
+          ribbon
+          sharedOrder
+          onPick={(prst) => onCommand({ kind: 'shape', prst })}
+        />
       </RbSubmenu>
-      <RbSubmenu label={t('ribbonCropAspect')} disabled={!croppable} panelClass="rb-pic-ratios">
+      <RbSubmenu
+        label={t('ribbonCropAspect')}
+        glyph={rowGlyph('cropAspect')}
+        disabled={!croppable}
+        panelClass="rb-pic-ratios"
+      >
         {ASPECT_RATIOS.map((group) => (
           <React.Fragment key={group.title}>
             <div className="rb-drop-title">{t(group.title)}</div>
@@ -437,7 +474,8 @@ export function CropMenu({
                 onMouseDown={keepFocus}
                 onClick={() => onCommand({ kind: 'aspect', w, h })}
               >
-                {w}:{h}
+                <MenuGlyph glyph={ratioGlyph(w, h)} />
+                {`${w}:${h}`}
               </button>
             ))}
           </React.Fragment>
@@ -466,9 +504,11 @@ export function ChangePictureMenu({ onPick }: { onPick: (from: 'file' | 'clipboa
   return (
     <div className="rb-menu">
       <button onMouseDown={keepFocus} onClick={() => onPick('file')}>
+        <Mg name="pictureFile" />
         {t('ribbonPicChangeFile')}
       </button>
       <button disabled={!hasImage} onMouseDown={keepFocus} onClick={() => onPick('clipboard')}>
+        <Mg name="pictureClipboard" />
         {t('ribbonPicChangeClipboard')}
       </button>
     </div>
@@ -481,6 +521,7 @@ export function PictureQualityMenu({ onCompress }: { onCompress: () => void }) {
   return (
     <div className="rb-menu">
       <button onMouseDown={keepFocus} onClick={onCompress}>
+        <Mg name="pictureCompress" />
         {t('ribbonPicCompressMenu')}
       </button>
     </div>
@@ -629,9 +670,12 @@ function styleThumb(style: PictureStylePreset['style']): CSSProperties {
 
 export function PictureStylesMenu({
   url,
+  current,
   onPick,
 }: {
   url?: string
+  /** key of the style the picture has */
+  current: string | null
   onPick: (style: PictureStylePreset['style']) => void
 }) {
   const { t } = useI18n()
@@ -641,9 +685,10 @@ export function PictureStylesMenu({
         {PICTURE_STYLES.map((p) => (
           <button
             key={p.key}
-            className="rb-pic-cell"
+            className={`rb-pic-cell${current === p.key ? ' active' : ''}`}
             data-tip={t(p.label)}
             aria-label={t(p.label)}
+            aria-pressed={current === p.key}
             onMouseDown={keepFocus}
             onClick={() => onPick(p.style)}
           >
@@ -653,6 +698,17 @@ export function PictureStylesMenu({
       </div>
     </div>
   )
+}
+
+export const EFFECT_GLYPH: Record<EffectSection['id'], RowGlyphName> = {
+  preset: 'fxPreset',
+  shadow: 'fxShadow',
+  reflection: 'fxReflection',
+  glow: 'fxGlow',
+  softEdges: 'fxSoftEdges',
+  bevel: 'fxBevel',
+  rotation: 'fxRotation',
+  transform: 'fxTransform',
 }
 
 /** Shape, Picture or Text Effects: PowerPoint's categories, each opening its gallery beside it. */
@@ -668,39 +724,70 @@ export function EffectsMenu({
   const { t } = useI18n()
   return (
     <div className="rb-menu rb-pic-effects" data-rb-menu="" onKeyDown={onMenuArrowKeys}>
-      {sections.map((s) => (
-        <RbSubmenu key={s.id} label={t(s.title)} panelClass="rb-fx-items">
-          {s.groups.map((g, i) => (
-            <div key={i}>
-              {g.title && <div className="rb-drop-title">{t(g.title)}</div>}
-              <div
-                className={g.cols ? 'rb-pic-effects-grid' : undefined}
-                style={
-                  g.cols ? { gridTemplateColumns: `repeat(${g.cols}, max-content)` } : undefined
-                }
-              >
-                {g.items.map((item) => (
-                  <button
-                    key={item.key}
-                    onMouseDown={keepFocus}
-                    onClick={() => onPick(item.effects)}
-                  >
-                    {effectItemLabel(item, t)}
+      {sections.map((s) => {
+        const tiles = EFFECT_TILES[s.id]
+        return (
+          <React.Fragment key={s.id}>
+            <RbSubmenu
+              label={t(s.title)}
+              glyph={rowGlyph(EFFECT_GLYPH[s.id])}
+              panelClass="rb-fx-items"
+            >
+              {s.groups.map((g, i) => (
+                <div key={i}>
+                  {g.title && <div className="rb-drop-title">{t(g.title)}</div>}
+                  {tiles ? (
+                    <div className={`rb-tiles ${tiles.grid}`}>
+                      {g.items.map((item) => (
+                        <Tile
+                          key={item.key}
+                          name={effectItemLabel(item, t)}
+                          onMouseDown={keepFocus}
+                          onClick={() => onPick(item.effects)}
+                        >
+                          <EffectPreview
+                            effects={item.effects}
+                            side={tiles.side}
+                            scale={tiles.scale}
+                          />
+                        </Tile>
+                      ))}
+                    </div>
+                  ) : (
+                    <div
+                      className={g.cols ? 'rb-pic-effects-grid' : undefined}
+                      style={
+                        g.cols
+                          ? { gridTemplateColumns: `repeat(${g.cols}, max-content)` }
+                          : undefined
+                      }
+                    >
+                      {g.items.map((item) => (
+                        <button
+                          key={item.key}
+                          onMouseDown={keepFocus}
+                          onClick={() => onPick(item.effects)}
+                        >
+                          {effectItemLabel(item, t)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {s.options && onOptions && (
+                <>
+                  <div className="rb-menu-sep" />
+                  <button onMouseDown={keepFocus} onClick={() => onOptions(s.options!.pane)}>
+                    {t(s.options.label)}
                   </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          {s.options && onOptions && (
-            <>
-              <div className="rb-menu-sep" />
-              <button onMouseDown={keepFocus} onClick={() => onOptions(s.options!.pane)}>
-                {t(s.options.label)}
-              </button>
-            </>
-          )}
-        </RbSubmenu>
-      ))}
+                </>
+              )}
+            </RbSubmenu>
+            {s.id === 'preset' && <div className="rb-menu-sep" />}
+          </React.Fragment>
+        )
+      })}
     </div>
   )
 }

@@ -19,6 +19,7 @@ import type {
   PictureFormatPatch,
   SlideComment,
   SectionInfo,
+  SpeechMeasure,
 } from '@genoffice/pptx-engine'
 import type {
   SlideTransitionKind,
@@ -1028,6 +1029,131 @@ export interface ShowTiming {
   transition?: Pick<TransitionInfo, 'variant' | 'durationMs'>
   /** the sound the slide change starts or stops; left out, none */
   sound?: TransitionSound
+}
+
+/** One sentence of a slide's narration script, its object named by element id. */
+export interface NarrationSentenceView {
+  text: string
+  /** How it is pronounced, when the written form would be read wrong */
+  say?: string
+  /** Where it plays in the slide's narration */
+  startMs?: number
+  endMs?: number
+  /** The narration does not say this sentence as it stands */
+  stale: boolean
+  sourceId?: string
+  targetName?: string
+  paragraph?: number
+  action?: 'appear' | 'highlight'
+  /** The other objects of a sentence about several at once */
+  also?: Array<{ sourceId: string; targetName?: string; paragraph?: number }>
+}
+
+export interface NarrationView {
+  sentences: NarrationSentenceView[]
+  voice?: string
+  language?: string
+  speed?: number
+  /** false: the sentences are the speaker notes, no script is stored yet */
+  stored: boolean
+  /** Length of the slide's narration; null without one */
+  audioMs: number | null
+  /** The narration says the whole script */
+  voiced: boolean
+}
+
+export interface NarrationOverview {
+  sentences: number
+  stale: number
+  audioMs: number | null
+}
+
+export interface NarrationEdit {
+  slideIndex: number
+  /** How the talk is spoken, when it was written with one; left out, the slide keeps its own */
+  tone?: string
+  /** The language the sentences are written in (a code such as en); left out, the script keeps its own */
+  language?: string
+  /** null removes the script */
+  sentences: Array<
+    Pick<NarrationSentenceView, 'text' | 'say' | 'sourceId' | 'paragraph' | 'action' | 'also'>
+  > | null
+}
+
+export interface FilmSpeechOp {
+  /** The texts to speak: each scene's lines as one */
+  lines: string[]
+  /** A voice id of the narration voices; left out for the service's own */
+  voice?: string
+  language?: string
+  speed?: number
+}
+
+export interface FilmSpeechResult {
+  /** One MP3 for each of `lines`; null where one could not be spoken */
+  clips: (Uint8Array | null)[]
+}
+
+export interface FilmPictureOp {
+  prompt: string
+  aspectRatio?: string
+  /** The subject alone on a transparent ground */
+  cutout?: boolean
+  /** The picture it has to match: an http(s) URL of a made picture, or a deck picture as a data: URL */
+  reference?: string
+}
+
+export interface FilmPictureResult {
+  bytes?: Uint8Array
+  mime?: string
+  /** Where the picture can be fetched again, to make another that matches it */
+  url?: string
+  error?: string
+}
+
+export interface NarrationVoiceOp {
+  slideIndexes: number[]
+  /** '' is the service's default voice; left out, each script keeps its own */
+  voice?: string
+  language?: string
+  speed?: number
+  /** Voice every sentence again, changed or not */
+  all?: boolean
+  /** Sentences (by place in the script) voiced again whether changed or not; one slide only */
+  only?: number[]
+  /** The voice of a script that names none */
+  fallbackVoice?: string
+}
+
+export interface NarrationVoiceResult {
+  /** The whole deck after the narration was written; null when nothing was */
+  slides: RenderSlide[] | null
+  /** Sentences sent to the voice service */
+  voiced: number
+  /** 'signin', 'busy', 'cancelled', 'ownvoice' (the user has no voice of their own), or the service's message */
+  error?: string
+}
+
+export interface NarrationProgress {
+  slideIndex: number
+  done: number
+  total: number
+  /** The slide's place among those being voiced, from 1 */
+  slide: number
+  slides: number
+}
+
+/**
+ * Whether the user has a voice of their own to narrate in. `lost`: it has to be recorded
+ * again; `unavailable`: there is none and nowhere to record one (the app runs on its own).
+ */
+export type NarrationOwnVoice = 'none' | 'ready' | 'lost' | 'unavailable'
+
+export interface NarrationVoice {
+  id: string
+  name: string
+  gender: string
+  language: string
 }
 
 /** Slide Show > Record: each recorded slide's narration (16-bit WAV) and time on screen. */
@@ -2905,6 +3031,38 @@ export interface SlidesApi {
   /** Replaces the recorded slides' narration and advance time in one undo step; the whole deck back. */
   saveRecording: (op: SaveRecordingOp) => Promise<RenderSlide[] | null>
   clearNarration: (slideIndexes: number[]) => Promise<RenderSlide[] | null>
+  /** The slide's narration script (its speaker notes when none is stored); null with neither */
+  getNarration: (slideIndex: number) => Promise<NarrationView | null>
+  getNarrationOverview: () => Promise<NarrationOverview[]>
+  /** Writes scripts in one undo step; the whole deck back, null when nothing changed */
+  setNarration: (edits: NarrationEdit[]) => Promise<RenderSlide[] | null>
+  /** Whether the voice service can be used (signed in to Genspark) */
+  narrationAvailable: () => Promise<boolean>
+  narrationVoices: () => Promise<NarrationVoice[]>
+  /** A sentence in a voice the app carries no clip of, as a data: URL; null when it cannot be spoken */
+  narrationVoiceSample: (voice: string) => Promise<string | null>
+  /** Generate was clicked for one of the two videos: counted in anonymous usage statistics */
+  reportVideoGenerate: (kind: 'narrated' | 'film') => void
+  /** The lines of a short film spoken, in order */
+  filmSpeech: (op: FilmSpeechOp) => Promise<FilmSpeechResult>
+  /** A picture a short film asks for, made */
+  filmPicture: (op: FilmPictureOp) => Promise<FilmPictureResult>
+  /** Whether pictures can be made here at all */
+  filmCanPicture: () => Promise<boolean>
+  /** Stops the speech and pictures being made for this window's film */
+  filmCancel: () => Promise<void>
+  narrationOwnVoice: () => Promise<NarrationOwnVoice>
+  onNarrationOwnVoice: (handler: (state: NarrationOwnVoice) => void) => () => void
+  /** Opens Settings where the user's own voice is recorded */
+  openOwnVoiceSettings: () => Promise<boolean>
+  /** The slide's narration as a data: URL, to listen to it in the pane */
+  narrationAudio: (slideIndex: number) => Promise<string | null>
+  /** Voices the sentences the narration does not say yet, one undo step for all slides */
+  voiceNarration: (op: NarrationVoiceOp) => Promise<NarrationVoiceResult>
+  cancelNarrationVoice: () => Promise<void>
+  onNarrationProgress: (handler: (p: NarrationProgress) => void) => () => void
+  /** Answers the voicing's question of how loud a clip is and how long it trails off */
+  onNarrationLevel: (measure: (mp3: Uint8Array) => Promise<SpeechMeasure | null>) => () => void
   /** Asks the OS for the microphone where it gates it (macOS); false when refused. */
   microphoneAccess: () => Promise<boolean>
   /** The current page's animation list (read by the Animations tab / during shows) */

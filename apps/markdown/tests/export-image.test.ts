@@ -11,6 +11,7 @@ import {
   decodeImageDataUrl,
   fitDocxWidth,
   rasterSize,
+  shownDocSize,
   toDocxImage,
 } from '../src/renderer/export/exportImage'
 import type { ImageDecoder } from '../src/renderer/export/exportImage'
@@ -83,6 +84,30 @@ describe('docx image sizing', () => {
     expect(rasterSize(doc, { width: 700, height: 175 }, false)).toEqual({ width: 700, height: 175 })
     const tall = rasterSize({ widthPx: 100, heightPx: 9000 }, { width: 100, height: 9000 }, true)
     expect(Math.max(tall.width, tall.height)).toBeLessThanOrEqual(MAX_RASTER_DIM_PX)
+  })
+})
+
+describe('a vector shown larger than its own size', () => {
+  const doc = { widthPx: 100, heightPx: 50 }
+  const intrinsic = { width: 100, height: 50 }
+
+  it('is drawn for the width the document shows it at, not stretched from its own', () => {
+    expect(rasterSize(shownDocSize(doc, 600, 620), intrinsic, true)).toEqual({
+      width: 1200,
+      height: 600,
+    })
+  })
+
+  it('is drawn for no more than the column, and never below its own size', () => {
+    expect(shownDocSize(doc, 5000, 620)).toEqual({ widthPx: 620, heightPx: 310 })
+    expect(shownDocSize(doc, 40, 620)).toBe(doc)
+    expect(shownDocSize(doc, undefined, 620)).toBe(doc)
+    const huge = rasterSize(shownDocSize({ widthPx: 10, heightPx: 900 }, 620, 620), intrinsic, true)
+    expect(Math.max(huge.width, huge.height)).toBeLessThanOrEqual(MAX_RASTER_DIM_PX)
+  })
+
+  it('leaves a bitmap at its own pixels', () => {
+    expect(rasterSize(shownDocSize(doc, 600, 620), intrinsic, false)).toEqual(intrinsic)
   })
 })
 

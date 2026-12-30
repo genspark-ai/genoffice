@@ -741,8 +741,6 @@ export const es = {
   appVisualHintEdit:
     'Arrastre para mover · controladores para cambiar el tamaño · doble clic para editar',
   appVisualHint: 'Arrastre para mover · controladores para cambiar el tamaño',
-  appVisualHintImage:
-    'Arrastre para mover · controladores para cambiar el tamaño · doble clic para ver',
   appDeleteVisualTitle: 'Eliminar este objeto',
   appDrawingObject: 'Objeto de dibujo',
   appImageLoadFailed: 'No se puede cargar la imagen.',
@@ -1473,7 +1471,7 @@ export const es = {
   appTableStyleLight1: 'Claro 1 (gris)',
   appTableStyleLight9: 'Claro 9 (azul)',
   appTableStyleMedium2: 'Medio 2 (azul)',
-  appTableStyleMedium4: 'Medio 4 (naranja)',
+  appTableStyleMedium3: 'Medio 3 (naranja)',
   appTableStyleMedium7: 'Medio 7 (verde)',
   appTableStyleDark2: 'Oscuro 2 (azul marino)',
   appCellStyles: 'Estilos de celda',

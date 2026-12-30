@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDocx, type TextboxDisplay } from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 /**
  * The non-editable surfaces (field / formula / picture wrappers, stray anchor
@@ -125,6 +126,8 @@ describe('field paragraphs (parse-fields)', () => {
 describe('picture paragraphs (imageMeta)', () => {
   const picture = (pPr: string) =>
     IMAGE_PARAGRAPH_XML.replace('<w:p>', `<w:p>${pPr}</w:p>`.slice(0, -6))
+  // a floating picture alone in its paragraph is the picture wrapper; one in the line is a run of a paragraph
+  const floating = (pPr: string) => picture(pPr).replace(/wp:inline/g, 'wp:anchor')
 
   it('takes style-only spacing from the chain, docDefaults for a style off the Normal chain', async () => {
     const stylesXml = stylesOf(
@@ -133,7 +136,9 @@ describe('picture paragraphs (imageMeta)', () => {
     )
     const styled = await parseDocx(
       await buildDocx({
-        bodyXml: picture('<w:pPr><w:pStyle w:val="Pic"/></w:pPr>'),
+        bodyXml:
+          floating('<w:pPr><w:pStyle w:val="Pic"/></w:pPr>') +
+          picture('<w:pPr><w:pStyle w:val="Pic"/></w:pPr>'),
         withImage: true,
         stylesXml,
       }),
@@ -144,27 +149,38 @@ describe('picture paragraphs (imageMeta)', () => {
     expect(styled.blocks[0].imageParagraphSpaceAfter).toBe(160)
     // the style's indent stays off the model: direct w:ind only
     expect(styled.blocks[0].imageParagraphIndentLeft).toBeUndefined()
+    expect(lonePictureOf(styled.blocks[1])).toBeDefined()
+    expect(styled.blocks[1].styleId).toBe('Pic')
+    expect(styled.blocks[1].format?.effective?.spacing).toMatchObject({ before: 120, after: 160 })
+    expect(styled.blocks[1].format?.indentLeft).toBeUndefined()
     const unstyled = await parseDocx(
       await buildDocx({ bodyXml: picture(''), withImage: true, stylesXml }),
     )
-    expect(unstyled.blocks[0].imageParagraphSpaceAfter).toBe(200)
-    expect(unstyled.blocks[0].imageParagraphSpaceBefore).toBe(0)
+    expect(lonePictureOf(unstyled.blocks[0])).toBeDefined()
+    expect(unstyled.blocks[0].format?.effective?.spacing).toMatchObject({ before: 0, after: 200 })
   })
 
   it('carries HTML auto spacing as a flag', async () => {
+    const pPr =
+      '<w:pPr><w:spacing w:beforeAutospacing="1" w:afterAutospacing="1" w:before="100"/></w:pPr>'
     const doc = await parseDocx(
       await buildDocx({
-        bodyXml: picture(
-          '<w:pPr><w:spacing w:beforeAutospacing="1" w:afterAutospacing="1" w:before="100"/></w:pPr>',
-        ),
+        bodyXml: floating(pPr) + picture(pPr),
         withImage: true,
         stylesXml: stylesOf(''),
       }),
     )
     expect(doc.blocks[0]).toMatchObject({
+      type: 'image',
       imageParagraphSpaceBefore: 100,
       imageParagraphSpaceBeforeAuto: true,
       imageParagraphSpaceAfterAuto: true,
+    })
+    expect(lonePictureOf(doc.blocks[1])).toBeDefined()
+    expect(doc.blocks[1].format).toMatchObject({
+      spaceBefore: 100,
+      spaceBeforeAuto: true,
+      spaceAfterAuto: true,
     })
   })
 
@@ -173,17 +189,18 @@ describe('picture paragraphs (imageMeta)', () => {
       '<w:style w:type="paragraph" w:styleId="Pic"><w:name w:val="Pic"/>' +
         '<w:rPr><w:rFonts w:ascii="Book Antiqua"/><w:sz w:val="20"/></w:rPr></w:style>',
     )
+    const pPr =
+      '<w:pPr><w:pStyle w:val="Pic"/><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="24"/></w:rPr></w:pPr>'
     const doc = await parseDocx(
-      await buildDocx({
-        bodyXml: picture(
-          '<w:pPr><w:pStyle w:val="Pic"/><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="24"/></w:rPr></w:pPr>',
-        ),
-        withImage: true,
-        stylesXml,
-      }),
+      await buildDocx({ bodyXml: floating(pPr) + picture(pPr), withImage: true, stylesXml }),
     )
+    expect(doc.blocks[0].type).toBe('image')
     expect(doc.blocks[0].imageMarkFont).toBe('Book Antiqua')
     expect(doc.blocks[0].imageMarkSizeHalfPoints).toBe(20)
+    expect(lonePictureOf(doc.blocks[1])).toMatchObject({
+      lineFont: 'Book Antiqua',
+      lineSizeHalfPoints: 20,
+    })
   })
 })
 

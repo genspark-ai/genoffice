@@ -139,6 +139,13 @@ import { PresenterView } from './components/PresenterView'
 import { CustomShowDialog } from './components/CustomShowDialog'
 import { PrintDialog } from './components/PrintDialog'
 import { ExportVideoDialog } from './components/ExportVideoDialog'
+import { NarrationDialog, type NarrationDialogMode } from './components/NarrationDialog'
+import { NarrationPane } from './components/NarrationPane'
+import { FilmDialog } from './components/FilmDialog'
+import type { Film } from './film/generate'
+import { forgetNarrationPlan } from './narration/generate'
+import { forgetVideoQuestions } from './narration/questions'
+import { useNarration } from './narration/use-narration'
 import { isModalOpen, openFindPanel } from './modal-open'
 import { createIdRenewal } from './renewed-ids'
 import { FindReplaceDialog } from './components/FindReplaceDialog'
@@ -304,7 +311,7 @@ import { bytesToBase64 } from './insert-actions'
 import { classifyDroppedFile, fileExt } from '../shared/media-kinds'
 import * as animationActions from './animation-actions'
 import type { AnimSequence } from './animation-actions'
-import { canvasMotionPathOf, type PathDrawKind } from './motion-path-edit'
+import { canvasMotionPathsOf, type PathDrawKind } from './motion-path-edit'
 import * as showActions from './show-actions'
 import * as slideActions from './slide-actions'
 import * as zoomActions from './zoom-actions'
@@ -318,6 +325,7 @@ import * as arrangeActions from './arrange-actions'
 import * as tableActions from './table-actions'
 import { canMergeRange, cellsInRange, wholeTable, type TableRange } from './table-range'
 import { pickTakesFill, recolorPickOp, type ChartSelection } from './chart-pick'
+import { chartSchemeKey, pictureStyleKey, readTextMarks } from './menu-marks'
 import * as styleActions from './style-actions'
 import * as effectsActions from './effects-actions'
 import { accentColors } from './effect-presets'
@@ -347,7 +355,6 @@ import { notesMathOf } from './notes-math'
 import { NotesText } from './components/NotesText'
 import type { NotesMath } from '../shared/notes-math'
 import { buildCtxItems } from './context-menu-items'
-import { viewablePicture } from './dblclick-action'
 import { isMac, nextSelection } from './platform-modifiers'
 import * as placeholderNav from './placeholder-nav'
 
@@ -720,7 +727,10 @@ export function App() {
     fromCentre: boolean
   } | null>(null)
   const [animTabOpen, setAnimTabOpen] = useState(false)
-  const onRibbonTab = useCallback((tab: string) => setAnimTabOpen(tab === 'animations'), [])
+  const onRibbonTab = useCallback((tab: string) => {
+    setAnimTabOpen(tab === 'animations')
+    setNarrTabOpen(tab === 'narrate')
+  }, [])
   /** Animation pane selection, the row the timing controls bind to last */
   const [selAnims, setSelAnims] = useState<number[]>([])
   const selAnim = selAnims.at(-1) ?? -1
@@ -852,6 +862,21 @@ export function App() {
   const [comments, setComments] = useState<SlideComment[]>([])
   const [showComments, setShowComments] = useState(false)
   const [showSelPane, setShowSelPane] = useState(false)
+  const [showNarrPane, setShowNarrPane] = useState(false)
+  const [narrDlg, setNarrDlg] = useState<NarrationDialogMode | null>(null)
+  const [narrTabOpen, setNarrTabOpen] = useState(false)
+  const [videoTabRequest, setVideoTabRequest] = useState(0)
+  const [filmDlgOpen, setFilmDlgOpen] = useState(false)
+  /** The short film made of the open deck this session */
+  const [film, setFilm] = useState<Film | null>(null)
+  const generateNarratedVideo = useCallback(() => {
+    window.slidesApi.reportVideoGenerate('narrated')
+    setNarrDlg({})
+  }, [])
+  const generateShortFilm = useCallback(() => {
+    window.slidesApi.reportVideoGenerate('film')
+    setFilmDlgOpen(true)
+  }, [])
   const [objectRows, setObjectRows] = useState<SlideObjectRow[]>([])
   const [commentsFocusNonce, setCommentsFocusNonce] = useState(0)
   /** Notes/comments must be re-fetched after undo/redo (they're not in RenderSlide) */
@@ -1201,6 +1226,10 @@ export function App() {
       setInkTool('select')
       setUngroupedSets([])
       setAiPanelKey((k) => k + 1)
+      setFilm(null)
+      setFilmDlgOpen(false)
+      forgetVideoQuestions()
+      forgetNarrationPlan()
       // Queue anchors belong to the deck that was open; another file invalidates them all
       setEditQueue([])
       setAskState(null)
@@ -1364,6 +1393,17 @@ export function App() {
   }, [autoSave, path, editing, editingCell, smartArtInline, save])
 
   const saveAs = useCallback(() => fileActions.saveAs(() => ctxRef.current), [])
+
+  /**
+   * A Save the user asked for: a write the file or its folder refuses goes on
+   * to Save As (not from the master views, which have no Save As). Autosave
+   * and the close guard stay on `save` and only report.
+   */
+  const saveByUser = useCallback(async (): Promise<void> => {
+    fileActions.takeRefusedSave()
+    if ((await save()) || !fileActions.takeRefusedSave()) return
+    if (!ctxRef.current.masterItems) await saveAs()
+  }, [save, saveAs])
   const nameWithAi = useCallback(() => fileActions.nameWithAi(() => ctxRef.current), [])
   const exportImages = useCallback(
     (format: 'png' | 'jpg' = 'png') => fileActions.exportImages(ctxRef.current, format),
@@ -2343,6 +2383,8 @@ export function App() {
     [setSelectedIds],
   )
 
+  const pickMotionPath = useCallback((row: number) => selectAnimRows([row]), [selectAnimRows])
+
   // Effect Options > Sequence: how the next effect applied to a text shape is laid out
   const [animSequence, setAnimSequence] = useState<AnimSequence>('asOne')
   // Preview > AutoPreview: play an effect when it is applied (PowerPoint has it on)
@@ -2413,13 +2455,12 @@ export function App() {
     [animations, selAnims],
   )
 
-  // the path of the effect the Animations tab is on is drawn on the slide while that tab or the pane is open
-  const timingAnim = timingIdx >= 0 ? animations[timingIdx] : undefined
-  const canvasMotionPath = useMemo(
-    () => canvasMotionPathOf(timingAnim, timingIdx, animTabOpen || showAnimPane, pathEdit),
-    [timingAnim, timingIdx, animTabOpen, showAnimPane, pathEdit],
+  // the slide's motion paths are drawn on it while the Animations tab or the pane is open
+  const canvasMotionPaths = useMemo(
+    () => canvasMotionPathsOf(animations, timingIdx, animTabOpen || showAnimPane, pathEdit),
+    [animations, timingIdx, animTabOpen, showAnimPane, pathEdit],
   )
-  const pathEditing = !!canvasMotionPath?.editing
+  const pathEditing = canvasMotionPaths.some((p) => p.editing)
   useEffect(() => {
     if (!pathEditing) setPathEdit(null)
   }, [pathEditing])
@@ -2485,10 +2526,20 @@ export function App() {
         setShowFormat(false)
         setShowBgFormat(false)
         setShowComments(false)
+        setShowNarrPane(false)
       }
       return !v
     })
   }, [])
+
+  const narration = useNarration({
+    slides,
+    current,
+    active: hasDoc && (showNarrPane || narrTabOpen || !!narrDlg || videoDlgOpen),
+    applyDeck,
+    aiSettings,
+    flush: flushNotes,
+  })
 
   /** Open the format-background pane (Design tab button / canvas context menu) */
   const openBgFormat = useCallback(() => {
@@ -2496,6 +2547,7 @@ export function App() {
     setShowFormat(false)
     setShowAnimPane(false)
     setShowComments(false)
+    setShowNarrPane(false)
   }, [])
 
   /** Open the format pane (Home ribbon toggle / element context menu); never auto-opens on selection */
@@ -2504,6 +2556,7 @@ export function App() {
     setShowBgFormat(false)
     setShowAnimPane(false)
     setShowComments(false)
+    setShowNarrPane(false)
     if (section) setFormatSection((cur) => ({ section, nonce: (cur?.nonce ?? 0) + 1 }))
   }, [])
 
@@ -2750,6 +2803,7 @@ export function App() {
     setShowFormat(false)
     setShowBgFormat(false)
     setShowAnimPane(false)
+    setShowNarrPane(false)
     if (focus) setCommentsFocusNonce((n) => n + 1)
   }, [])
 
@@ -2884,7 +2938,15 @@ export function App() {
   const reuseOpen = !!reuseSource
   useEffect(() => {
     if (!reuseOpen) return
-    if (!hasDoc || showFormat || showBgFormat || showAnimPane || showComments || showSelPane)
+    if (
+      !hasDoc ||
+      showFormat ||
+      showBgFormat ||
+      showAnimPane ||
+      showComments ||
+      showSelPane ||
+      showNarrPane
+    )
       closeReusePane()
   }, [
     reuseOpen,
@@ -2894,13 +2956,33 @@ export function App() {
     showAnimPane,
     showComments,
     showSelPane,
+    showNarrPane,
     closeReusePane,
   ])
   const otherPaneOpen =
-    reuseOpen || showFormat || showBgFormat || showAnimPane || showComments || showSelPane
+    reuseOpen ||
+    showFormat ||
+    showBgFormat ||
+    showAnimPane ||
+    showComments ||
+    showSelPane ||
+    showNarrPane
   useEffect(() => {
     if (otherPaneOpen || !hasDoc) setThesaurus(null)
   }, [otherPaneOpen, hasDoc])
+
+  const toggleNarrPane = useCallback(() => {
+    setShowNarrPane((v) => {
+      if (!v) {
+        setShowFormat(false)
+        setShowBgFormat(false)
+        setShowAnimPane(false)
+        setShowComments(false)
+        setShowSelPane(false)
+      }
+      return !v
+    })
+  }, [])
 
   const toggleSelPane = useCallback(() => {
     setShowSelPane((v) => {
@@ -2909,6 +2991,7 @@ export function App() {
         setShowBgFormat(false)
         setShowAnimPane(false)
         setShowComments(false)
+        setShowNarrPane(false)
       }
       return !v
     })
@@ -3341,17 +3424,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [viewImage])
   useEscOverlay(!!mediaPlay || !!viewImage || !!drawKind || viewMode === 'reading')
-  // what the format pane showed before a double-click's first press selected anything
-  const paneSubject = useRef<string | null>(null)
-  const paneSubjectAtPress = useRef<string | null>(null)
-  paneSubject.current = showFormat && selectedIds.length === 1 ? selectedIds[0]! : null
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (e.detail <= 1) paneSubjectAtPress.current = paneSubject.current
-    }
-    window.addEventListener('mousedown', onDown, true)
-    return () => window.removeEventListener('mousedown', onDown, true)
-  }, [])
   const overlayOpen = useEscOverlayOpen()
   const notesAutocorrectRef = useFieldAutocorrect()
   const thesaurusPane = thesaurus && (
@@ -3884,6 +3956,9 @@ export function App() {
       sourceId: pic.sourceId,
       ...(pic.dataUrl ? { url: pic.dataUrl } : {}),
       ...(pic.lum ? { lum: pic.lum } : {}),
+      ...(pic.duotone ? { duotone: pic.duotone } : {}),
+      ...(pic.biLevel != null ? { biLevel: pic.biLevel } : {}),
+      styleKey: pictureStyleKey(pic, slide?.scale ?? 1),
       ...(pic.opacity != null ? { opacity: pic.opacity } : {}),
       ...(pic.imgEffects ? { imgEffects: pic.imgEffects } : {}),
       cropped: enteredGroupId
@@ -4454,12 +4529,13 @@ export function App() {
 
   const getActionCtx = () => ctxRef.current
   const textBody = readTextBody(ctxRef.current)
+  const textMarks = readTextMarks(ctxRef.current)
 
   // Menu commands. Cut/copy/paste dispatch by context: text mode goes back to the native clipboard, canvas mode uses the element clipboard
   const commandHostRef = useRef<CommandHost>(null as unknown as CommandHost)
   commandHostRef.current = {
     open: () => void openDialog(),
-    save: () => void save(),
+    save: () => void saveByUser(),
     saveAs: () => void saveAs(),
     nameWithAi: () => void nameWithAi(),
     exportPdf: () => void exportPdf(),
@@ -4584,6 +4660,7 @@ export function App() {
       setShowAnimPane(false)
       setShowComments(false)
       setShowSelPane(false)
+      setShowNarrPane(false)
       if (reuseOpenRef.current) closeReusePane()
       setThesaurus((open) => ({ word, seq: (open?.seq ?? 0) + 1 }))
     },
@@ -4643,6 +4720,7 @@ export function App() {
         setShowAnimPane(false)
         setShowComments(false)
         setShowSelPane(false)
+        setShowNarrPane(false)
         setReuseSource(source)
       }),
   }
@@ -4826,7 +4904,7 @@ export function App() {
         autoSave={autoSave}
         onAutoSaveChange={setAutoSave}
         onOpen={() => void openDialog()}
-        onSave={() => void save()}
+        onSave={() => void saveByUser()}
         onUndo={() => void undo()}
         onRedo={() => void redo()}
         onSaveAs={() => void saveAs()}
@@ -4861,6 +4939,7 @@ export function App() {
             if (!v) {
               setShowAnimPane(false)
               setShowBgFormat(false)
+              setShowNarrPane(false)
             }
             return !v
           })
@@ -4951,7 +5030,7 @@ export function App() {
         onAnimPathLocked={setAnimPathLocked}
         onDrawMotionPath={canDrawPath ? startPathDraw : undefined}
         pathDrawing={pathDraw?.kind ?? null}
-        animPathEditing={!!canvasMotionPath?.editing}
+        animPathEditing={pathEditing}
         onAnimEditPath={() => setPathEdit((on) => (on === timingIdx ? null : timingIdx))}
         onActiveTab={onRibbonTab}
         onAnimTiming={patchAnimTiming}
@@ -4969,6 +5048,11 @@ export function App() {
         onRehearse={startRehearseShow}
         onRecord={startRecordShow}
         onClearNarration={clearNarration}
+        narration={narration}
+        narrPaneOpen={showNarrPane}
+        onToggleNarrPane={toggleNarrPane}
+        onNarrGenerate={generateNarratedVideo}
+        onFilm={generateShortFilm}
         currentHidden={!!slide?.hidden}
         onToggleHidden={() => void toggleHidden()}
         inkTool={inkTool}
@@ -5034,10 +5118,12 @@ export function App() {
             : undefined
         }
         tabRequest={contextTabRequest}
+        videoTabRequest={videoTabRequest}
         contextElementId={selectedNode?.sourceId}
         contextSlideIndex={current}
         contextChartStyle={contextChartStyle}
         chartColorSchemes={chartColorSchemes}
+        chartScheme={chartSchemeKey(selectedChartData, chartColorSchemes)}
         contextPictureCanCutout={contextPictureCanCutout}
         contextPictureStroke={contextPictureStroke}
         onPictureStroke={afterActiveEdit(getActionCtx, (stroke) => {
@@ -5203,7 +5289,7 @@ export function App() {
           setTransparentPick(contextPicture.sourceId)
           setStatus(t('appStatusTransparentPick'))
         }}
-        onPictureOptions={() => openFormat('size')}
+        onPictureOptions={openFormat}
         onPictureCompress={hasDoc ? () => setCompressOpen(true) : undefined}
         pictureFillSelected={compressTargets.length > pictureTargets.length}
         pictureEffectHost={pictureEffectHost}
@@ -5278,6 +5364,7 @@ export function App() {
         tableInfo={tableInfo}
         tableGridlines={tableGridlines}
         textBody={textBody}
+        textMarks={textMarks}
         canConvertSmartArt={!!convertSource(ctxRef.current)}
         viewScale={slide?.scale ?? 1}
         onTableSize={(axis, px) => void tableActions.sizeTarget(ctxRef.current, axis, px)}
@@ -5317,6 +5404,8 @@ export function App() {
                 current={current}
                 selectedIds={selectedIds}
                 deckEmpty={deckEmpty}
+                onNarrate={generateNarratedVideo}
+                onFilm={generateShortFilm}
                 images={images}
                 applySlide={applySlide}
                 applyDeck={applyDeck}
@@ -5792,15 +5881,9 @@ export function App() {
                                 void insertActions.openEmbeddedObject(ctxRef.current, id)
                               }
                               onEditSmartArt={openSmartArtText}
-                              onOpenContextTab={(tab, formatPane, sourceId) => {
-                                // as in WPS: double-clicking a picture whose pane is already open shows it large
-                                const pic =
-                                  formatPane && sourceId && paneSubjectAtPress.current === sourceId
-                                    ? viewablePicture(ctxRef.current.findNodeCtx(sourceId)?.node)
-                                    : null
+                              onOpenContextTab={(tab, formatPane) => {
                                 openContextTab(tab)
                                 if (formatPane) openFormat()
-                                if (pic) setViewImage(pic)
                               }}
                               onContextMenu={onCanvasContextMenu}
                               onMarqueeSelect={setSelectedIds}
@@ -5822,8 +5905,9 @@ export function App() {
                               onAdjust={onAdjust}
                               editPoints={editPointsTarget}
                               onEditPoints={commitEditPoints}
-                              motionPath={canvasMotionPath}
+                              motionPaths={canvasMotionPaths}
                               onMotionPath={reshapeAnimMotionPath}
+                              onMotionPathPick={pickMotionPath}
                               onMotionPathMenu={(rows, x, y) =>
                                 setCtxMenu({
                                   kind: 'pathPoint',
@@ -6299,6 +6383,22 @@ export function App() {
                         if (sourceId && chartPick) setChartPick({ ...chartPick, sourceId })
                       })
                     }
+                  />
+                ) : showNarrPane ? (
+                  <NarrationPane
+                    slideIndex={current}
+                    narration={narration}
+                    selectedIds={selectedIds}
+                    nameOf={(id) => objectRows.find((r) => r.sourceId === id)?.name ?? ''}
+                    canWrite={!!aiSettings}
+                    onSelect={(ids) => {
+                      setEditing(null)
+                      setEditingCell(null)
+                      setEnteredGroupId(null)
+                      setSelectedIds(ids)
+                    }}
+                    onWrite={() => setNarrDlg({ slide: current })}
+                    onCollapse={() => setShowNarrPane(false)}
                   />
                 ) : showAnimPane ? (
                   <AnimationPane
@@ -6933,9 +7033,41 @@ export function App() {
         />
       )}
 
+      {narrDlg && (
+        <NarrationDialog
+          mode={narrDlg}
+          slides={slides}
+          aiSettings={aiSettings}
+          narration={narration}
+          onDone={() => {
+            setNarrDlg(null)
+            // one slide written from the script pane leaves the ribbon where it is
+            if (narrDlg.slide == null) setVideoTabRequest((n) => n + 1)
+            if (!showNarrPane) toggleNarrPane()
+          }}
+          onClose={() => setNarrDlg(null)}
+        />
+      )}
+
+      {filmDlgOpen && (
+        <FilmDialog
+          film={film}
+          slides={slides}
+          images={images}
+          aiSettings={aiSettings}
+          narration={narration}
+          onFilm={setFilm}
+          runExport={(made, pictures, height, onProgress, signal) =>
+            fileActions.exportFilmFile(ctxRef.current, made, pictures, height, onProgress, signal)
+          }
+          onClose={() => setFilmDlgOpen(false)}
+        />
+      )}
+
       {videoDlgOpen && (
         <ExportVideoDialog
           slideCount={slides.length}
+          narration={narration.prefs}
           run={(opts, onProgress, signal) =>
             fileActions.exportVideoFile(ctxRef.current, opts, onProgress, signal)
           }

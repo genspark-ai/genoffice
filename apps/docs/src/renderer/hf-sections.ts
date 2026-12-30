@@ -224,6 +224,20 @@ export function withHfPictureEdits(
   return out
 }
 
+const watermarksMemo = new WeakMap<HfImage[], HfImage[]>()
+
+/** what is drawn with the strip: a design that took it leaves only the watermark of the part */
+function hfShownImages(
+  images: HfImage[] | undefined,
+  value: HeaderFooter | null | undefined,
+): HfImage[] | undefined {
+  if (!images || !value?.replaces) return withHfPictureEdits(images, value)
+  let marks = watermarksMemo.get(images)
+  if (!marks)
+    watermarksMemo.set(images, (marks = images.filter((img) => img.watermark || img.wordArt)))
+  return withHfPictureEdits(marks, value)
+}
+
 /** the section's own strip; undefined = it has none and inherits */
 export function ownHf(
   state: HfSectionState,
@@ -243,12 +257,12 @@ export function ownHf(
       ? docImages(state.parsed, kind, variant)
       : undefined
   const own = sec ? state.edits[editKey(sec.lastBlockIndex, kind, variant)] : undefined
-  if (own) return { value: own, images: withHfPictureEdits(images, own) }
+  if (own) return { value: own, images: hfShownImages(images, own) }
   if (rId) {
     const shared = pendingForRef(state, kind, variant, rId)
     return {
       value: shared ?? hfFromPart(parts?.[rId]),
-      images: withHfPictureEdits(images, shared),
+      images: hfShownImages(images, shared),
     }
   }
   // a lone section carries the document-level parse (no reference to look up)
@@ -326,6 +340,7 @@ export function withHfEdit(
  */
 export function hfTextCommit(prev: HeaderFooter | undefined, next: HeaderFooter): HeaderFooter {
   const { pictureOnly: _textKept, ...rest } = next
+  if (next.replaces && !prev?.replaces) return rest
   const pictureEdits = prev?.pictureEdits ?? next.pictureEdits
   const pictureLinks = prev?.pictureLinks ?? next.pictureLinks
   const pictureHyperlinks = prev?.pictureHyperlinks ?? next.pictureHyperlinks
@@ -337,6 +352,8 @@ export function hfTextCommit(prev: HeaderFooter | undefined, next: HeaderFooter)
       : undefined
   return {
     ...rest,
+    // until it is saved, what the design took away stays away
+    ...(prev?.replaces ? { replaces: true as const } : {}),
     ...(pictureEdits ? { pictureEdits } : {}),
     ...(pictureLinks ? { pictureLinks } : {}),
     ...(pictureHyperlinks ? { pictureHyperlinks } : {}),
@@ -387,6 +404,7 @@ export function hfPictureLinkRows(state: HfSectionState): HfPictureLinkRow[] {
         const pending =
           state.edits[editKey(sec.lastBlockIndex, kind, variant)] ??
           pendingForRef(state, kind, variant, rId)
+        if (pending?.replaces) continue
         const rewritten = pending && !pending.pictureOnly && !pending.keepContent
         for (const picture of linked) {
           const { docPr } = picture

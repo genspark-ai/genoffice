@@ -58,7 +58,7 @@ import {
   getFontsEpoch,
 } from './konva-adapter'
 import { ChartBody } from './ChartBody'
-import { needsTextFrameHitArea } from './text-hit-area'
+import { isHollowFrame, needsTextFrameHitArea } from './text-hit-area'
 import { warpGlyphs, tiltGlyphs, textTilt, measureGlyph } from './text-warp'
 
 /** document content: the shaded edge of bevelled text, the same in both UI themes */
@@ -522,8 +522,15 @@ export const NodeBody = React.memo(function NodeBody({
 
   // shape / text
   const shape = node as ShapeRenderNode
-  const fillProps = fillToKonva(shape.fill, box.w, box.h, images, { x: box.x, y: box.y })
-  const strokeProps = strokeToKonva(shape.stroke, { w: box.w, h: box.h })
+  // Konva hit-tests a fully transparent fill like any other: a hollow frame goes without one
+  const hollow = isHollowFrame(shape)
+  const fillProps = hollow
+    ? {}
+    : fillToKonva(shape.fill, box.w, box.h, images, { x: box.x, y: box.y })
+  const outlineProps = strokeToKonva(shape.stroke, { w: box.w, h: box.h })
+  const strokeProps = hollow
+    ? { ...outlineProps, hitStrokeWidth: Math.max(outlineProps.strokeWidth ?? 1, 12) }
+    : outlineProps
   const glowOv = shapeGlow(shape)
   const glowUnder = glowOv && (
     <KImage

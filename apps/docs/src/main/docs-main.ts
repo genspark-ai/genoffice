@@ -85,6 +85,7 @@ import {
   readLegacyImportSkip,
   writeLegacyImportSkip,
   tileWindows,
+  paintThemeSurfaceWhileLoading,
 } from '@genoffice/electron-utils'
 import { isOpenableLinkSource } from '@genoffice/electron-utils/program-files'
 import {
@@ -176,7 +177,6 @@ import type {
   OpenDocxResult,
   OrganizerFileResult,
   LinkSourceClaim,
-  LinkPictureMime,
   LinkSourceResult,
   PickDocxResult,
   PickLinkFileResult,
@@ -187,6 +187,7 @@ import type {
   TemplateEntry,
   TemplatePreviewRect,
 } from '../shared/ipc'
+import { PICTURE_FILE_MIME, pictureFileMime } from '../shared/picture-files'
 import {
   ATTACHMENT_IMAGE_EXTS,
   MARKDOWN_MEDIA_DIR_TOKEN,
@@ -8065,22 +8066,6 @@ async function loadDocx(
 
 // ---- IPC ----
 
-const IMAGE_MIME: Record<string, 'image/png' | 'image/jpeg' | 'image/gif'> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-}
-
-/** what a linked picture is read from: the renderer draws the last four again as PNG */
-const LINK_PICTURE_MIME: Record<string, LinkPictureMime> = {
-  ...IMAGE_MIME,
-  bmp: 'image/bmp',
-  webp: 'image/webp',
-  tif: 'image/tiff',
-  tiff: 'image/tiff',
-}
-
 // ---- chat attachments: local files parsed for the agent ----
 
 const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024
@@ -8533,11 +8518,15 @@ export function registerAiIpc(): void {
   )
 
   ipcMain.handle('ai:search-test', (_event, input: unknown) => {
-    const { provider, apiKey } = (input ?? {}) as { provider?: AiSearchProviderId; apiKey?: string }
+    const { provider, apiKey, baseUrl } = (input ?? {}) as {
+      provider?: AiSearchProviderId
+      apiKey?: string
+      baseUrl?: string
+    }
     if (!provider || provider === 'genspark') {
       return hasGskAuth() ? { ok: true } : { ok: false, error: tm('errGskNotLoggedIn') }
     }
-    return testSearchProvider(provider, String(apiKey ?? ''))
+    return testSearchProvider(provider, String(apiKey ?? ''), String(baseUrl ?? ''))
   })
 
   // settings-UI connection test for the media provider (genspark = the gsk login state)
@@ -9481,16 +9470,15 @@ export function registerDocsIpc(): void {
   ipcMain.handle('docs:pick-image', async (event) => {
     const result = await openDialog(event, {
       title: tm('dlgInsertImage'),
-      filters: [{ name: tm('filterImages'), extensions: ['png', 'jpg', 'jpeg', 'gif'] }],
+      filters: [{ name: tm('filterImages'), extensions: Object.keys(PICTURE_FILE_MIME) }],
       properties: ['openFile'],
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const filePath = result.filePaths[0]
-    const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
-    const mime = IMAGE_MIME[ext]
-    if (!mime) return null
+    const mime = pictureFileMime(filePath)
     return {
-      base64: readFileSync(filePath).toString('base64'),
+      // a file picked past the filter is not read; the renderer says it is no picture
+      base64: mime ? readFileSync(filePath).toString('base64') : '',
       mime,
       name: basename(filePath),
       path: filePath,
@@ -9510,7 +9498,7 @@ export function registerDocsIpc(): void {
         if ((await stat(filePath)).size > MAX_OPEN_BYTES) return { ok: false, reason: 'tooLarge' }
         const name = basename(filePath)
         if (kind === 'picture') {
-          const mime = LINK_PICTURE_MIME[filePath.split('.').pop()?.toLowerCase() ?? '']
+          const mime = pictureFileMime(filePath)
           if (!mime) return { ok: false, reason: 'unsupported' }
           const base64 = (await readFile(filePath)).toString('base64')
           return { ok: true, kind, name, base64, mime }
@@ -9571,7 +9559,7 @@ export function registerDocsIpc(): void {
   ipcMain.handle('docs:pick-link-file', async (event, pictures): Promise<PickLinkFileResult> => {
     const result = await openDialog(event, {
       ...(pictures === true
-        ? { filters: [{ name: tm('filterImages'), extensions: Object.keys(LINK_PICTURE_MIME) }] }
+        ? { filters: [{ name: tm('filterImages'), extensions: Object.keys(PICTURE_FILE_MIME) }] }
         : {}),
       properties: ['openFile'],
     })
@@ -11342,6 +11330,7 @@ export function createDocsView(openPath?: string): WebContentsView {
       backgroundThrottling: false,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
 
   if (openPath) pendingWindowOpens.set(view.webContents.id, openPath)
 

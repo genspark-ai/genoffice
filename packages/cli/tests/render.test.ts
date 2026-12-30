@@ -15,6 +15,20 @@ function fakeApp(dir: string, pdf: string): string {
 }
 
 describe('genoffice render', () => {
+  it('renders a whiteboard through the app export', async () => {
+    const dir = tempDir()
+    const board = join(dir, 'flow.board')
+    expect((await run(['create', '--type', 'whiteboard', '--out', board])).code).toBe(0)
+    const pdf = writeMinimalPdf(join(dir, 'export.pdf'))
+    const shots = join(dir, 'shots')
+    const r = await run(['render', board, '--out', shots, '--json'], {
+      env: { ...process.env, GENOFFICE_APP_BIN: fakeApp(dir, pdf) },
+    })
+    expect(r.code).toBe(0)
+    expect(r.json().detail.files[0].path).toBe(join(shots, 'flow-01.png'))
+    expect(existsSync(join(shots, 'flow-01.png'))).toBe(true)
+  })
+
   it('rasterizes a PDF directly, one PNG per page, 1-based names and --page', async () => {
     const dir = tempDir()
     const pdf = writeMinimalPdf(join(dir, 'report.pdf'))

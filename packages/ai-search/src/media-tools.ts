@@ -15,6 +15,7 @@ import {
   cloudToolsEnabled,
   defaultAiSettings,
   generateImageWithProvider,
+  imageGenerationAvailable,
   resolveAiSettings,
   type AiSettings,
   type LegacyAiSettings,
@@ -176,6 +177,11 @@ function gskGate(settings: AiSettings, notLoggedInError: string): Gate {
   if (!hasGskAuth()) return { error: notLoggedInError }
   if (!cloudToolsEnabled(settings)) return { error: GSK_TOOLS_OFF_ERROR }
   return null
+}
+
+/** Whether a picture can be made here: an image model is set up, or the account is signed in. */
+export function canGenerateImage(settingsPath: string): boolean {
+  return imageGenerationAvailable(readAiSettingsFile(settingsPath), hasGskAuth())
 }
 
 function errorText(err: unknown): string {

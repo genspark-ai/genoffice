@@ -1447,6 +1447,113 @@ describe('paragraph direction rtl: overlay marks + patch collection', () => {
   })
 })
 
+describe('bullets of right-to-left paragraphs while editing (genoffice#3520)', () => {
+  const ARABIC = '\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645'
+  const BOX_W = 800
+  const item = (o: Partial<Paragraph> = {}): Paragraph => ({
+    runs: [{ text: ARABIC, fontSize: 18 }],
+    bullet: { type: 'char', char: '\u2022' },
+    marL: 342900,
+    indent: -342900,
+    ...o,
+  })
+
+  function edit(paragraphs: Paragraph[]) {
+    const { lines } = layout(paragraphs, BOX_W)
+    const div = document.createElement('div')
+    document.body.appendChild(div)
+    populateEditorDom(div, lines, 0, BOX_W)
+    const starts = lines.filter((l) => l.paraStart !== false)
+    const blocks = Array.from(div.children) as HTMLElement[]
+    return { div, blocks, starts }
+  }
+
+  /** Where the editor puts the bullet box and the text, from the paragraph's start edge (px) */
+  const placed = (p: HTMLElement) => {
+    const marL = parseFloat(p.style.marginInlineStart) || 0
+    const hang = parseFloat(p.style.getPropertyValue('--bullet-hang'))
+    const width = parseFloat(p.style.getPropertyValue('--bullet-w'))
+    return { bullet: marL - hang, text: marL - hang + width }
+  }
+
+  /** The same two distances as the canvas lays the first line out */
+  const drawn = (line: ReturnType<typeof layout>['lines'][number], rtl: boolean) => {
+    const bullet = line.runs.find((r) => r.isBullet)!
+    const text = line.runs.filter((r) => !r.isBullet)
+    if (!rtl) return { bullet: bullet.x, text: Math.min(...text.map((r) => r.x)) }
+    return {
+      bullet: BOX_W - (bullet.x + bullet.widthPx),
+      text: BOX_W - Math.max(...text.map((r) => r.x + r.widthPx)),
+    }
+  }
+
+  const expectPlacedAsDrawn = (p: HTMLElement, line: Parameters<typeof drawn>[0], rtl: boolean) => {
+    const a = placed(p)
+    const b = drawn(line, rtl)
+    expect(a.bullet).toBeCloseTo(b.bullet, 3)
+    expect(a.text).toBeCloseTo(b.text, 3)
+  }
+
+  it('a bulleted Arabic paragraph shows its bullet, hanging from the right as on the canvas', () => {
+    const { div, blocks, starts } = edit([item()])
+    const p = blocks[0]!
+    expect(starts[0]!.rtl).toBe(true)
+    expect(p.dataset.bulletText).toBe('\u2022')
+    expect(p.style.marginInlineStart).toBe('36px')
+    expect(p.style.marginLeft).toBe('')
+    expectPlacedAsDrawn(p, starts[0]!, true)
+    // the bullet sits right of the text
+    expect(drawn(starts[0]!, true).bullet).toBeLessThan(drawn(starts[0]!, true).text)
+    div.remove()
+  })
+
+  it('numbered Arabic paragraphs show their numbers, also one wider than its hanging indent', () => {
+    const numbered = { bullet: { type: 'number' as const } }
+    const tight = { ...numbered, marL: 95250, indent: -95250 }
+    const { div, blocks, starts } = edit([item(numbered), item(numbered), item(tight)])
+    expect(blocks.map((b) => b.dataset.bulletText)).toEqual(['1.', '2.', '3.'])
+    blocks.forEach((p, i) => expectPlacedAsDrawn(p, starts[i]!, true))
+    const wide = starts[2]!.runs.find((r) => r.isBullet)!
+    expect(parseFloat(blocks[2]!.style.getPropertyValue('--bullet-w'))).toBeCloseTo(wide.widthPx, 3)
+    div.remove()
+  })
+
+  it('a box with both directions places each paragraph by its own', () => {
+    const latin = { runs: [{ text: 'Left to right', fontSize: 18 }] }
+    const { div, blocks, starts } = edit([item(latin), item(), item({ ...latin, rtl: true })])
+    expect(blocks.map((b) => b.getAttribute('dir'))).toEqual(['auto', 'auto', 'rtl'])
+    expect(blocks.map((b) => b.dataset.bulletText)).toEqual(['\u2022', '\u2022', '\u2022'])
+    expectPlacedAsDrawn(blocks[0]!, starts[0]!, false)
+    expectPlacedAsDrawn(blocks[1]!, starts[1]!, true)
+    expectPlacedAsDrawn(blocks[2]!, starts[2]!, true)
+    div.remove()
+  })
+
+  it('an Arabic paragraph without a bullet keeps its margin on the right', () => {
+    const { div, blocks } = edit([item({ bullet: { type: 'none' }, indent: 0 })])
+    expect(blocks[0]!.style.marginInlineStart).toBe('36px')
+    expect(blocks[0]!.style.marginLeft).toBe('')
+    expect(blocks[0]!.dataset.bulletText).toBeUndefined()
+    div.remove()
+  })
+
+  it('a bullet turned on while editing an Arabic paragraph is indented from the right', () => {
+    const { div, blocks } = edit([{ runs: [{ text: ARABIC, fontSize: 18 }] }])
+    div.contentEditable = 'true'
+    div.focus()
+    const range = document.createRange()
+    range.selectNodeContents(blocks[0]!)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    expect(applySelectionParagraphFormat({ bullet: 'char' })).toBe(true)
+    expect(blocks[0]!.dataset.bulletText).toBe('\u2022')
+    expect(blocks[0]!.style.marginInlineStart).toBe('22.5px')
+    expect(blocks[0]!.style.marginLeft).toBe('')
+    div.remove()
+  })
+})
+
 describe('casing, spacing, decoration styles, offset and Asian face through the editor', () => {
   const HEAD =
     '<p:sp><p:nvSpPr><p:cNvPr id="5" name="T"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
