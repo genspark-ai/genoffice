@@ -147,9 +147,13 @@ function recolorXml(recolor: PictureRecolor): string {
         '<a:tint val="45000"/><a:satMod val="400000"/></a:schemeClr></a:duotone>'
       )
     case 'custom':
+      // More Variations maps dark pixels (including a black line-art icon's
+      // strokes) to the picked colour and light pixels to white. Keeping both
+      // stops as srgbClr preserves dark→light order in parseDuotone; a black
+      // first stop left inserted icons black (genoffice#3520 item 1).
       return (
-        `<a:duotone><a:prstClr val="black"/><a:srgbClr val="${(/^#?([0-9a-fA-F]{6})/.exec(recolor.color)?.[1] ?? '000000').toUpperCase()}">` +
-        '<a:tint val="45000"/><a:satMod val="400000"/></a:srgbClr></a:duotone>'
+        `<a:duotone><a:srgbClr val="${(/^#?([0-9a-fA-F]{6})/.exec(recolor.color)?.[1] ?? '000000').toUpperCase()}"/>` +
+        '<a:srgbClr val="FFFFFF"/></a:duotone>'
       )
     case 'light':
       return (
