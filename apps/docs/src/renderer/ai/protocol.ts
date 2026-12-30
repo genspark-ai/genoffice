@@ -351,6 +351,9 @@ function inlineAtomToHtml(node: PmNode, image?: ImageSrcMapper, refs?: ImageRefs
     // lets it keep the picture when rewriting the block
     return refs ? `<img src="${IMAGE_REF_PREFIX}${refs.block}.${refs.next++}">` : ''
   }
+  // an export writes the note too (withFootnotes); the model is not shown the mark
+  if (node.type === 'docNoteRef')
+    return image ? `<sup data-note="${node.attrs?.kind}:${node.attrs?.id}"></sup>` : ''
   if (node.type === 'docInlineMath') {
     // editor-created formulas round-trip as LaTeX; parsed-from-docx ones
     // degrade to the flat token strip (structure lost if the model rewrites)
@@ -600,6 +603,9 @@ export function serializeRangeToHtml(
       flushList()
       if (isCodeParagraph(node)) {
         parts.push(`<pre>${codeToHtml(node.content, inlineSel(i))}</pre>`)
+        // code is plain text: an export puts its note marks in a line below
+        const notes = node.content?.filter((n) => n.type === 'docNoteRef')
+        if (image && notes?.length) parts.push(`<p>${inlineToHtml(notes, undefined, image)}</p>`)
       } else if (isQuoteParagraph(node)) {
         parts.push(
           `<blockquote>${inlineToHtml(node.content, inlineSel(i), image, refs)}</blockquote>`,
