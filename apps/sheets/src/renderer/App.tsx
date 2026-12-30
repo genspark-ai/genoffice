@@ -135,6 +135,7 @@ import {
 import { FormulaExecutedStateType } from '@univerjs/engine-formula'
 import { FindReplaceController, IFindReplaceService } from '@univerjs/find-replace'
 import { SheetsSelectionsService } from '@univerjs/sheets'
+import { IDocClipboardService } from '@univerjs/docs-ui'
 import { ISheetClipboardService } from '@univerjs/sheets-ui'
 import { ILayoutService } from '@univerjs/ui'
 import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting'
@@ -705,7 +706,9 @@ import { menuHistoryTarget } from './global-shortcuts'
 import { runMenuSelectAll } from './menu-select-all'
 import {
   installEnginePicturePaste,
+  installOpenCellPaste,
   installPictureTransfer,
+  type EngineCellPaste,
   type EngineFilePaste,
 } from './picture-paste'
 import { installCellImageClear } from './cell-image-clear'
@@ -4456,6 +4459,10 @@ export function App({
       runtime.univer.__getInjector().get(ISheetClipboardService) as unknown as EngineFilePaste,
       (file) => handleInsertPictureFile(visualContext(), file),
     )
+    const disposeOpenCellPaste = installOpenCellPaste(
+      runtime.univer.__getInjector().get(IDocClipboardService) as unknown as EngineCellPaste,
+      (file) => handleInsertPictureFile(visualContext(), file),
+    )
     // Double-click on a cell picture opens the viewer instead of the editor.
     const openCellImagePreview = (row: number, column: number): boolean => {
       const state = lazyWorkbookRef.current
@@ -4822,6 +4829,7 @@ export function App({
       contentDisposable.dispose()
       disposePictureTransfer()
       disposeEnginePicturePaste()
+      disposeOpenCellPaste()
       disposeCellImagePreview()
       cellImageEditGuard.dispose()
       setCellPictureProbe(null)
