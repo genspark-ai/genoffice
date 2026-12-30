@@ -1652,3 +1652,48 @@ describe('Tab cycle and Option+arrow rotation', () => {
     for (const c of [up, line, master, table]) expect(c.onTransform).not.toHaveBeenCalled()
   })
 })
+
+describe('non-Latin keyboard layouts (#3520)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('resolves Ctrl+C / Ctrl+V by physical key under an Arabic layout', () => {
+    const ctx = makeCtx({ selectedIds: ['s1'] })
+    // Arabic keyboard: the KeyC position emits 'ؤ', KeyV emits 'ر', but e.code stays Latin.
+    const copy = new KeyboardEvent('keydown', {
+      key: 'ؤ',
+      code: 'KeyC',
+      ctrlKey: true,
+      cancelable: true,
+    })
+    handleGlobalKeydown(ctx, copy, 'Win32')
+    expect(copy.defaultPrevented).toBe(true)
+    expect(clipboardActions.copySelected).toHaveBeenCalledTimes(1)
+
+    const paste = new KeyboardEvent('keydown', {
+      key: 'ر',
+      code: 'KeyV',
+      ctrlKey: true,
+      cancelable: true,
+    })
+    handleGlobalKeydown(ctx, paste, 'Win32')
+    expect(paste.defaultPrevented).toBe(true)
+    expect(clipboardActions.pasteClipboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not turn AltGraph letters into chords', () => {
+    const e = new KeyboardEvent('keydown', {
+      key: 'c',
+      code: 'KeyC',
+      ctrlKey: true,
+      altKey: true,
+      cancelable: true,
+    })
+    // getModifierState is not populated by the constructor in jsdom; emulate AltGraph
+    vi.spyOn(e, 'getModifierState').mockReturnValue(true)
+    handleGlobalKeydown(makeCtx({ selectedIds: ['s1'] }), e, 'Win32')
+    expect(clipboardActions.copySelected).not.toHaveBeenCalled()
+  })
+})

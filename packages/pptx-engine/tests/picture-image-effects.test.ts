@@ -465,3 +465,22 @@ describe('what the picture edits leave in the file', () => {
     expect(pictureEffectBase(back)).toEqual({ path: back.layerRef, burnIn: false })
   })
 })
+
+describe('More Variations custom recolor (#3520)', () => {
+  it('maps dark pixels to the chosen colour so black icons are recoloured', async () => {
+    const { opened, ids } = await deck()
+    const r = formatPicture(opened, 0, ids[0]!, {
+      recolor: { kind: 'custom', color: '#336699' },
+    })!
+    expect(find(r.slide, r.elementId).duotone).toEqual(['#336699', '#FFFFFF'])
+    const saved = await savePptx(opened)
+    const xml = (await openPptx(saved)).archive.readText('ppt/slides/slide1.xml')!
+    expect(xml).toContain(
+      '<a:duotone><a:srgbClr val="336699"/><a:srgbClr val="FFFFFF"/></a:duotone>',
+    )
+    const again = await openPptx(saved)
+    expect(
+      (again.deck.slides[0]!.elements.find((e) => e.type === 'picture') as PictureElement).duotone,
+    ).toEqual(['#336699', '#FFFFFF'])
+  })
+})
