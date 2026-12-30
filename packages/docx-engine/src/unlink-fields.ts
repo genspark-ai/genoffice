@@ -6,7 +6,9 @@ import { scanBody } from './scan'
 import { loadDocxZip } from './zip-load'
 
 const MAIN_PART = 'word/document.xml'
-const EMPTY_RUN = /<w:r(?:\s[^>]*)?>\s*(?:<w:rPr>[\s\S]*?<\/w:rPr>|<w:rPr\/>)?\s*<\/w:r>/g
+/** a run left with nothing but its formatting; the match never leaves that run or enters one inside it */
+const EMPTY_RUN =
+  /<w:r(?:\s[^>]*)?>\s*(?:<w:rPr>[^<]*(?:<(?!\/?w:r[\s>])[^<]*)*<\/w:rPr>|<w:rPr\/>)?\s*<\/w:r>/g
 
 /** block XML without its field characters, instructions and hyperlink wrappers: the results as plain runs */
 export function unlinkFieldsXml(xml: string): string {
