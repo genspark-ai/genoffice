@@ -584,8 +584,13 @@ html.genoffice-popover-open .ribbon-tabs {
   background: var(--word-blue);
 }
 
-.ribbon-tab-file {
+/* two classes, so the later .ribbon-tab colors do not take the label over */
+.ribbon-tab.ribbon-tab-file,
+.ribbon-tab.ribbon-tab-file:hover {
   color: var(--docs-on-accent);
+}
+
+.ribbon-tab-file {
   background: var(--word-blue);
   border-radius: 4px;
   padding: 6px 16px;
