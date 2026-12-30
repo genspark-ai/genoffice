@@ -61,6 +61,25 @@ test('a picture pasted from the ribbon, the right-click menu or into an open cel
     await sheets.keyboard.press('ControlOrMeta+v')
     await expect(pictures).toHaveCount(3, { timeout: 10_000 })
     await sheets.keyboard.press('Enter')
+
+    // the ribbon's Paste again, now with a cell open: no paste event there either
+    const pasteIntoOpenCell = async (row: number): Promise<void> => {
+      await pressCell(sheets, row, 6)
+      await sheets.keyboard.press('F2')
+      await sheets.waitForTimeout(500)
+      await sheets.getByRole('button', { name: 'Paste', exact: true }).click()
+      await sheets.waitForTimeout(500)
+      await sheets.keyboard.press('Enter')
+    }
+    await pasteIntoOpenCell(1)
+    await expect(pictures).toHaveCount(4, { timeout: 10_000 })
+    await app.evaluate(({ clipboard }) => {
+      const pixel =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+      clipboard.write({ text: 'left right', html: `<p>left <img src="${pixel}"> right</p>` })
+    })
+    await pasteIntoOpenCell(12)
+
     const cell = await sheets.evaluate(() => {
       const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
         univerAPI: {
@@ -94,7 +113,12 @@ test('a picture pasted from the ribbon, the right-click menu or into an open cel
       const files = (await readdir(saveDir)).filter((f) => f.endsWith('.xlsx'))
       expect(files).toHaveLength(1)
       const listing = execSync(`unzip -Z1 "${join(saveDir, files[0])}"`).toString()
-      expect(listing.match(/^xl\/media\//gm)).toHaveLength(3)
+      expect(listing.match(/^xl\/media\//gm)).toHaveLength(4)
+      const sheet = execSync(
+        `unzip -p "${join(saveDir, files[0])}" xl/worksheets/sheet1.xml`,
+      ).toString()
+      expect(sheet).toContain('left right')
+      expect(sheet).not.toContain('_x0008_')
     }).toPass({ timeout: 15_000 })
   } finally {
     await closeAndSaveVideo(launched, 'sheets-paste-picture-routes')
