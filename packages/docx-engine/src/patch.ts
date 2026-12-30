@@ -2501,11 +2501,14 @@ export async function saveDocx(
         const open = `<w:ins${attrs}>`
         xml = head + markParagraphRevision(wrapRuns(body, open, '</w:ins>'), 'ins', attrs) + tail
       } else {
-        // Word does not open a file with live text (w:t) inside a deletion
+        // Word does not open a file with live text (w:t) inside a deletion, nor one with
+        // deleted text in a text box
         const held =
           revision.kind === 'del'
-            ? body.replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>
-                name === 't' ? `<${slash}w:delText` : `<${slash}w:delInstrText`,
+            ? body.replace(
+                /<w:txbxContent[\s>][\s\S]*?<\/w:txbxContent>|<(\/?)w:(t|instrText)(?=[\s>/])/g,
+                (whole, slash: string, name?: string) =>
+                  name ? `<${slash}w:${name === 't' ? 'delText' : 'delInstrText'}` : whole,
               )
             : body
         xml = `${head}<w:${revision.kind}${attrs}>${held}</w:${revision.kind}>${tail}`

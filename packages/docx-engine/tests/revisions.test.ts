@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { mergePPrFormat, parseDocx, saveDocx, setPPrChange, type SaveBlock } from '../src/index'
+import { applyTrackedChangesXml } from '../src/revision-xml'
 import { buildDocx, TABLE_XML } from './helpers/build-docx'
 
 /** paragraph with a tracked insertion and a tracked deletion */
@@ -165,6 +166,26 @@ describe('tracked change save fidelity', () => {
     const reopenedTable = await parseDocx(table)
     expect(reopenedTable.blocks[0].type).toBe('table')
     expect(reopenedTable.blocks[0].blockRevision).toMatchObject(revision)
+  })
+
+  it('deletes a paragraph with a text box and leaves the text in the box live', async () => {
+    const box =
+      '<w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>'
+    const body = `<w:p><w:r><w:t>Before</w:t></w:r><w:r>${box}</w:r><w:r><w:t>After</w:t></w:r></w:p>`
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: body,
+        docRootExtraAttrs: ' xmlns:v="urn:schemas-microsoft-com:vml"',
+      }),
+    )
+    const revision = { kind: 'del' as const, author: 'Alice', date: '2026-07-01T10:00:00Z' }
+    const saved = await saveDocx(doc, [{ kind: 'xml', xml: body, docxIndex: 0, revision }])
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(xml).toContain(box)
+    expect(xml).toMatch(/<w:delText>Before<[\s\S]*<w:delText>After</)
+    const block = (await parseDocx(saved)).blocks[0]
+    expect(block.blockRevision).toMatchObject(revision)
+    expect(applyTrackedChangesXml(block.originalXml!, 'reject').xml).toBe(body)
   })
 
   it('re-emits w:ins / w:del wrappers when the paragraph is regenerated', async () => {
