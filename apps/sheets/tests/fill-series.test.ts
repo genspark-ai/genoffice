@@ -146,4 +146,33 @@ describe('planFillSeries', () => {
     ])
     expect(planFillSeries([[1]], base)).toEqual([])
   })
+
+  it('stops an open-ended series when the next value no longer changes', () => {
+    expect(planFillSeries([[2]], { ...base, step: 0, stop: 10 }, 8)).toEqual([])
+    expect(planFillSeries([[0]], { ...base, type: 'growth', step: 2, stop: 10 }, 8)).toEqual([])
+    expect(planFillSeries([[1e16]], { ...base, type: 'autofill', stop: 2e16 }, 8)).toEqual([])
+    expect(planFillSeries([[2]], { ...base, type: 'growth', step: 0, stop: 0 }, 8)).toEqual([
+      { row: 1, column: 0, values: [[0]] },
+    ])
+  })
+
+  it('lets a fractional month step advance after an initial repeat', () => {
+    const options: FillSeriesOptions = {
+      ...base,
+      type: 'date',
+      dateUnit: 'month',
+      stop: JAN_31_2024 + 29,
+    }
+    expect(planFillSeries([[JAN_31_2024]], { ...options, step: 0 }, 8)).toEqual([])
+    expect(planFillSeries([[JAN_31_2024]], { ...options, step: 0.1 }, 8)).toEqual([])
+    expect(planFillSeries([[JAN_31_2024]], { ...options, step: 0.5 }, 3)).toEqual([
+      { row: 1, column: 0, values: [[JAN_31_2024], [JAN_31_2024 + 29]] },
+    ])
+  })
+
+  it('still repeats a constant across an explicit selection', () => {
+    expect(planFillSeries([[2], [null], [null]], { ...base, type: 'growth', stop: 10 }, 8)).toEqual(
+      [{ row: 1, column: 0, values: [[2], [2]] }],
+    )
+  })
 })

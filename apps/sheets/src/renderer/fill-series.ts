@@ -105,6 +105,7 @@ export function fillSeriesLine(
   seeds: readonly number[],
   length: number,
   options: FillSeriesOptions,
+  openEnded = false,
 ): number[] {
   const start = seeds[0]
   if (start === undefined || length <= 0) return []
@@ -135,10 +136,22 @@ export function fillSeriesLine(
     const inferred = seeds.length >= 2 ? (seeds[1] ?? start) - start : 1
     values.push(...seeds.slice(1))
     while (values.length < length) {
-      const next = (values[values.length - 1] ?? start) + inferred
+      const previous = values[values.length - 1] ?? start
+      const next = previous + inferred
+      if (openEnded && next === previous) break
       if (passesStop(next, stop, inferred >= 0)) break
       values.push(next)
     }
+    return values
+  }
+  const fromStart = type === 'date' && (options.dateUnit === 'month' || options.dateUnit === 'year')
+  // Fractional calendar steps can repeat before advancing. Check the whole
+  // available span before treating such a series as stationary.
+  if (
+    openEnded &&
+    fromStart &&
+    stepDate(start, options.dateUnit, step * (length - 1), options.date1904) === start
+  ) {
     return values
   }
   let current = start
@@ -154,12 +167,13 @@ export function fillSeriesLine(
       case 'date':
         // Month/year steps count from the start so a clamped month end
         // (Jan 31 -> Feb 29) does not shorten every later month.
-        current =
-          options.dateUnit === 'month' || options.dateUnit === 'year'
-            ? stepDate(start, options.dateUnit, step * index, options.date1904 ?? false)
-            : stepDate(current, options.dateUnit, step, options.date1904 ?? false)
+        current = fromStart
+          ? stepDate(start, options.dateUnit, step * index, options.date1904 ?? false)
+          : stepDate(current, options.dateUnit, step, options.date1904 ?? false)
         break
     }
+    // Don't overwrite cells up to the safety limit if the series stalls.
+    if (openEnded && !fromStart && current === previous) break
     // Direction comes from the actual movement, so a negative growth seed
     // (-1, -2, -4, …) still stops on its way down.
     if (!Number.isFinite(current) || passesStop(current, stop, current >= previous)) break
@@ -226,7 +240,7 @@ export function planFillSeries(
       seeds.push(value)
     }
     if (seeds.length === 0) continue
-    const values = fillSeriesLine(seeds, length, options)
+    const values = fillSeriesLine(seeds, length, options, openEnded)
     const keep = options.trend ? 0 : options.type === 'autofill' ? seeds.length : 1
     const tail = values.slice(keep)
     if (tail.length === 0) continue
