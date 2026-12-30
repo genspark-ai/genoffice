@@ -33,7 +33,7 @@ type FunctionCtor = new (name: string) => BaseFunction
 const daysInMonth = (year: number, month: number): number =>
   new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 
-const isMonthEnd = (date: Date): boolean =>
+export const isMonthEnd = (date: Date): boolean =>
   date.getUTCDate() === daysInMonth(date.getUTCFullYear(), date.getUTCMonth())
 
 const isFebruaryEnd = (date: Date): boolean => date.getUTCMonth() === 1 && isMonthEnd(date)
@@ -51,7 +51,7 @@ export interface Coupons {
 }
 
 /// The same day some months earlier, or the last one if the month is too short.
-function monthsBefore(serial: number, months: number, toMonthEnd = false): number {
+export function monthsBefore(serial: number, months: number, toMonthEnd = false): number {
   const from = dateOf(serial)
   const date = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - months, 1))
   const days = daysInMonth(date.getUTCFullYear(), date.getUTCMonth())
