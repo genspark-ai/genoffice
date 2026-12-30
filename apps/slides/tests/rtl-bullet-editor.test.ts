@@ -3,20 +3,15 @@
  */
 import { describe, expect, it } from 'vitest'
 import { layoutText, makeViewport, HeuristicMetrics } from '@genoffice/pptx-render'
-import type { Paragraph, TextBody } from '@genoffice/pptx-render'
+import type { Paragraph } from '@genoffice/pptx-engine'
 import { populateEditorDom } from '../src/renderer/TextEditOverlay'
 
 const vp = makeViewport({ cx: 12192000, cy: 6858000 }, 1280)
 const boxW = 400
 const marL = 228600 // 24px at scale 1
 
-function body(paragraphs: Paragraph[]): TextBody {
-  return {
-    paragraphs,
-    insets: { l: 0, t: 0, r: 0, b: 0 },
-    anchor: 'top',
-    wrap: 'square',
-  } as unknown as TextBody
+function body(paragraphs: Paragraph[]) {
+  return { paragraphs, insets: { l: 0, t: 0, r: 0, b: 0 } }
 }
 
 describe('RTL bullet preview while editing (#3520 item 8)', () => {
