@@ -159,6 +159,45 @@ describe('GROUPBY and PIVOTBY', () => {
     // a GROUPBY total row over two row fields: the label cells past the first
     // are blanks a reader can touch without crashing
     expect(String(await calc('=INDEX(GROUPBY(A2:B4,C2:C4,SUM),4,2)'))).toBe('')
+    // each total switch works on its own axis: row_total_depth is the Total
+    // row, col_total_depth the Total column
+    const table = '{"East";"East";"West";"West"},{"Q1";"Q2";"Q1";"Q2"},{100;50;30;20},SUM'
+    expect(
+      await spill([
+        `PIVOTBY(${table})`,
+        `PIVOTBY(${table},0,1,,1)`,
+        `PIVOTBY(${table},0,0)`,
+        `PIVOTBY(${table},0,,,0)`,
+        `PIVOTBY(${table},0,0,,0)`,
+        // with sorts: Q2 (70) before Q1 (130), West (50) before East (150)
+        `PIVOTBY(${table},0,0,2,1,2)`,
+        `PIVOTBY(${table},0,1,2,0,2)`,
+        // and a filter that leaves out the 20
+        `PIVOTBY(${table},0,0,,,,{TRUE;TRUE;TRUE;FALSE})`,
+        // two row fields: the label cell of each row field stays
+        'PIVOTBY({"a","x";"a","y"},{"Q1";"Q1"},{1;2},SUM,0,1,,0)',
+        // GROUPBY's one switch is the Total row
+        'GROUPBY({"East";"West"},{150;50},SUM,0,0)',
+        'GROUPBY({"East";"West"},{150;50},SUM,0,1)',
+        // PERCENTOF of the grand total, one switch off at a time
+        `PIVOTBY(${table.replace('SUM', 'PERCENTOF')},0,0,,,,,2)`,
+        `PIVOTBY(${table.replace('SUM', 'PERCENTOF')},0,,,0,,,2)`,
+      ]),
+    ).toEqual([
+      '|Q1|Q2|Total|East|100|50|150|West|30|20|50|Total|130|70|200',
+      '|Q1|Q2|Total|East|100|50|150|West|30|20|50|Total|130|70|200',
+      '|Q1|Q2|Total|East|100|50|150|West|30|20|50',
+      '|Q1|Q2|East|100|50|West|30|20|Total|130|70',
+      '|Q1|Q2|East|100|50|West|30|20',
+      '|Q2|Q1|Total|West|20|30|50|East|50|100|150',
+      '|Q2|Q1|West|20|30|East|50|100|Total|70|130',
+      '|Q1|Q2|Total|East|100|50|150|West|30||30',
+      '||Q1|a|x|1|a|y|2|Total||3',
+      'East|150|West|50',
+      'East|150|West|50|Total|200',
+      '|Q1|Q2|Total|East|0.5|0.25|0.75|West|0.15|0.1|0.25',
+      '|Q1|Q2|East|0.5|0.25|West|0.15|0.1|Total|0.65|0.35',
+    ])
     // sort numbers past the row fields name the values columns: -2 is the
     // largest total first, as in Excel's own examples of both functions
     const rows = 'A2:A6,C2:C6,SUM'
