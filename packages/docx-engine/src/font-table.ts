@@ -99,20 +99,35 @@ export function sfntLineMetrics(bytes: Uint8Array): EmbeddedFontLineMetrics | nu
   }
 }
 
-/**
- * Undo the ECMA-376 17.8.1 obfuscation: the first 32 bytes are XORed with the
- * fontKey GUID's 16 bytes taken in reverse order. A missing/zero key or a part
- * that already carries an sfnt magic is returned as is.
- */
+// A fontKey ending in zeroes can leave the sfnt signature intact and mask
+// only the first two table tags (#3494, #3495). In this ambiguous case prefer
+// the original bytes unless decoding restores a plausible directory.
+function hasSfntDirectory(bytes: Uint8Array): boolean {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const count = dv.getUint16(4)
+  const end = 12 + count * 16
+  if (!count || end > bytes.length) return false
+  for (let rec = 12; rec < end; rec += 16) {
+    for (let i = rec; i < rec + 4; i++) {
+      if (bytes[i] < 0x20 || bytes[i] > 0x7e) return false
+    }
+    if (dv.getUint32(rec + 8) + dv.getUint32(rec + 12) > bytes.length) return false
+  }
+  return true
+}
+
+/** Undo ECMA-376 17.8.1 obfuscation with the reversed fontKey GUID. */
 export function deobfuscateOdttf(bytes: Uint8Array, fontKey: string | undefined): Uint8Array {
   const hex = fontKey?.replace(/[^0-9a-f]/gi, '') ?? ''
-  if (hex.length !== 32 || /^0+$/.test(hex) || isSfnt(bytes)) return bytes
+  if (hex.length !== 32 || /^0+$/.test(hex)) return bytes
+  const hasMagic = isSfnt(bytes)
+  if (hasMagic && (!hex.endsWith('00000000') || hasSfntDirectory(bytes))) return bytes
   const key = new Uint8Array(16)
   for (let i = 0; i < 16; i++) key[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
-  const out = bytes.slice()
+  const out = new Uint8Array(bytes)
   const n = Math.min(32, out.length)
   for (let i = 0; i < n; i++) out[i] ^= key[15 - (i % 16)]
-  return out
+  return hasMagic && !hasSfntDirectory(out) ? bytes : out
 }
 
 export const FONT_TABLE_RELS_PATH = 'word/_rels/fontTable.xml.rels'

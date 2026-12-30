@@ -625,6 +625,7 @@ function blockToPmNode(
           label: block.label ?? block.type,
           previewText: block.previewText ?? '',
           imageDataUrl: block.imageDataUrl ?? null,
+          vmlExtraPictures: block.vmlExtraPictures ?? null,
           imageVector: pictureVectorAttr(block.imageDataUrl, block.imageVectorUrl),
           imageDrawingRun:
             block.type === 'image' && !block.imageWrap && block.originalXml

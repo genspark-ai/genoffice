@@ -1773,17 +1773,68 @@ async function buildBlockOf(
         await resolveBlipMedia(detect, ctx)
         return buildTextParagraph(base, xml, ctx, true, el.start)
       }
-      const rId = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(detect)?.[1]
+      // PDF-to-DOCX conversions put a whole page's table-grid VML pictures in
+      // one paragraph. The first drives this image block and the rest ride as
+      // display-only overlays sharing its original XML on save (#3495).
+      const picts = [...detect.matchAll(/<w:pict\b[^>]*>[\s\S]*?<\/w:pict>/g)]
+        .map((m) => m[0])
+        .filter((pict) => VML_PICT_RID_RE.test(pict))
+      const rId = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(picts[0] ?? detect)?.[1]
       const image = rId
         ? await mediaDataUrl(ctx.zip, ctx.rels, rId, ctx.sourcePath ?? 'word/document.xml')
         : null
       if (image) {
+        const meta = vmlImageMeta(detect, picts[0])
+        const extras: NonNullable<Block['vmlExtraPictures']> = []
+        for (const pict of picts.slice(1)) {
+          if (!meta.imageWrap) break
+          const extraRid = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(pict)?.[1]
+          if (!extraRid) continue
+          const {
+            imageWidthPx,
+            imageHeightPx,
+            imageOffsetXEmu,
+            imageOffsetYEmu,
+            imageRelH,
+            imageRelV,
+            imageWrap,
+          } = vmlImageMeta(pict)
+          if (
+            !imageWidthPx ||
+            !imageHeightPx ||
+            imageOffsetXEmu == null ||
+            imageOffsetYEmu == null ||
+            (imageRelH !== 'page' && imageRelH !== 'margin') ||
+            (imageRelV !== 'page' && imageRelV !== 'margin') ||
+            (imageWrap !== 'behind' && imageWrap !== 'front')
+          )
+            continue
+          const dataUrl = await mediaDataUrl(
+            ctx.zip,
+            ctx.rels,
+            extraRid,
+            ctx.sourcePath ?? 'word/document.xml',
+          )
+          if (dataUrl)
+            extras.push({
+              imageDataUrl: dataUrl,
+              imageWidthPx,
+              imageHeightPx,
+              imageOffsetXEmu,
+              imageOffsetYEmu,
+              imageRelH,
+              imageRelV,
+              imageWrap,
+            })
+        }
         return {
           ...base,
           type: 'image',
           label: 'Image',
           imageDataUrl: image,
-          ...vmlImageMeta(detect),
+          ...meta,
+          ...(hostPageBreak(detect) ? { fieldDisplay: { kind: 'pageBreak' as const } } : {}),
+          ...(extras.length ? { vmlExtraPictures: extras } : {}),
         }
       }
     }
@@ -5127,6 +5178,19 @@ function paraFrameOf(a: Record<string, string>): ParaFrame | undefined {
   )
     frame.yAlign = yAlign
   if (a['w:anchorLock'] === '1' || a['w:anchorLock'] === 'true') frame.anchorLock = true
+  // PDF conversions omit the default page anchors and wrap=none. A width
+  // alone is still an in-flow frame, even though its model offsets default to 0.
+  if (
+    num('w:x') != null &&
+    num('w:y') != null &&
+    !frame.hTwips &&
+    !frame.hAnchor &&
+    !frame.vAnchor &&
+    !frame.wrap &&
+    !frame.xAlign &&
+    !frame.yAlign
+  )
+    frame.pagePositioned = true
   return frame
 }
 
@@ -10115,9 +10179,9 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
  * Only the high-frequency subset: width/height, absolute position offsets,
  * behind-text z-index, and margin-relative centering.
  */
-function vmlImageMeta(xml: string): ImageMeta {
+function vmlImageMeta(xml: string, pict = xml): ImageMeta {
   const meta: ImageMeta = {}
-  const style = /<v:shape [^>]*style="([^"]*)"/.exec(xml)?.[1] ?? ''
+  const style = /<v:shape [^>]*style="([^"]*)"/.exec(pict)?.[1] ?? ''
   const w = parseFloat(/(?:^|;)width:([\d.]+)pt/.exec(style)?.[1] ?? '')
   const h = parseFloat(/(?:^|;)height:([\d.]+)pt/.exec(style)?.[1] ?? '')
   if (w > 0) meta.imageWidthPx = Math.round((w / 72) * 96)
@@ -10135,6 +10199,14 @@ function vmlImageMeta(xml: string): ImageMeta {
     const posV = /mso-position-vertical:(\w+)/.exec(style)?.[1]
     const relH = /mso-position-horizontal-relative:(\w+)/.exec(style)?.[1]
     const relV = /mso-position-vertical-relative:(\w+)/.exec(style)?.[1]
+    // Aspose/PDF conversions draw table grids as VML images positioned at
+    // absolute page coordinates: keep the page/margin anchor so the existing
+    // floating-picture placement resolves margin-left/top against the page
+    // instead of defaulting to column/paragraph (#3495).
+    if (posH === 'absolute' && (relH === 'page' || relH === 'margin') && Number.isFinite(mx))
+      meta.imageRelH = relH
+    if (posV === 'absolute' && (relV === 'page' || relV === 'margin') && Number.isFinite(my))
+      meta.imageRelV = relV
     if (
       (relH === 'margin' || relH === 'page') &&
       (relV === 'margin' || relV === 'page') &&

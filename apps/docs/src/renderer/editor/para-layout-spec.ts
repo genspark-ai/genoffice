@@ -1710,6 +1710,10 @@ export function fromPmNode(
     try {
       const frame = JSON.parse(String(node.attrs.frame)) as ParaFrame
       if (frame && frame.wTwips > 0) {
+        if (frame.pagePositioned) {
+          attrs['data-page-rel-v'] = '1'
+          attrs['data-page-rel-from'] = 'page'
+        }
         const fc = paraFrameCss(
           frame,
           node.attrs.textDirection as TextFlowDirection | null,

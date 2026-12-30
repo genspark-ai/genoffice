@@ -472,12 +472,16 @@ export function measureBlocks(
       if (raw <= lastZeroTop + ZERO_SLOT_PX) nudge = lastZeroTop + ZERO_SLOT_PX - raw
       lastZeroTop = raw + nudge
     }
-    if (el.classList.contains('doc-protected-floating') || el.classList.contains('doc-img-float')) {
+    if (
+      el.classList.contains('doc-protected-floating') ||
+      el.classList.contains('doc-img-float') ||
+      el.classList.contains('doc-frame-anchor')
+    ) {
       const anchorTop = (rect.top - origin - gapAccum) / zoomFactor + nudge
       const pinned = el.classList.contains('doc-protected-pagepinned')
       for (const box of Array.from(
         el.querySelectorAll(
-          ':scope > .doc-textbox, :scope > .box-rotator > .doc-textbox, :scope > .doc-img-wrap',
+          ':scope > .doc-textbox, :scope > .box-rotator > .doc-textbox, :scope > .doc-img-wrap, :scope > .doc-para-frame',
         ),
       )) {
         const b = (box as HTMLElement).getBoundingClientRect()

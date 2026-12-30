@@ -123,6 +123,7 @@ import {
   bookmarkNamesOf,
   readEquationNumberField,
   samePictureHyperlink,
+  type Block,
   type ChartDisplay,
   type DiagramDisplay,
   type DiagramShape,
@@ -4728,6 +4729,7 @@ export const DocProtected = Node.create({
       label: { default: '' },
       previewText: { default: '' },
       imageDataUrl: { default: null as string | null },
+      vmlExtraPictures: { default: null as Block['vmlExtraPictures'] | null },
       /** the picture as an SVG, drawn instead of the bitmap (see PictureVector) */
       imageVector: { default: null as PictureVector | null, rendered: false },
       /** a file's in-line picture paragraph: its picture run, for a drop into a line of text */
@@ -5320,6 +5322,36 @@ function wrapSliverGuardCss(
     `margin-right:clamp(${keep}px, (${MIN_WRAP_SLIVER_PX}px - (${avail})) * 999, ` +
     `max(${keep}px, ${avail}))`
   )
+}
+
+// One protected object owns the source paragraph, page break and all the
+// grid fragments. Only the primary picture gets editing controls.
+function vmlOverlaySpecs(pictures: Block['vmlExtraPictures'] | null): DomSpec[] {
+  return (pictures ?? []).map((p): DomSpec => {
+    const x = `${(p.imageOffsetXEmu / EMU_PER_PX).toFixed(1)}px`
+    const y = `${(p.imageOffsetYEmu / EMU_PER_PX).toFixed(1)}px`
+    const left = p.imageRelH === 'page' ? `calc(${x} - var(--doc-margin-left,0px))` : x
+    const top = p.imageRelV === 'page' ? `calc(${y} - var(--doc-margin-top,0px))` : y
+    return [
+      'span',
+      {
+        class: 'doc-img-wrap',
+        'data-page-rel-v': '1',
+        'data-page-rel-x': '1',
+        'data-page-rel-from': p.imageRelV,
+        'data-page-rel-x-from': p.imageRelH,
+        style: `position:absolute;left:${left};top:${top};z-index:${p.imageWrap === 'behind' ? -1000 : 2};pointer-events:none`,
+      },
+      [
+        'img',
+        {
+          src: p.imageDataUrl,
+          class: 'doc-protected-img',
+          style: `width:${p.imageWidthPx}px;height:${p.imageHeightPx}px;max-width:none`,
+        },
+      ],
+    ]
+  })
 }
 
 /** shared DOM spec for protected blocks (renderHTML + node view) */
@@ -6072,6 +6104,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
         ['img', imgAttrs],
         ...imageSelectionControlsSpec(),
       ],
+      ...vmlOverlaySpecs(node.attrs.vmlExtraPictures),
       ...imageCaption,
     ]
   }

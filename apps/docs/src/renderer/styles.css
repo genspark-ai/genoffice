@@ -4346,6 +4346,20 @@ th[data-rev-fmt] {
   position: relative;
 }
 
+.doc-frame-anchor {
+  position: relative;
+  height: 0;
+}
+
+.doc-page .doc-frame-anchor > .doc-para-frame {
+  position: absolute;
+  /* The gap filling the page's unused body must not intercept text edits. */
+  z-index: 1;
+  top: var(--frame-top);
+  left: var(--frame-left);
+  translate: 0 var(--page-float-dy, 0px);
+}
+
 /* frame-group.ts reads a frame's members laid out by their own text */
 .frame-measuring .doc-frame-held {
   height: auto !important;
@@ -9061,6 +9075,16 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   display: flow-root;
 }
 
+/* A VML grid and its trailing page break share an anchor. Give the break
+   a line of its own so the zero-height boxes precede the cut on both passes. */
+.doc-protected.doc-img-float:has(> .doc-field-pagebreak) {
+  min-height: 2px;
+}
+
+.doc-img-float > .doc-field-pagebreak {
+  visibility: hidden;
+}
+
 /* a banded picture may overhang the column (cover art at the paper edge): it
    keeps its wp:extent instead of the wrapper-width cap */
 .doc-img-float.img-wrap-band > .doc-img-wrap,
@@ -9147,6 +9171,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 .pv-page [data-pv-pagerel='1'] > .doc-textbox[data-page-rel-from='page'],
 .pv-page [data-pv-pagerel='1'] > .box-rotator:has(> .doc-textbox[data-page-rel-from='page']),
 .pv-page [data-pv-pagerel='1'] > .doc-img-wrap[data-page-rel-from='page'],
+.pv-page [data-pv-pagerel='1'] > .doc-para-frame[data-page-rel-from='page'],
 .pv-page [data-pv-pagerel='1'] .doc-inline-img-anchor > img[data-page-rel-from='page'] {
   translate: var(--pv-ml, 0px) var(--pv-mt-page, var(--pv-mt, 0px));
 }
