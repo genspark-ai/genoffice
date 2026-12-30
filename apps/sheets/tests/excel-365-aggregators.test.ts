@@ -310,6 +310,47 @@ describe('GROUPBY and PIVOTBY', () => {
       '|Q1|Q2|Total|N|4||4|S||2|2|Total|4|2|6',
       'East|150|West|50|Total|200',
     ])
+    // PIVOTBY with several values columns: each has its own cell under every
+    // column key and in the totals, side by side as Excel lays them out
+    const two = '{"East";"East";"West";"West"},{"Q1";"Q2";"Q1";"Q2"},{100,1;50,2;30,3;20,4},SUM'
+    const named =
+      '{"Region";"East";"East";"West"},{"Quarter";"Q1";"Q2";"Q1"},{"Sales","Deals";100,1;50,2;30,3},SUM'
+    expect(
+      await spill([
+        `PIVOTBY(${two},0)`,
+        `PIVOTBY(${two},0,0,,0)`,
+        // shown headers name the values columns under the column keys
+        `PIVOTBY(${named},3)`,
+        `PIVOTBY(${named},3,0,,0)`,
+        // hidden ones do not, and a combination without rows is blank in both
+        `PIVOTBY(${named},1)`,
+        `PIVOTBY(${two},2,0,,0)`,
+        // sorted by the first (East 150, Q1 130) and the second (West 7, Q2 6)
+        `INDEX(PIVOTBY(${two},0,0,-2),{2;3},1)`,
+        `INDEX(PIVOTBY(${two},0,0,-3),{2;3},1)`,
+        `INDEX(PIVOTBY(${two},0,0,,1,-2),1,0)`,
+        `INDEX(PIVOTBY(${two},0,0,,1,-3),1,0)`,
+        // each values column is a share of its own total: 4 and 8
+        'PIVOTBY({"a";"b"},{"Q1";"Q1"},{3,2;1,6},PERCENTOF,0,1,,0)',
+        'PIVOTBY({"a";"a"},{"Q1";"Q2"},{3,2;1,6},PERCENTOF,0,0,,1,,,1)',
+      ]),
+    ).toEqual([
+      '|Q1|Q1|Q2|Q2|Total|Total|East|100|1|50|2|150|3|West|30|3|20|4|50|7|Total|130|4|70|6|200|10',
+      '|Q1|Q1|Q2|Q2|East|100|1|50|2|West|30|3|20|4',
+      '|Quarter||||||' +
+        '|Q1|Q1|Q2|Q2|Total|Total|Region|Sales|Deals|Sales|Deals|Sales|Deals' +
+        '|East|100|1|50|2|150|3|West|30|3|||30|3|Total|130|4|50|2|180|6',
+      '|Quarter|||||Q1|Q1|Q2|Q2|Region|Sales|Deals|Sales|Deals|East|100|1|50|2|West|30|3||',
+      '|Q1|Q1|Q2|Q2|Total|Total|East|100|1|50|2|150|3|West|30|3|||30|3|Total|130|4|50|2|180|6',
+      '|Field 2|||||Q1|Q1|Q2|Q2|Field 1|Value 1|Value 2|Value 1|Value 2' +
+        '|East|100|1|50|2|West|30|3|20|4',
+      'East|West',
+      'West|East',
+      '|Q1|Q1|Q2|Q2|Total|Total',
+      '|Q2|Q2|Q1|Q1|Total|Total',
+      '|Q1|Q1|a|0.75|0.25|b|0.25|0.75|Total|1|1',
+      '|Q1|Q1|Q2|Q2|Total|Total|a|0.75|0.25|0.25|0.75|1|1',
+    ])
     // the workbook still calculates plainly afterwards
     expect(await calc('=SUM(C2:C4)')).toBe(60)
     univer.dispose()

@@ -528,56 +528,80 @@ class PivotByFunction extends BaseFunction {
       dataRows = dataRows.filter((row) => mask[row])
     }
     const keyColumns = rowFields.getColumnCount()
-    const aggregate = (rows: readonly number[], whole: BaseValueObject | undefined) =>
-      aggregateRows(values, rows, 0, fnName, this._functionService, whole)
-    const sumOf = (rows: readonly number[]) =>
-      wholeOf(values, rows, 0, fnName, this._functionService)
-    const grandSum = sumOf(dataRows)
-    const totalOf = (rows: readonly number[]) => aggregate(rows, grandSum)
+    const valueColumns = values.getColumnCount()
+    const each = <T>(make: (valueColumn: number) => T): T[] =>
+      Array.from({ length: valueColumns }, (_, valueColumn) => make(valueColumn))
+    // one cell, and one whole, for each values column
+    type Wholes = (BaseValueObject | undefined)[]
+    const aggregate = (rows: readonly number[], wholes: Wholes) =>
+      each((at) => aggregateRows(values, rows, at, fnName, this._functionService, wholes[at]))
+    const sumsOf = (rows: readonly number[]): Wholes =>
+      each((at) => wholeOf(values, rows, at, fnName, this._functionService))
+    const grandSums = sumsOf(dataRows)
+    const totalOf = (rows: readonly number[], at: number) =>
+      aggregateRows(values, rows, at, fnName, this._functionService, grandSums[at])
     // each axis sorts by its own fields or, past them, by its totals. Shares
     // sort as shares of the grand total: of its own total each one is 100%
     const orderedRows = orderGroups(
       groupRows(rowFields, dataRows, keyColumns),
       rowSort.value,
-      1,
+      valueColumns,
       totalOf,
     )
-    const orderedColumns = orderGroups(groupRows(colFields, dataRows, 1), colSort.value, 1, totalOf)
-    const columnSums = orderedColumns.rows.map(sumOf)
+    const orderedColumns = orderGroups(
+      groupRows(colFields, dataRows, 1),
+      colSort.value,
+      valueColumns,
+      totalOf,
+    )
+    const columnSums = orderedColumns.rows.map(sumsOf)
     // the whole of a cell; for a cell of the Total row or column, that row or
     // column holds every data row
-    const wholeAt = (rowSum: BaseValueObject | undefined, columnSum: BaseValueObject | undefined) =>
-      [columnSum, rowSum, grandSum][relativeTo.value]
+    const wholesAt = (rowSums: Wholes, sums: Wholes) =>
+      [sums, rowSums, grandSums][relativeTo.value]!
     const out: (BaseValueObject | null)[][] = []
-    // the column keys always ride the first row — they are the pivot's column
-    // axis, not a header — with the row-field names in the corner when field
-    // headers show and blank cells when they do not
-    const head: (BaseValueObject | null)[] = []
-    const generated = headerMode.generate ? generatedHeaders(keyColumns, 0) : null
-    for (let column = 0; column < keyColumns; column++) {
-      head.push(
-        headerMode.show
-          ? generated
-            ? textValue(generated[column]!)
-            : (rowFields.get(0, column) ?? blankCell())
-          : blankCell(),
+    // the column keys always show: they are the pivot's column axis, not a
+    // header. With several values columns each key repeats, once above each
+    const generated = headerMode.generate ? generatedHeaders(keyColumns + 1, valueColumns) : null
+    const corner = Array.from({ length: keyColumns }, (_, column) =>
+      headerMode.show
+        ? generated
+          ? textValue(generated[column]!)
+          : (rowFields.get(0, column) ?? blankCell())
+        : blankCell(),
+    )
+    const keyCells = orderedColumns.keys.flatMap((key) => each(() => key[0]!))
+    if (colTotal.value > 0) keyCells.push(...each(() => textValue(TOTAL_LABEL)))
+    if (headerMode.show && valueColumns > 1) {
+      // Excel's three rows: the column field's name, the column keys, and the
+      // row fields' names with the name of each values column
+      const blanks = corner.map(() => blankCell())
+      const colName = generated
+        ? textValue(generated[keyColumns]!)
+        : (colFields.get(0, 0) ?? blankCell())
+      out.push([...blanks, ...keyCells.map((_, at) => (at === 0 ? colName : blankCell()))])
+      out.push([...blanks, ...keyCells])
+      const names = each((at) =>
+        generated ? textValue(generated[keyColumns + 1 + at]!) : (values.get(0, at) ?? blankCell()),
       )
+      out.push([...corner, ...keyCells.map((_, at) => names[at % valueColumns]!)])
+    } else {
+      out.push([...corner, ...keyCells])
     }
-    for (const key of orderedColumns.keys) head.push(key[0]!)
-    if (colTotal.value > 0) head.push(textValue(TOTAL_LABEL))
-    out.push(head)
     for (let group = 0; group < orderedRows.keys.length; group++) {
       const row: (BaseValueObject | null)[] = [...orderedRows.keys[group]!]
       const rows = new Set(orderedRows.rows[group]!)
-      const rowSum = sumOf(orderedRows.rows[group]!)
+      const rowSums = sumsOf(orderedRows.rows[group]!)
       orderedColumns.rows.forEach((columnRows, column) => {
         const slice = columnRows.filter((at) => rows.has(at))
         row.push(
-          slice.length > 0 ? aggregate(slice, wholeAt(rowSum, columnSums[column])) : blankCell(),
+          ...(slice.length > 0
+            ? aggregate(slice, wholesAt(rowSums, columnSums[column]!))
+            : each(blankCell)),
         )
       })
       if (colTotal.value > 0) {
-        row.push(aggregate(orderedRows.rows[group]!, wholeAt(rowSum, grandSum)))
+        row.push(...aggregate(orderedRows.rows[group]!, wholesAt(rowSums, grandSums)))
       }
       out.push(row)
     }
@@ -587,10 +611,10 @@ class PivotByFunction extends BaseFunction {
         total.push(column === 0 ? textValue(TOTAL_LABEL) : blankCell())
       }
       orderedColumns.rows.forEach((columnRows, column) => {
-        total.push(aggregate(columnRows, wholeAt(grandSum, columnSums[column])))
+        total.push(...aggregate(columnRows, wholesAt(grandSums, columnSums[column]!)))
       })
       if (colTotal.value > 0) {
-        total.push(aggregate(dataRows, grandSum))
+        total.push(...aggregate(dataRows, grandSums))
       }
       out.push(total)
     }
@@ -679,7 +703,7 @@ const EXCEL_365_AGGREGATOR_DESCRIPTIONS: IFunctionInfo[] = [
         require: 1,
         repeat: 0,
       },
-      { name: 'values', detail: 'The column to aggregate', example: '', require: 1, repeat: 0 },
+      { name: 'values', detail: 'The columns to aggregate', example: '', require: 1, repeat: 0 },
       {
         name: 'function',
         detail: 'The aggregating function, e.g. SUM',
@@ -717,7 +741,7 @@ const EXCEL_365_AGGREGATOR_DESCRIPTIONS: IFunctionInfo[] = [
       },
       {
         name: 'col_sort_order',
-        detail: '1 to sort by the column field, 2 by its totals; negative for descending',
+        detail: 'Column to sort by: the column field, then the values; negative for descending',
         example: '',
         require: 0,
         repeat: 0,
