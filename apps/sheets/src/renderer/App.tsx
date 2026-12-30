@@ -206,13 +206,8 @@ import { cfRuleUnsaveableReason, iconSetSaveable } from '@genoffice/xlsx-gateway
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 import { statesOnScreen } from './redact-marks-shift'
 import { installLazyFindBridge } from './lazy-find'
-import { fullLoadInFlight, startFullLoad, startProgressiveFullLoad } from './full-load'
-import {
-  autoFullLoadsAtOpen,
-  opensInFormulaMode,
-  progressiveFullLoadMode,
-  workbookCellCounts,
-} from './load-budget'
+import { createProgressiveLoadScheduler, fullLoadInFlight, startFullLoad } from './full-load'
+import { autoFullLoadsAtOpen, opensInFormulaMode, workbookCellCounts } from './load-budget'
 import { installReplaceAutoSearch } from './replace-autosearch'
 import { FindReplacePanel } from './FindReplacePanel'
 import { SpellingDialog } from './SpellingDialog'
@@ -6050,6 +6045,7 @@ export function App({
     runtime: UniverRuntime,
     state: LazyWorkbookState,
     sheetId: string,
+    onClosureActive?: () => void,
   ): void {
     const current = () =>
       lazyWorkbookRef.current === state &&
@@ -6061,7 +6057,9 @@ export function App({
       if (formulaClosureStatus(state, sheetId) === 'unavailable') {
         queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
       } else {
-        void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
+        void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage).then(() => {
+          if (current() && formulaClosureStatus(state, sheetId) === 'active') onClosureActive?.()
+        })
       }
     }, 1500)
   }
@@ -6091,23 +6089,6 @@ export function App({
       selected.fullCalcOnLoad === true &&
       !recalcOverBudgetAtOpen(selected.fileBytes, cellCounts.gridCells)
     let initialViewportReady = false
-    function scheduleProgressiveFullLoad(): void {
-      if (
-        !initialViewportReady ||
-        !progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)
-      )
-        return
-      const load = (): void => {
-        const runtime = univerRef.current
-        if (!runtime || lazyWorkbookRef.current !== state || state.flags.preloadComplete) return
-        if (isCellEditing()) {
-          setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
-          return
-        }
-        void startProgressiveFullLoad(runtime, lazyWorkbookRef, state, setMessage)
-      }
-      setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
-    }
     setWorkbookFile(selected)
     aiAskDraftRef.current = ''
     // Calculation mode is workbook state: the next file starts automatic,
@@ -6192,7 +6173,7 @@ export function App({
                   ? { ...file, sheets: state.file.sheets }
                   : file,
               )
-              scheduleProgressiveFullLoad()
+              if (initialViewportReady) scheduleProgressiveFullLoad()
               const runtime = univerRef.current
               if (initialViewportReady && recalcFitsBudget && runtime) {
                 queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
@@ -6238,6 +6219,13 @@ export function App({
         lastRunAt: 0,
       },
     }
+    const scheduleProgressiveFullLoad = createProgressiveLoadScheduler(
+      univerRef,
+      lazyWorkbookRef,
+      state,
+      setMessage,
+      isCellEditing,
+    )
     // Column outline levels arrive with the sheet metadata; seed them now.
     for (const sheet of selected.sheets) {
       for (const columnWidth of sheet.columnWidths) {
@@ -6518,7 +6506,12 @@ export function App({
           if (progressive) {
             initialViewportReady = true
             scheduleProgressiveFullLoad()
-            loadProgressiveSheetIndexes(runtime, state, worksheet.getSheetId())
+            loadProgressiveSheetIndexes(
+              runtime,
+              state,
+              worksheet.getSheetId(),
+              scheduleProgressiveFullLoad,
+            )
           }
         }
         void initialRange.then(afterViewport, (error: unknown) => {

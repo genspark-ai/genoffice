@@ -13,6 +13,9 @@ const PROTOCOL_VERSION = 1
 const REQUEST_TIMEOUT_MS = 30_000
 // Archive commands stream whole workbooks; large files need more headroom.
 const ARCHIVE_TIMEOUT_MS = 180_000
+// Open indexes sheet metadata and (for non-progressive files) the whole sheet;
+// a 30 s cutoff cancels the work mid-flight and strands the user (genoffice#3472).
+const OPEN_TIMEOUT_MS = 180_000
 const MAX_STDERR_LENGTH = 8_192
 
 /** The workbook is encrypted, and it was opened with no password or a wrong one. */
@@ -82,13 +85,16 @@ export class XlsxSidecarClient {
     shortDateFormat?: string,
     progressive = false,
   ): Promise<unknown> {
-    return this.request({
-      command: 'open',
-      path,
-      locale,
-      ...(progressive ? { progressive } : {}),
-      ...(shortDateFormat === undefined ? {} : { shortDateFormat }),
-    })
+    return this.request(
+      {
+        command: 'open',
+        path,
+        locale,
+        ...(progressive ? { progressive } : {}),
+        ...(shortDateFormat === undefined ? {} : { shortDateFormat }),
+      },
+      OPEN_TIMEOUT_MS,
+    )
   }
 
   async readRange(input: WorkbookRangeRequest): Promise<unknown> {

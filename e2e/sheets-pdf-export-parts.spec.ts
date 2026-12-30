@@ -77,9 +77,13 @@ test.describe('Sheets PDF export in parts', () => {
     })
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
-      await sheets.waitForFunction(() => document.body.textContent?.includes('Large'), null, {
-        timeout: 60_000,
-      })
+      // The sheet tab appears before the first viewport in a progressive
+      // open. Menu actions are disabled while the opening overlay is up.
+      await expect(
+        sheets
+          .locator('main:not([inert]) [data-u-comp="slide-tab-item"]')
+          .filter({ hasText: 'Large' }),
+      ).toBeVisible({ timeout: 60_000 })
 
       // the save picker returns the target; every hidden print window (one
       // per part) is counted

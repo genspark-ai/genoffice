@@ -5763,8 +5763,11 @@ export function patchWorksheetRangeInner(
     const shrinkText =
       typeof displayValue === 'string'
         ? displayValue
-        : typeof displayValue === 'number'
-          ? formatForMeasure(style?.numberFormat, displayValue)
+        : typeof displayValue === 'number' &&
+            style?.shrinkToFit &&
+            !style.wrapText &&
+            !(useFormulas && cell.formula)
+          ? formatForMeasure(style.numberFormat, displayValue)
           : ''
     const shrinks = shrinkToFitApplies(style, shrinkText, Boolean(useFormulas && cell.formula))
     const shrinkScale = shrinks
@@ -6666,6 +6669,19 @@ export function* sheetsToPreload(
   }
 }
 
+// The 100k-cell IPC ceiling is too large for a single synchronous grid
+// mutation. Split on row boundaries, keeping the sidecar's sparse spans.
+export function* preloadBatches(ranges: Iterable<IRange>): Iterable<IRange> {
+  const maxCells = 16_384
+  for (const range of ranges) {
+    const width = range.endColumn - range.startColumn + 1
+    const rows = Math.max(1, Math.floor(maxCells / width))
+    for (let startRow = range.startRow; startRow <= range.endRow; startRow += rows) {
+      yield { ...range, startRow, endRow: Math.min(startRow + rows - 1, range.endRow) }
+    }
+  }
+}
+
 function* preloadGridRanges(rowCount: number, columnCount: number): Iterable<IRange> {
   const rowsPerRead = Math.max(1, Math.floor(SIDECAR_RANGE_CELL_LIMIT / columnCount))
   for (let startRow = 0; startRow < rowCount; startRow += rowsPerRead) {
@@ -6724,7 +6740,8 @@ async function preloadEntireWorkbookInner(
     }
     if (plan === null) return
     const arrayFollowers = new Set<string>()
-    for (const range of plan ?? preloadGridRanges(sheet.rowCount, sheet.columnCount)) {
+    const ranges = plan ?? preloadGridRanges(sheet.rowCount, sheet.columnCount)
+    for (const range of state.formulaMode ? ranges : preloadBatches(ranges)) {
       if (lazyWorkbookRef.current !== state) return
       let result
       try {

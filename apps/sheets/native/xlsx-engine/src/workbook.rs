@@ -118,6 +118,13 @@ pub(crate) struct WorksheetOpenSource {
 }
 
 impl WorksheetOpenSource {
+    /// A moderate compressed workbook can already contain several MiB of
+    /// sheet XML. Let the viewport load before all that XML is scanned.
+    pub(crate) fn should_stream(&self) -> bool {
+        self.xml_bytes >= 4 * 1024 * 1024
+    }
+
+    /// Keep the existing threshold for parallel scans of non-streamed sheets.
     pub(crate) fn is_large(&self) -> bool {
         self.xml_bytes >= 32 * 1024 * 1024
     }

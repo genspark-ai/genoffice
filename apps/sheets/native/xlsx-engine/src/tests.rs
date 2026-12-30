@@ -5883,3 +5883,15 @@ fn rich_run_underline_keeps_its_variant() {
     assert!(runs[2].underline);
     assert_eq!(runs[2].underline_style, None);
 }
+
+#[test]
+fn progressive_threshold_streams_moderate_workbooks() {
+    let source = |xml_bytes| WorksheetOpenSource {
+        path: "xl/worksheets/sheet1.xml".to_owned(),
+        xml_bytes,
+    };
+    assert!(!source(4 * 1024 * 1024 - 1).should_stream());
+    assert!(source(4 * 1024 * 1024).should_stream());
+    assert!(!source(4 * 1024 * 1024).is_large());
+    assert!(source(32 * 1024 * 1024).is_large());
+}

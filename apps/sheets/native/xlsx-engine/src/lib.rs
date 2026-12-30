@@ -354,7 +354,7 @@ impl WorkbookSessions {
                 return Err(SidecarError::cancelled());
             }
             let can_stream = progressive
-                && source.is_large()
+                && source.should_stream()
                 && !visuals::read_relationships(&mut archive, &source.path)?
                     .values()
                     .any(|rel| {
