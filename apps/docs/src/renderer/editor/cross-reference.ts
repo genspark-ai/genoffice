@@ -9,6 +9,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import {
   bookmarkNamesOf,
+  injectIntoParagraph,
   type Block,
   type NoteInfo,
   type NumberingDef,
@@ -301,14 +302,12 @@ const newRefName = (): string => `_Ref${Math.floor(1e8 + Math.random() * 9e8)}`
 const newRefId = (): number => 0x40000000 + Math.floor(Math.random() * 0x1000000)
 
 function wrapParagraphXml(xml: string, name: string): string | null {
-  const open = /^<w:p(?:\s[^>]*)?>(?:<w:pPr>[\s\S]*?<\/w:pPr>|<w:pPr\/>)?/.exec(xml)
-  if (!open || !xml.endsWith('</w:p>')) return null
+  if (!/^<w:p[\s>]/.test(xml) || !xml.endsWith('</w:p>')) return null
   const id = newRefId()
-  return (
-    open[0] +
-    `<w:bookmarkStart w:id="${id}" w:name="${name}"/>` +
-    xml.slice(open[0].length, -'</w:p>'.length) +
-    `<w:bookmarkEnd w:id="${id}"/></w:p>`
+  return injectIntoParagraph(
+    xml,
+    `<w:bookmarkStart w:id="${id}" w:name="${name}"/>`,
+    `<w:bookmarkEnd w:id="${id}"/>`,
   )
 }
 

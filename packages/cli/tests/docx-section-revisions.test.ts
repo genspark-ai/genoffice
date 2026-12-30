@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { buildDocx } from '../../docx-engine/tests/helpers/build-docx'
+import { packageXmlProblems } from '../../docx-engine/tests/helpers/strict-xml'
 import { run, tempDir } from './helpers'
 
 const SECTION_CHANGE =
@@ -47,6 +48,29 @@ async function apply(f: Awaited<ReturnType<typeof fixture>>, ops: Record<string,
 }
 
 describe('CLI trailing section revisions', () => {
+  it.each([
+    ['set_page_setup', { orientation: 'landscape', titlePg: true }, 1],
+    ['insert_section_break', { type: 'continuous', afterBlockIndex: 0 }, 2],
+  ])('%s keeps the section change whole', async (op, fields, sections) => {
+    const f = await fixture()
+    const { output, xml } = await apply(f, [{ op, ...fields }])
+    expect(await packageXmlProblems(readFileSync(output), f.bytes)).toEqual([])
+    expect(xml.split(`${SECTION_CHANGE}</w:sectPr>`)).toHaveLength(sections + 1)
+    const edit = op === 'set_page_setup' ? '<w:titlePg/>' : '<w:type w:val="continuous"/>'
+    expect(xml.replaceAll(SECTION_CHANGE, '')).toContain(edit)
+  })
+
+  it('changes a section before the last one and keeps its section change whole', async () => {
+    const f = await fixture()
+    const { output, xml } = await apply(f, [
+      { op: 'insert_section_break', type: 'continuous', afterBlockIndex: 0 },
+      { op: 'set_page_setup', section: 0, orientation: 'landscape' },
+    ])
+    expect(await packageXmlProblems(readFileSync(output), f.bytes)).toEqual([])
+    expect(xml.split(`${SECTION_CHANGE}</w:sectPr>`)).toHaveLength(3)
+    expect(xml.replaceAll(SECTION_CHANGE, '').split('w:orient="landscape"')).toHaveLength(2)
+  })
+
   it('accepts the trailing section change and keeps live page properties', async () => {
     const f = await fixture()
     const { result, output, xml } = await apply(f, [{ op: 'accept_changes', all: true }])

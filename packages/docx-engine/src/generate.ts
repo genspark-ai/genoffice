@@ -28,7 +28,7 @@ import type {
 } from './types'
 import { CHAPTER_SEPARATORS, COMBINE_BRACKETS } from './types'
 import { noteTurnRoom, turnRoomEmu, turnedExtentOf } from './picture-turn'
-import { escapeXmlAttr, escapeXmlText } from './xml-utils'
+import { elementXml, escapeXmlAttr, escapeXmlText } from './xml-utils'
 import { anchorWrapOf } from './anchor-wrap'
 import { setPictureHyperlink, type PictureHyperlink } from './picture-hyperlink'
 import {
@@ -175,24 +175,22 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   )
     out = noteTurnRoom(xml, out)
   if (patch.align !== undefined) {
-    out = out.replace(/<w:jc w:val="[^"]*"\/>/, '')
+    // the paragraph's own properties end where the record of a tracked change begins
+    const changeAt = out.indexOf('<w:pPrChange')
+    const own = changeAt === -1 ? out : out.slice(0, changeAt)
+    out = own.replace(/<w:jc\b[^>]*\/>/, '') + out.slice(own.length)
     out = out.replace(/<w:pPr\s*\/>/, '<w:pPr></w:pPr>')
     const align = patch.align === 'left' ? null : patch.align
     if (align) {
       const jc = `<w:jc w:val="${align}"/>`
-      const pPr = /(<w:pPr[^>]*>)([\s\S]*?)<\/w:pPr>/.exec(out)
+      const pPr = /(<w:pPr[^>]*>)([\s\S]*?)(?=<w:pPrChange|<\/w:pPr>)/.exec(out)
       if (pPr) {
         // w:jc must precede the paragraph-mark w:rPr inside pPr
         const [whole, open, inner] = pPr
         const rPrIdx = inner.indexOf('<w:rPr>')
         const patched =
           rPrIdx === -1 ? inner + jc : inner.slice(0, rPrIdx) + jc + inner.slice(rPrIdx)
-        out =
-          out.slice(0, pPr.index) +
-          open +
-          patched +
-          '</w:pPr>' +
-          out.slice(pPr.index + whole.length)
+        out = out.slice(0, pPr.index) + open + patched + out.slice(pPr.index + whole.length)
       } else {
         out = out.replace(/(<w:p(?: [^>]*)?>)/, `$1<w:pPr>${jc}</w:pPr>`)
       }
@@ -904,14 +902,14 @@ function patchCellXml(
   if (tcXml.indexOf('<w:tbl', 1) !== -1) return null
   const openTag = /^<w:tc(?: [^>]*)?>/.exec(tcXml)?.[0]
   if (!openTag) return null
-  const tcPr = /<w:tcPr[\s\S]*?<\/w:tcPr>|<w:tcPr[^>]*\/>/.exec(tcXml)?.[0] ?? ''
+  const tcPr = elementXml(tcXml, 'w:tcPr')
   const originals = xmlSegments(tcXml, 'w:p', openTag.length, tcXml.length).map((seg) =>
     tcXml.slice(seg.start, seg.end),
   )
   const pPrOf = rawPprOfParagraph
   const firstPPr = pPrOf(originals[0] ?? '')
   const firstRun = /<w:r(?: [^>]*)?>[\s\S]*?<\/w:r>/.exec(originals[0] ?? '')?.[0] ?? ''
-  const rPr = /<w:rPr[\s\S]*?<\/w:rPr>/.exec(firstRun)?.[0] ?? ''
+  const rPr = elementXml(firstRun, 'w:rPr')
   // picture runs are not part of the text model; carry them over verbatim so a
   // text edit in a cell with an inline image doesn't drop the image
   const drawingRuns = tcXml.includes('<w:drawing')
@@ -2943,23 +2941,7 @@ export function resolveParaMarkRPrChange(rawPPr: string, mode: 'accept' | 'rejec
  * Self-closing forms (`<w:pPr/>`, `<w:pPr />`) count as complete elements,
  * not as another level of nesting.
  */
-export function rawPprOfParagraph(pXml: string): string {
-  const open = /<w:pPr(?: [^>]*)?\/?>/.exec(pXml)
-  if (!open) return ''
-  if (open[0].endsWith('/>')) return open[0]
-  const start = open.index
-  let depth = 0
-  const re = /<w:pPr(?: [^>]*)?\/?>|<\/w:pPr>/g
-  re.lastIndex = start
-  let m: RegExpExecArray | null
-  while ((m = re.exec(pXml)) !== null) {
-    if (m[0].startsWith('</')) depth -= 1
-    else if (!m[0].endsWith('/>')) depth += 1
-    else continue
-    if (depth === 0) return pXml.slice(start, re.lastIndex)
-  }
-  return ''
-}
+export const rawPprOfParagraph = (pXml: string): string => elementXml(pXml, 'w:pPr')
 
 /**
  * The pPr the record reverts to: the old <w:pPr> element carried inside the

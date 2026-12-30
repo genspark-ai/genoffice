@@ -8,7 +8,7 @@ import type {
   LineNumbering,
 } from './types'
 import { onOffTagIn } from './parse-xml-text'
-import { escapeXmlAttr } from './xml-utils'
+import { elementXml, escapeXmlAttr } from './xml-utils'
 
 /** US Letter, portrait, 1-inch margins */
 export const DEFAULT_SECTION: SectionSettings = {
@@ -152,11 +152,12 @@ export function gutterSide(
   return settings.gutterAtTop ? 'top' : settings.rtlGutter ? 'right' : 'left'
 }
 
-/** Page setup from one w:sectPr XML slice. */
+/** Page setup from one w:sectPr XML slice, as it is now: not from the record of a tracked change. */
 export function sectionSettingsFromXml(
-  xml: string,
+  sectPrXml: string,
   opts: { gutterAtTop?: boolean } = {},
 ): SectionSettings {
+  const xml = liveSectPr(sectPrXml)
   const pgSz = /<w:pgSz[^>]*\/?>/.exec(xml)?.[0] ?? ''
   const pgMar = /<w:pgMar[^>]*\/?>/.exec(xml)?.[0] ?? ''
 
@@ -187,8 +188,8 @@ export function sectionSettingsFromXml(
 
   const colsTag = /<w:cols\b[^>]*>/.exec(xml)?.[0] ?? ''
   const pageBorderProps = pageBorderPropsOf(xml)
-  const footnotePr = notePropsFromXml(liveSectPr(xml), 'w:footnotePr')
-  const endnotePr = notePropsFromXml(liveSectPr(xml), 'w:endnotePr')
+  const footnotePr = notePropsFromXml(xml, 'w:footnotePr')
+  const endnotePr = notePropsFromXml(xml, 'w:endnotePr')
   const lineNumbers = lineNumberingOf(xml)
   const marginTop = intAttr(pgMar, 'w:top', DEFAULT_SECTION.marginTop)
   const marginBottom = intAttr(pgMar, 'w:bottom', DEFAULT_SECTION.marginBottom)
@@ -394,8 +395,6 @@ export function readSectionSettings(parsed: ParsedDoc): SectionSettings {
   return sectionSettingsFromXml(sectBlock?.originalXml ?? '', { gutterAtTop: parsed.gutterAtTop })
 }
 
-const SECT_PR_RE = /<w:sectPr[^>]*\/>|<w:sectPr[\s\S]*?<\/w:sectPr>/
-
 /** On/off flag element (w:titlePg, w:evenAndOddHeaders, …) present and not switched
  *  off: matches self-closing and paired forms, w:val="0|false|off" counts as off. */
 export function xmlFlagOn(xml: string, tag: string): boolean {
@@ -451,8 +450,9 @@ export function sectionFromSectPr(
   lastBlockIndex: number,
   gutterAtTop?: boolean,
 ): SectionInfo {
-  const pgNumTag = /<w:pgNumType[^>]*\/?>/.exec(sectPrXml)?.[0] ?? ''
-  const type = strAttr(/<w:type[^>]*\/?>/.exec(sectPrXml)?.[0] ?? '', 'w:val')
+  const own = liveSectPr(sectPrXml)
+  const pgNumTag = /<w:pgNumType[^>]*\/?>/.exec(own)?.[0] ?? ''
+  const type = strAttr(/<w:type[^>]*\/?>/.exec(own)?.[0] ?? '', 'w:val')
   const startType =
     type === 'continuous' ||
     type === 'evenPage' ||
@@ -471,7 +471,7 @@ export function sectionFromSectPr(
     firstBlockIndex,
     lastBlockIndex,
     sectPrXml,
-    titlePg: xmlFlagOn(sectPrXml, 'w:titlePg'),
+    titlePg: xmlFlagOn(own, 'w:titlePg'),
     ...(pgNumStart !== undefined ? { pageNumberStart: parseInt(pgNumStart, 10) } : {}),
     ...(pgNumFmt !== undefined ? { pageNumberFmt: pgNumFmt } : {}),
     ...(chapStyle !== undefined
@@ -505,6 +505,8 @@ export function applyPageNumType(
   start: number | undefined,
   chapter?: PageNumberChapter | null,
 ): string {
+  const tracked = besideChange(sectPrXml, (own) => applyPageNumType(own, fmt, start, chapter))
+  if (tracked) return tracked
   const kept =
     chapter === undefined
       ? (/<w:pgNumType\b[^>]*>/.exec(sectPrXml)?.[0].match(/\sw:chap\w+="[^"]*"/g) ?? []).join('')
@@ -557,6 +559,18 @@ function appendToSectPr(sectPrXml: string, tag: string): string {
   return `${sectPrXml.slice(0, last.index)}${tag}${sectPrXml.slice(last.index)}`
 }
 
+/**
+ * An edit of a section's own properties: the record of a tracked change of them, which holds
+ * the old ones, stays as it is. undefined when there is no such record.
+ */
+function besideChange(sectPrXml: string, edit: (own: string) => string): string | undefined {
+  const change = elementXml(sectPrXml, 'w:sectPrChange')
+  if (!change) return undefined
+  const edited = edit(sectPrXml.replace(change, () => ''))
+  const end = edited.lastIndexOf('</w:sectPr>')
+  return edited.slice(0, end) + change + edited.slice(end)
+}
+
 function insertBefore(sectPrXml: string, tag: string, followers: RegExp): string {
   const m = followers.exec(sectPrXml)
   if (m) return `${sectPrXml.slice(0, m.index)}${tag}${sectPrXml.slice(m.index)}`
@@ -579,7 +593,7 @@ export function readSections(parsed: ParsedDoc): SectionInfo[] {
   for (const block of parsed.blocks) {
     const xml = block.originalXml ?? ''
     if (block.docxIndex == null || !xml.includes('<w:sectPr')) continue
-    const sectPrXml = SECT_PR_RE.exec(xml)?.[0]
+    const sectPrXml = elementXml(xml, 'w:sectPr')
     if (!sectPrXml) continue
     sections.push(sectionFromSectPr(sectPrXml, first, block.docxIndex, parsed.gutterAtTop))
     first = block.docxIndex + 1
@@ -638,6 +652,8 @@ export function pageBordersXml(props: SectionSettings['pageBorderProps']): strin
 
 /** Rewrite pgSz / pgMar inside a w:sectPr XML slice, preserving everything else. */
 export function applySectionSettings(sectPrXml: string, settings: SectionSettings): string {
+  const tracked = besideChange(sectPrXml, (own) => applySectionSettings(own, settings))
+  if (tracked) return tracked
   const orient = settings.orientation === 'landscape' ? ' w:orient="landscape"' : ''
   const pgSz = `<w:pgSz w:w="${settings.pageWidth}" w:h="${settings.pageHeight}"${orient}/>`
   let xml = sectPrXml
@@ -934,6 +950,8 @@ export function applySectionStartType(
   sectPrXml: string,
   type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn',
 ): string {
+  const tracked = besideChange(sectPrXml, (own) => applySectionStartType(own, type))
+  if (tracked) return tracked
   let xml = stripElement(sectPrXml, 'w:type')
   if (type === 'nextPage') return xml
   const tag = `<w:type w:val="${type}"/>`
@@ -944,6 +962,8 @@ export function applySectionStartType(
 
 /** set or remove w:titlePg (different first page) at its CT_SectPr position */
 export function applyTitlePg(sectPrXml: string, on: boolean): string {
+  const tracked = besideChange(sectPrXml, (own) => applyTitlePg(own, on))
+  if (tracked) return tracked
   const xml = stripElement(sectPrXml, 'w:titlePg')
   return on ? insertBefore(xml, '<w:titlePg/>', TITLE_PG_FOLLOWERS) : xml
 }

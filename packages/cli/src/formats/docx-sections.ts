@@ -1,5 +1,6 @@
 import {
   applySectionStartType,
+  elementXml,
   sectionFromSectPr,
   type SaveBlock,
   type SaveOptions,
@@ -13,7 +14,9 @@ import type {
 } from '../../../../apps/docs/src/renderer/ai/page-setup'
 import type { SavePlan } from '../../../../apps/docs/src/renderer/editor/convert'
 
-const SECT_PR = /<w:sectPr[^>]*\/>|<w:sectPr[\s\S]*?<\/w:sectPr>/
+/** `xml` with its w:sectPr replaced: the whole element, also when a tracked change of it holds another */
+const withSectPr = (xml: string, sectPr: string): string =>
+  xml.replace(elementXml(xml, 'w:sectPr'), () => sectPr)
 
 /**
  * A section ends at a sectPr: inside an original section-break paragraph, inside
@@ -34,8 +37,8 @@ function boundaries(doc: OpenDocument): Boundary[] {
   const byDocx = new Map<number, string>()
   for (const b of parsed.blocks) {
     if (b.docxIndex !== null && b.originalXml?.includes('<w:sectPr')) {
-      const m = SECT_PR.exec(b.originalXml)
-      if (m) byDocx.set(b.docxIndex, m[0])
+      const xml = elementXml(b.originalXml, 'w:sectPr')
+      if (xml) byDocx.set(b.docxIndex, xml)
     }
   }
   const out: Boundary[] = []
@@ -43,8 +46,8 @@ function boundaries(doc: OpenDocument): Boundary[] {
   pm.forEach((node, _offset, index) => {
     const genXml = node.attrs.genXml
     if (node.type.name === 'docProtected' && typeof genXml === 'string') {
-      const m = SECT_PR.exec(genXml)
-      if (m) out.push({ kind: 'generated', pmIndex: index, xml: m[0] })
+      const xml = elementXml(genXml, 'w:sectPr')
+      if (xml) out.push({ kind: 'generated', pmIndex: index, xml })
       return
     }
     const di = node.attrs.docxIndex
@@ -59,7 +62,7 @@ function boundaries(doc: OpenDocument): Boundary[] {
   })
   const trailing = parsed.blocks.find((b) => b.hidden && b.originalXml?.includes('<w:sectPr'))
   if (trailing && trailing.docxIndex !== null) {
-    const original = SECT_PR.exec(trailing.originalXml!)?.[0] ?? ''
+    const original = elementXml(trailing.originalXml!, 'w:sectPr')
     out.push({
       kind: 'trailing',
       pmIndex: pm.childCount,
@@ -95,7 +98,7 @@ function store(doc: OpenDocument, b: Boundary, xml: string): void {
     const node = pm.child(b.pmIndex)
     let pos = 0
     for (let i = 0; i < b.pmIndex; i++) pos += pm.child(i).nodeSize
-    const genXml = String(node.attrs.genXml).replace(b.xml, xml)
+    const genXml = String(node.attrs.genXml).replace(b.xml, () => xml)
     doc.editor.view.dispatch(
       doc.editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, genXml }),
     )
@@ -182,11 +185,11 @@ export function applySectionEdits(
     if (fb.kind === 'original') {
       const block = parsed.blocks.find((b) => b.docxIndex === docxIndex)
       if (block?.originalXml)
-        out[at!] = { ...fb, kind: 'xml', xml: block.originalXml.replace(SECT_PR, xml), docxIndex }
-    } else if (fb.kind === 'generated' && fb.block.rawPPr && SECT_PR.test(fb.block.rawPPr)) {
-      out[at!] = { ...fb, block: { ...fb.block, rawPPr: fb.block.rawPPr.replace(SECT_PR, xml) } }
-    } else if (fb.kind === 'xml' && SECT_PR.test(fb.xml)) {
-      out[at!] = { ...fb, xml: fb.xml.replace(SECT_PR, xml) }
+        out[at!] = { ...fb, kind: 'xml', xml: withSectPr(block.originalXml, xml), docxIndex }
+    } else if (fb.kind === 'generated' && fb.block.rawPPr?.includes('<w:sectPr')) {
+      out[at!] = { ...fb, block: { ...fb.block, rawPPr: withSectPr(fb.block.rawPPr, xml) } }
+    } else if (fb.kind === 'xml' && fb.xml.includes('<w:sectPr')) {
+      out[at!] = { ...fb, xml: withSectPr(fb.xml, xml) }
     }
   }
   return { saveBlocks: out, options }
