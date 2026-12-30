@@ -14,6 +14,55 @@ function opsFile(dir: string, name: string, ops: unknown[]): string {
 }
 
 describe('genoffice create/slides (pptx ops)', () => {
+  it('reads the data of a chart, whole with --full', async () => {
+    const dir = tempDir()
+    const months = Array.from({ length: 30 }, (_, i) => `M${i + 1}`)
+    const box = { x: INCH, y: INCH, cx: 6 * INCH, cy: 3 * INCH }
+    const ops = opsFile(dir, 'chart.json', [
+      {
+        op: 'addChart',
+        target: { slide: 0 },
+        kind: 'bar',
+        title: 'Revenue',
+        categories: ['North', 'South'],
+        series: [{ name: '2026', values: [4.5, 7] }],
+        offset: box,
+      },
+      {
+        op: 'addChart',
+        target: { slide: 0 },
+        kind: 'line',
+        categories: months,
+        series: [{ name: 'Visits', values: months.map((_, i) => i) }],
+        offset: box,
+      },
+    ])
+    const out = join(dir, 'charts.pptx')
+    const created = await run(['create', '--type', 'pptx', '--ops', ops, '--out', out, '--json'])
+    expect(created.code, created.stdout).toBe(0)
+    const charts = async (...flags: string[]) =>
+      (await run(['slides', 'read', out, ...flags, '--json']))
+        .json()
+        .detail.pages[0].elements.filter((e: { type: string }) => e.type === 'chart')
+        .map((e: { chart: unknown }) => e.chart)
+
+    const [bar, line] = await charts()
+    expect(bar).toEqual({
+      kind: 'bar',
+      title: 'Revenue',
+      categories: ['North', 'South'],
+      series: [{ name: '2026', values: [4.5, 7] }],
+    })
+    expect(line).toMatchObject({ points: 30, truncated: true })
+    expect(line.categories).toEqual(months.slice(0, 24))
+    expect(line.series[0].values).toHaveLength(24)
+
+    const [, whole] = await charts('--full')
+    expect(whole.categories).toEqual(months)
+    expect(whole.series[0].values).toHaveLength(30)
+    expect(whole.truncated).toBeUndefined()
+  })
+
   it('builds a deck from ops, reads it back, and edits it in place', async () => {
     const dir = tempDir()
     const create = opsFile(dir, 'create.json', [

@@ -23,6 +23,7 @@ import {
   removePartsRefusalMessage,
   removePartsRefusalMessageFor,
   saveDocx,
+  type ChartDisplay,
   type CommentInfo,
   type CompareGranularity,
   type CompareIgnore,
@@ -59,6 +60,7 @@ import {
   type OpEntry,
 } from '../op-catalog'
 import { CliError, EXIT } from '../result'
+import { chartData, type ChartData } from './chart-data'
 import { readImageSource } from './image-source'
 import { imageSize } from './image-size'
 import { applySectionEdits, pageSetupAccess } from './docx-sections'
@@ -561,7 +563,11 @@ export interface BlockSummary {
   level?: number
   /** protected blocks: image, chart, field, formula … (targets for setImageProperties / edit_chart) */
   kind?: string
+  /** protected blocks: what the block is ("Text box", "SmartArt", "Embedded object" …) */
+  label?: string
   text: string
+  /** charts: what `edit_chart` changes (title, category labels, series names and values) */
+  chart?: ChartData
   /** native tables: grid size, merged cells and the table style, for the table ops */
   table?: ReturnType<Modules['tableOps']['describeTable']>
   /** the block-level content control this block sits in (w:sdt), when it is in one */
@@ -613,6 +619,12 @@ function plainLeafText(leaf: { type: { name: string }; attrs: Record<string, unk
   return pageBreak || colBreak || wrapBreak || mathBreak ? '' : '\n'
 }
 
+/** The text of a block that an edit can change: a protected block has none, `docs read` only shows what it says. */
+export function editableText(node: Editor['state']['doc']): string {
+  // textContent skips leaves without a leafText; read the soft breaks back in
+  return node.textBetween(0, node.content.size, '', plainLeafText)
+}
+
 /** Block list an agent targets ops at: index, node type, heading level, text (clipped to `maxChars`). */
 export function describeDocument(
   doc: OpenDocument,
@@ -624,16 +636,22 @@ export function describeDocument(
   const [start, end] = range ?? [0, root.childCount - 1]
   for (let i = start; i <= Math.min(end, root.childCount - 1); i++) {
     const node = root.child(i)
-    // textContent skips leaves without a leafText; read the soft breaks back in
     const { text, truncated } = clipText(
-      node.textBetween(0, node.content.size, '', plainLeafText),
+      node.type.name === 'docProtected' ? protectedText(node.attrs) : editableText(node),
       maxChars,
     )
+    const chart = node.attrs.chartDisplay as ChartDisplay | null | undefined
     out.push({
       index: i,
       type: node.type.name.replace(/^doc/, '').toLowerCase(),
       ...(typeof node.attrs.level === 'number' ? { level: node.attrs.level } : {}),
-      ...(node.type.name === 'docProtected' ? { kind: protectedKind(node.attrs) } : {}),
+      ...(node.type.name === 'docProtected'
+        ? {
+            kind: protectedKind(node.attrs),
+            ...(node.attrs.label ? { label: String(node.attrs.label) } : {}),
+          }
+        : {}),
+      ...(chart ? { chart: chartData(chart, maxChars === Infinity) } : {}),
       ...(node.type.name === 'docTable' ? { table: doc.mods.tableOps.describeTable(node) } : {}),
       ...(contentControlOf(doc, node) ? { contentControl: contentControlOf(doc, node)! } : {}),
       ...(contentControlsOf(doc, node).length > 0
@@ -700,6 +718,17 @@ function inlineControlsOf(
 function protectedKind(attrs: Record<string, unknown>): string {
   if (attrs.chartDisplay) return 'chart'
   return typeof attrs.blockType === 'string' ? attrs.blockType : 'protected'
+}
+
+/**
+ * What a protected block says: a text box, a caption or a diagram keeps its words in
+ * attributes, not in the editor's text, and an equation reads as LaTeX where it has one.
+ */
+function protectedText(attrs: Record<string, unknown>): string {
+  const formula = attrs.formulaDisplay as { tokens?: string[]; latex?: string } | null | undefined
+  if (formula?.latex) return formula.latex
+  if (formula?.tokens?.length) return formula.tokens.join(' ')
+  return typeof attrs.previewText === 'string' ? attrs.previewText.trim() : ''
 }
 
 export function blockRangeHtml(doc: OpenDocument, start: number, end: number): string {
@@ -2064,7 +2093,7 @@ const CONTENT_NOTES: Record<(typeof CONTENT_OPS)[number], string> = {
   insert_chart:
     'native Word chart; values per series match the categories; appended when afterBlockIndex is omitted',
   edit_chart:
-    'change the data of a chart block (`genoffice docs read` lists blocks with kind "chart"); counts must match the original, null keeps a position',
+    'change the data of a chart block (`genoffice docs read` lists blocks with kind "chart" and their data; `--full` for long ones); counts must match the original, null keeps a position',
   set_header_footer:
     'plain text, \\n between lines, {PAGE} / {NUMPAGES} become page-number fields, "" clears; pictures, text boxes, data-bound controls and table rows are not part of the text and stay as they are (`genoffice docs read --header-footer` returns text-box and bound-control text under readOnly; it cannot be set here); view first/even switches the different-first-page / odd-even setting on; section picks one section (0-based, `genoffice docs read --sections`; omitted = the trailing section); `genoffice docs read --header-footer` shows the text of every section',
   set_page_setup:

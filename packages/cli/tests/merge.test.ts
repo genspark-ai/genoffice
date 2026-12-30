@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { xlsxSidecarPath } from '../src/resources'
 import { run, tempDir } from './helpers'
 
+const HELPERS = join(__dirname, '../../..', 'packages/docx-engine/tests/helpers/build-docx')
 const INCH = 914400
 const sidecar = Boolean(xlsxSidecarPath())
 
@@ -233,6 +234,23 @@ describe('genoffice merge', () => {
     const xml = await documentXml(out)
     expect(xml).toContain('<w:br/>')
     expect(xml).not.toContain('{{')
+  })
+
+  it('leaves a text box alone', async () => {
+    const dir = tempDir()
+    const { buildDocx } = await import(HELPERS)
+    const template = join(dir, 'box.docx')
+    const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const box =
+      '<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape style="width:120pt;height:40pt">' +
+      `<v:textbox><w:txbxContent>${paragraph('{{day}}')}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`
+    writeFileSync(template, await buildDocx({ bodyXml: box + paragraph('On {{day}}') }))
+    const out = join(dir, 'box-out.docx')
+    const data = JSON.stringify({ day: 'Friday\n9 am' })
+    expect((await run(['merge', template, '--data', data, '--out', out])).code).toBe(0)
+    const xml = await documentXml(out)
+    expect(xml).toContain(box)
+    expect(xml).toContain('9 am')
   })
 
   it('keeps a multi-line value literal when its text names a placeholder filled elsewhere', async () => {
