@@ -43,8 +43,10 @@ import {
   ruleBookmarkName,
 } from './parse-props'
 import {
+  cellXmlTables,
   patchCellParagraphPropertiesXml,
   resolvePropChangeXml,
+  tableXmlCells,
   type CellParagraphPropertiesPatch,
 } from './revision-xml'
 
@@ -902,7 +904,7 @@ function patchCellXml(
   originalCell?: TableCell,
 ): string | null {
   if (tcXml.indexOf('<w:tbl', 1) !== -1) return null
-  const openTag = /^<w:tc(?: [^>]*)?>/.exec(tcXml)?.[0]
+  const openTag = /^<w:tc(?:\s[^>]*)?>/.exec(tcXml)?.[0]
   if (!openTag) return null
   const tcPr = /<w:tcPr[\s\S]*?<\/w:tcPr>|<w:tcPr[^>]*\/>/.exec(tcXml)?.[0] ?? ''
   const originals = xmlSegments(tcXml, 'w:p', openTag.length, tcXml.length).map((seg) =>
@@ -1036,7 +1038,7 @@ function keepCellPermMarkers(
   if (lostEnds.length > 0)
     rebuilt[last] = injectIntoParagraph(rebuilt[last]!, '', lostEnds.join(''))
   // markers that are direct children of the cell, not of a paragraph
-  const openTag = /^<w:tc(?: [^>]*)?>/.exec(tcXml)?.[0] ?? ''
+  const openTag = /^<w:tc(?:\s[^>]*)?>/.exec(tcXml)?.[0] ?? ''
   const inner = tcXml.slice(openTag.length, tcXml.length - '</w:tc>'.length)
   const direct = splitXmlChildren(inner).filter(
     (c) => c.name === 'w:permStart' || c.name === 'w:permEnd',
@@ -1106,23 +1108,29 @@ export type CellTextsPatch =
  * Replace cell texts inside a <w:tbl> fragment.
  * `texts[row][cell]` = new paragraph strings for that cell (or a CellTextsPatch
  * carrying nested-table cell texts), or null/undefined to leave the cell
- * untouched. Indexes follow document order of w:tr / w:tc (matching
- * TableModel.rows, which includes vMerge-continue cells).
+ * untouched. Indexes match `originalTable.rows` (vMerge-continue cells included),
+ * and what does not match the XML is left as it is, so no text lands in another
+ * cell; without `originalTable` they follow document order of w:tr / w:tc.
  */
 export function patchTableCellTexts(
   tableXml: string,
   texts: ReadonlyArray<ReadonlyArray<CellTextsPatch | null | undefined> | null | undefined>,
   originalTable?: TableModel,
 ): string {
-  const trSegs = xmlSegments(tableXml, 'w:tr', 0, tableXml.length)
+  const rows = originalTable
+    ? tableXmlCells(tableXml)
+    : xmlSegments(tableXml, 'w:tr', 0, tableXml.length).map((tr) =>
+        xmlSegments(tableXml, 'w:tc', tr.start, tr.end),
+      )
+  if (originalTable && originalTable.rows.length !== rows.length) return tableXml
   let out = ''
   let cursor = 0
-  trSegs.forEach((tr, r) => {
+  rows.forEach((cells, r) => {
     const rowTexts = texts[r]
     if (!rowTexts) return
     const originalCells = originalTable?.rows[r]?.filter((cell) => !cell.gridGap)
-    const tcSegs = xmlSegments(tableXml, 'w:tc', tr.start, tr.end)
-    tcSegs.forEach((tc, c) => {
+    if (originalCells && originalCells.length !== cells.length) return
+    cells.forEach((tc, c) => {
       const entry = rowTexts[c]
       if (entry == null) return
       const tcXml = tableXml.slice(tc.start, tc.end)
@@ -1155,10 +1163,13 @@ function patchNestedInCell(
   originalCell?: TableCell,
 ): string | null {
   if (!nested || nested.length === 0) return null
-  const openTag = /^<w:tc(?: [^>]*)?>/.exec(tcXml)?.[0]
+  const openTag = /^<w:tc(?:\s[^>]*)?>/.exec(tcXml)?.[0]
   if (!openTag) return null
-  const tblSegs = xmlSegments(tcXml, 'w:tbl', openTag.length, tcXml.length)
+  const tblSegs = originalCell
+    ? cellXmlTables(tcXml)
+    : xmlSegments(tcXml, 'w:tbl', openTag.length, tcXml.length)
   if (tblSegs.length === 0) return null
+  if (originalCell && originalCell.nestedTables?.length !== tblSegs.length) return null
   let out = ''
   let cursor = 0
   tblSegs.forEach((seg, i) => {

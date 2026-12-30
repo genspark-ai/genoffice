@@ -37,6 +37,20 @@ describe('nested table editing (surgical text patch + regeneration)', () => {
     expect(out.indexOf('<w:tbl>')).toBe(0)
   })
 
+  it('leaves what does not match the model as it is', async () => {
+    const table = (await parseDocx(await buildDocx({ bodyXml: NESTED_TABLE_XML }))).blocks[0].table!
+    const [[outer, right]] = table.rows
+    const edit = [[{ nested: [[[['EditedInnerA'], null]]] }, ['EditedRight']]]
+    const patched = (rows: typeof table.rows) =>
+      patchTableCellTexts(NESTED_TABLE_XML, edit, { ...table, rows })
+    expect(patched(table.rows)).toContain('EditedInnerA')
+    expect(patched([[outer, right], [right]])).toBe(NESTED_TABLE_XML)
+    expect(patched([[outer, right, right]])).toBe(NESTED_TABLE_XML)
+    const twoTables = { ...outer, nestedTables: [...outer.nestedTables!, ...outer.nestedTables!] }
+    expect(patched([[twoTables, right]])).not.toContain('EditedInnerA')
+    expect(patched([[twoTables, right]])).toContain('EditedRight')
+  })
+
   it('plain-array cell patches still skip cells containing nested tables', () => {
     const out = patchTableCellTexts(NESTED_TABLE_XML, [[['ShouldNotApply'], null]])
     expect(out).toBe(NESTED_TABLE_XML)
