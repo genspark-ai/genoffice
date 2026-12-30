@@ -2359,3 +2359,99 @@ export function IconTrackChangesPill(props: IconProps) {
     </SvgRatio>
   )
 }
+
+/* ---------- Picture Format: adjust, styles and effects ---------- */
+
+/** a sun, half of it filled: brightness and contrast */
+export function IconPicCorrections(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="8" cy="8" r="2.9" />
+      <path d="M 8 5.1 a 2.9 2.9 0 0 1 0 5.8 z" fill="currentColor" stroke="none" />
+      <path d="M 8 1.9 v 1.2 M 8 12.9 v 1.2 M 1.9 8 h 1.2 M 12.9 8 h 1.2 M 3.7 3.7 l 0.85 0.85 M 11.45 11.45 l 0.85 0.85 M 3.7 12.3 l 0.85 -0.85 M 11.45 4.55 l 0.85 -0.85" />
+    </Svg>
+  )
+}
+
+/** three overlapping discs: saturation, tone and recolor */
+export function IconPicColor(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="6.2" cy="6.4" r="3" />
+      <circle cx="9.8" cy="6.4" r="3" />
+      <circle cx="8" cy="9.6" r="3" />
+    </Svg>
+  )
+}
+
+/** a brush laying a stroke over a frame */
+export function IconPicArtistic(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 7 3.2 h -3.4 a 0.7 0.7 0 0 0 -0.7 0.7 v 8.2 a 0.7 0.7 0 0 0 0.7 0.7 h 8.8 a 0.7 0.7 0 0 0 0.7 -0.7 v -3.6" />
+      <path d="M 13.4 2.6 l -5.2 5.2" />
+      <path d="M 8.2 7.8 c -1.3 -0.3 -2.4 0.6 -2.3 1.9 c -0.6 0.2 -0.8 0.5 -0.9 1.1 c 1.7 0.3 3.4 -0.3 3.7 -1.6 z" />
+    </Svg>
+  )
+}
+
+/** a frame half filled with a checkerboard */
+export function IconPicTransparency(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="3" width="10" height="10" rx="0.7" />
+      <path
+        d="M 8 3 h 2.5 v 2.5 h -2.5 z M 10.5 5.5 h 2.5 v 2.5 h -2.5 z M 8 8 h 2.5 v 2.5 h -2.5 z M 10.5 10.5 h 2.5 v 2.5 h -2.5 z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </Svg>
+  )
+}
+
+/** a frame and an arrow turning back */
+export function IconPicReset(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 9.5 3.2 h 2.9 a 0.7 0.7 0 0 1 0.7 0.7 v 8.2 a 0.7 0.7 0 0 1 -0.7 0.7 h -5.4" />
+      <path d="M 3.2 8.6 a 3.4 3.4 0 1 1 1.6 2.9" />
+      <path d="M 2.6 5.9 l 0.6 2.7 l 2.5 -1" />
+    </Svg>
+  )
+}
+
+/** a frame drawn by a pen */
+export function IconPicBorder(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 9 12.8 h -5.4 a 0.7 0.7 0 0 1 -0.7 -0.7 v -8.2 a 0.7 0.7 0 0 1 0.7 -0.7 h 8.8 a 0.7 0.7 0 0 1 0.7 0.7 v 3.4" />
+      <path d="M 14 8.6 l -3.8 3.8 l -1.4 0.4 l 0.4 -1.4 l 3.8 -3.8 z" />
+    </Svg>
+  )
+}
+
+/** a frame with a four-point spark */
+export function IconPicEffects(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 7.6 12.8 h -4 a 0.7 0.7 0 0 1 -0.7 -0.7 v -8.2 a 0.7 0.7 0 0 1 0.7 -0.7 h 8.8 a 0.7 0.7 0 0 1 0.7 0.7 v 3.2" />
+      <path
+        d="M 11.6 8.2 c 0.25 1.5 0.75 2 2.3 2.3 c -1.55 0.3 -2.05 0.8 -2.3 2.3 c -0.25 -1.5 -0.75 -2 -2.3 -2.3 c 1.55 -0.3 2.05 -0.8 2.3 -2.3 z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </Svg>
+  )
+}
+
+/** three sliders: the Format Picture pane */
+export function IconPicFormatPane(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 2.8 4.5 h 10.4 M 2.8 8 h 10.4 M 2.8 11.5 h 10.4" />
+      <circle cx="5.6" cy="4.5" r="1.2" fill="var(--surface, #fff)" />
+      <circle cx="10.2" cy="8" r="1.2" fill="var(--surface, #fff)" />
+      <circle cx="7" cy="11.5" r="1.2" fill="var(--surface, #fff)" />
+    </Svg>
+  )
+}

@@ -59,22 +59,138 @@ import {
   type OfferedFrame,
 } from './MenuDialogs'
 import type { RibbonFormatState } from './ribbon-format-state'
+import {
+  ARTISTIC_EFFECTS,
+  BEVEL_PRESETS,
+  LINE_DASHES,
+  pictureFormatDetails,
+  pictureFormatState,
+  type PictureOp,
+} from '@genoffice/docx-engine/picture-fx'
+import { previewPictureFormat, selectedPicture } from '../editor/picture-format'
+import { pictureFxScheme } from '../editor/picture-fx-view'
 
 type RunCommand = (id: ActionCommandId, payload?: string) => void
 
-const TABS = ['fill', 'layout', 'picture'] as const
+const TABS = ['fill', 'effects', 'layout', 'picture'] as const
 type PaneTab = (typeof TABS)[number]
 
 const TAB_FACE: Record<
   PaneTab,
-  { label: StringKey; icon: 'paneFill' | 'paneLayout' | 'panePicture' }
+  { label: StringKey; icon: 'paneFill' | 'paneLayout' | 'panePicture' | 'paneTextEffects' }
 > = {
   fill: { label: 'ribbonBsFill', icon: 'paneFill' },
+  effects: { label: 'ribbonPicPaneEffects', icon: 'paneTextEffects' },
   layout: { label: 'ribbonLayoutProperties', icon: 'paneLayout' },
   picture: { label: 'ribbonPicture', icon: 'panePicture' },
 }
 
-type SectionId = 'fill' | 'size' | 'wrap' | 'position' | 'alt' | 'edit' | 'change'
+type SectionId =
+  | 'fill'
+  | 'line'
+  | 'shadow'
+  | 'reflection'
+  | 'glow'
+  | 'softEdge'
+  | 'bevel'
+  | 'rotation'
+  | 'corrections'
+  | 'color'
+  | 'transparency'
+  | 'artistic'
+  | 'size'
+  | 'wrap'
+  | 'position'
+  | 'alt'
+  | 'edit'
+  | 'change'
+
+const DASH_KEYS: Record<(typeof LINE_DASHES)[number], StringKey> = {
+  solid: 'ribbonPicDashSolid',
+  sysDot: 'ribbonPicDashRoundDot',
+  sysDash: 'ribbonPicDashSquareDot',
+  dash: 'ribbonPicDashDash',
+  dashDot: 'ribbonPicDashDashDot',
+  lgDash: 'ribbonPicDashLongDash',
+  lgDashDot: 'ribbonPicDashLongDashDot',
+  lgDashDotDot: 'ribbonPicDashLongDashDotDot',
+}
+
+/** a value with a slider and a number box: moving previews, letting go applies */
+function FxField({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit,
+  disabled,
+  onPreview,
+  onCommit,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  unit: string
+  disabled: boolean
+  onPreview: (v: number) => void
+  onCommit: (v: number) => void
+}) {
+  const [draft, setDraft] = useState(String(value))
+  const [moving, setMoving] = useState<number | null>(null)
+  useEffect(() => setDraft(String(value)), [value])
+  const clampTo = (v: number) => Math.min(max, Math.max(min, v))
+  const commitDraft = () => {
+    const v = Number(draft.replace(',', '.'))
+    if (Number.isFinite(v) && clampTo(v) !== value) onCommit(clampTo(v))
+    else setDraft(String(value))
+  }
+  const shown = moving ?? value
+  return (
+    <label className="pic-pane-field">
+      <span className="pic-pane-field-label">{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={shown}
+        disabled={disabled}
+        onChange={(e) => {
+          const v = Number(e.target.value)
+          setMoving(v)
+          setDraft(String(v))
+          onPreview(v)
+        }}
+        onPointerUp={() => {
+          if (moving !== null && moving !== value) onCommit(moving)
+          setMoving(null)
+        }}
+        onKeyUp={() => {
+          if (moving !== null && moving !== value) onCommit(moving)
+          setMoving(null)
+        }}
+      />
+      <span className="pic-pane-number">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={draft}
+          disabled={disabled}
+          aria-label={label}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitDraft()
+          }}
+        />
+        <span>{unit}</span>
+      </span>
+    </label>
+  )
+}
 
 /** the tab and the folded sections stay as they were left, from picture to picture and when the pane reopens */
 const kept: { tab: PaneTab; folded: ReadonlySet<SectionId> } = {
@@ -93,7 +209,7 @@ const TAKES_FOCUS: ReadonlySet<ActionCommandId> = new Set([
   'picture-position',
 ])
 
-/** Word's Format Picture pane, with what this editor can change of a picture */
+/** Picture format pane: what this editor can change of a picture */
 export function PictureFormatPane({
   editor,
   fs,
@@ -116,6 +232,15 @@ export function PictureFormatPane({
 
   const sub = getActiveSubEditor()
   const target = arrangeEditor(editor, sub)
+  // the fields read the picture from the editor: a change redraws them
+  const [, setFxTick] = useState(0)
+  useEffect(() => {
+    const bump = () => setFxTick((v) => v + 1)
+    target.on('transaction', bump)
+    return () => {
+      target.off('transaction', bump)
+    }
+  }, [target])
   const inPicture = !hfPicture && fs.imageSelected && (!fs.sub || fs.inlinePicture)
   const sel = target.state.selection
   const node = inPicture && sel instanceof NodeSelection ? sel.node : null
@@ -155,9 +280,86 @@ export function PictureFormatPane({
     run('picture-geometry', JSON.stringify(next))
   }
 
-  const sections: Record<PaneTab, SectionId[]> = { fill: [], layout: [], picture: [] }
+  // ---- picture effects, colour and corrections (picture-fx) ----
+  const pic = selectedPicture(target)
+  const fxDetails = pictureFormatDetails(pic?.format, pictureFxScheme())
+  const fxState = pictureFormatState(pic?.format)
+  const fxDisabled = !fs.editable || !pic
+  const applyFx = (ops: PictureOp[]) => {
+    previewPictureFormat(target, null)
+    run('picture-format', JSON.stringify(ops))
+  }
+  const previewFx = (ops: PictureOp[]) => previewPictureFormat(target, ops)
+  const fxField = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    unit: string,
+    ops: (v: number) => PictureOp[],
+    step = 1,
+  ) => (
+    <FxField
+      label={label}
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      unit={unit}
+      disabled={fxDisabled}
+      onPreview={(v) => previewFx(ops(v))}
+      onCommit={(v) => applyFx(ops(v))}
+    />
+  )
+  const shadow = fxDetails.shadow ?? {
+    kind: 'outer' as const,
+    color: '000000',
+    transparency: 60,
+    size: 100,
+    blur: 4,
+    angle: 45,
+    distance: 3,
+  }
+  const shadowOps = (change: Partial<typeof shadow>): PictureOp[] => [
+    { op: 'shadowCustom', ...shadow, ...change },
+  ]
+  const glow = fxDetails.glow ?? { color: '4472C4', sizePt: 0, transparency: 60 }
+  const glowOps = (change: Partial<typeof glow>): PictureOp[] => {
+    const g = { ...glow, ...change }
+    return [{ op: 'glowCustom', size: g.sizePt, color: g.color, transparency: g.transparency }]
+  }
+  const refl = fxDetails.reflection ?? { transparency: 50, size: 0, distancePt: 0, blurPt: 0.5 }
+  const reflOps = (change: Partial<typeof refl>): PictureOp[] => {
+    const r = { ...refl, ...change }
+    return [
+      {
+        op: 'reflectionCustom',
+        transparency: r.transparency,
+        size: r.size,
+        distance: r.distancePt,
+        blur: r.blurPt,
+      },
+    ]
+  }
+  const bevel = fxDetails.bevel ?? { preset: 'circle', widthPt: 0, heightPt: 0 }
+  const bevelOps = (change: Partial<typeof bevel>): PictureOp[] => {
+    const b = { ...bevel, ...change }
+    return [{ op: 'bevelCustom', preset: b.preset, width: b.widthPt, height: b.heightPt }]
+  }
+  const rot = fxDetails.rotation
+  const rotOps = (change: Partial<typeof rot>): PictureOp[] => [
+    { op: 'cameraRotation', ...rot, ...change },
+  ]
+  const line = fxDetails.line
+
+  const sections: Record<PaneTab, SectionId[]> = { fill: [], effects: [], layout: [], picture: [] }
   if (node) {
     if (fs.graphicSelected) sections.fill.push('fill')
+    if (pic) {
+      sections.fill.push('line')
+      sections.effects.push('shadow', 'reflection', 'glow', 'softEdge', 'bevel', 'rotation')
+      sections.picture.push('corrections', 'color', 'transparency', 'artistic')
+    }
     if (geometry || arrange.canRotate || arrange.canFlip) sections.layout.push('size')
     if (arrange.canWrap) sections.layout.push('wrap')
     if (geometry?.floating && inBody && (arrange.canPosition || geometry.shownOffsetPx))
@@ -208,6 +410,304 @@ export function PictureFormatPane({
   const bodies: Record<SectionId, () => ReactNode> = {
     fill: () =>
       section('fill', t('ribbonBsFill'), <FillFields fs={fs} editor={editor} run={run} />),
+    line: () =>
+      section(
+        'line',
+        t('ribbonPicLine'),
+        <>
+          <div className="pic-pane-choices" role="radiogroup">
+            <label>
+              <input
+                type="radio"
+                name="pic-line"
+                checked={!line}
+                disabled={fxDisabled}
+                onChange={() => applyFx([{ op: 'lineNone' }])}
+              />
+              {t('ribbonPicNoLine')}
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="pic-line"
+                checked={!!line}
+                disabled={fxDisabled}
+                onChange={() => applyFx([{ op: 'lineColor', color: '000000' }])}
+              />
+              {t('ribbonPicSolidLine')}
+            </label>
+          </div>
+          <label className="pic-pane-field">
+            <span className="pic-pane-field-label">{t('ribbonPbColor')}</span>
+            <input
+              type="color"
+              value={`#${(line?.color ?? '000000').toLowerCase()}`}
+              disabled={fxDisabled}
+              onChange={(e) => applyFx([{ op: 'lineColor', color: e.target.value.slice(1) }])}
+            />
+          </label>
+          {fxField(
+            t('ribbonPbWidth'),
+            line?.widthPt ?? 0.75,
+            0.25,
+            20,
+            'pt',
+            (v) => [{ op: 'lineWeight', value: v }],
+            0.25,
+          )}
+          <label className="pic-pane-field">
+            <span className="pic-pane-field-label">{t('ribbonPicDashType')}</span>
+            <select
+              value={line?.dash ?? 'solid'}
+              disabled={fxDisabled}
+              onChange={(e) => applyFx([{ op: 'lineDash', value: e.target.value }])}
+            >
+              {LINE_DASHES.map((dash) => (
+                <option key={dash} value={dash}>
+                  {t(DASH_KEYS[dash])}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>,
+      ),
+    shadow: () =>
+      section(
+        'shadow',
+        t('ribbonPbShadow'),
+        <>
+          <label className="pic-pane-field">
+            <span className="pic-pane-field-label">{t('ribbonPicShadowKind')}</span>
+            <select
+              value={fxDetails.shadow ? fxDetails.shadow.kind : 'none'}
+              disabled={fxDisabled}
+              onChange={(e) =>
+                applyFx(
+                  e.target.value === 'none'
+                    ? [{ op: 'shadow', kind: 'none' }]
+                    : shadowOps({ kind: e.target.value as 'outer' | 'inner' }),
+                )
+              }
+            >
+              <option value="none">{t('ribbonPicNoShadow')}</option>
+              <option value="outer">{t('ribbonPicOuter')}</option>
+              <option value="inner">{t('ribbonPicInner')}</option>
+            </select>
+          </label>
+          <label className="pic-pane-field">
+            <span className="pic-pane-field-label">{t('ribbonPbColor')}</span>
+            <input
+              type="color"
+              value={`#${shadow.color.toLowerCase()}`}
+              disabled={fxDisabled}
+              onChange={(e) => applyFx(shadowOps({ color: e.target.value.slice(1) }))}
+            />
+          </label>
+          {fxField(t('ribbonPicTransparency'), shadow.transparency, 0, 100, '%', (v) =>
+            shadowOps({ transparency: v }),
+          )}
+          {fxField(t('ribbonPicSize'), shadow.size, 1, 200, '%', (v) => shadowOps({ size: v }))}
+          {fxField(t('ribbonPicBlur'), shadow.blur, 0, 100, 'pt', (v) => shadowOps({ blur: v }))}
+          {fxField(t('ribbonTfxGradientAngle'), shadow.angle, 0, 359, '°', (v) =>
+            shadowOps({ angle: v }),
+          )}
+          {fxField(t('ribbonPicDistance'), shadow.distance, 0, 200, 'pt', (v) =>
+            shadowOps({ distance: v }),
+          )}
+        </>,
+      ),
+    reflection: () =>
+      section(
+        'reflection',
+        t('ribbonTfxReflection'),
+        <>
+          {fxField(t('ribbonPicTransparency'), refl.transparency, 0, 100, '%', (v) =>
+            reflOps({ transparency: v }),
+          )}
+          {fxField(t('ribbonPicSize'), refl.size, 0, 100, '%', (v) => reflOps({ size: v }))}
+          {fxField(t('ribbonPicDistance'), refl.distancePt, 0, 100, 'pt', (v) =>
+            reflOps({ distancePt: v }),
+          )}
+          {fxField(
+            t('ribbonPicBlur'),
+            refl.blurPt,
+            0,
+            100,
+            'pt',
+            (v) => reflOps({ blurPt: v }),
+            0.5,
+          )}
+        </>,
+      ),
+    glow: () =>
+      section(
+        'glow',
+        t('ribbonTfxGlow'),
+        <>
+          <label className="pic-pane-field">
+            <span className="pic-pane-field-label">{t('ribbonPbColor')}</span>
+            <input
+              type="color"
+              value={`#${glow.color.toLowerCase()}`}
+              disabled={fxDisabled}
+              onChange={(e) =>
+                applyFx(glowOps({ color: e.target.value.slice(1), sizePt: glow.sizePt || 5 }))
+              }
+            />
+          </label>
+          {fxField(t('ribbonPicSize'), glow.sizePt, 0, 150, 'pt', (v) => glowOps({ sizePt: v }))}
+          {fxField(t('ribbonPicTransparency'), glow.transparency, 0, 100, '%', (v) =>
+            glowOps({ transparency: v }),
+          )}
+        </>,
+      ),
+    softEdge: () =>
+      section(
+        'softEdge',
+        t('ribbonPicSoftEdges'),
+        fxField(t('ribbonPicSize'), fxDetails.softEdgePt, 0, 100, 'pt', (v) => [
+          { op: 'softEdgeCustom', size: v },
+        ]),
+      ),
+    bevel: () =>
+      section(
+        'bevel',
+        t('ribbonPic3dFormat'),
+        <>
+          <label className="pic-pane-field">
+            <span className="pic-pane-field-label">{t('ribbonPicTopBevel')}</span>
+            <select
+              value={fxDetails.bevel ? bevel.preset : 'none'}
+              disabled={fxDisabled}
+              onChange={(e) =>
+                applyFx(
+                  e.target.value === 'none'
+                    ? [{ op: 'bevel', index: null }]
+                    : bevelOps({
+                        preset: e.target.value,
+                        widthPt: bevel.widthPt || 6,
+                        heightPt: bevel.heightPt || 6,
+                      }),
+                )
+              }
+            >
+              <option value="none">{t('ribbonPicNoBevel')}</option>
+              {BEVEL_PRESETS.map((prst) => (
+                <option key={prst} value={prst}>
+                  {t(`ribbonPicBevel${prst[0]!.toUpperCase()}${prst.slice(1)}` as StringKey)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {fxField(t('ribbonPbWidth'), bevel.widthPt, 0, 100, 'pt', (v) =>
+            bevelOps({ widthPt: v }),
+          )}
+          {fxField(t('ribbonPicHeight'), bevel.heightPt, 0, 100, 'pt', (v) =>
+            bevelOps({ heightPt: v }),
+          )}
+        </>,
+      ),
+    rotation: () =>
+      section(
+        'rotation',
+        t('ribbonPic3dRotation'),
+        <>
+          {fxField(t('ribbonPicXRotation'), rot.x, 0, 359, '°', (v) => rotOps({ x: v }))}
+          {fxField(t('ribbonPicYRotation'), rot.y, 0, 359, '°', (v) => rotOps({ y: v }))}
+          {fxField(t('ribbonPicZRotation'), rot.z, 0, 359, '°', (v) => rotOps({ z: v }))}
+          {fxField(t('ribbonStyleSetPerspective'), rot.perspective, 0, 120, '°', (v) =>
+            rotOps({ perspective: v }),
+          )}
+        </>,
+      ),
+    corrections: () =>
+      section(
+        'corrections',
+        t('ribbonPicCorrections'),
+        <>
+          {fxField(
+            t('ribbonPicSharpness'),
+            Math.round(fxState.sharpen * 100),
+            -100,
+            100,
+            '%',
+            (v) => [{ op: 'sharpen', value: v / 100 }],
+          )}
+          {fxField(
+            t('ribbonTfxBrightness'),
+            Math.round(fxState.bright * 100),
+            -100,
+            100,
+            '%',
+            (v) => [{ op: 'brightContrast', bright: v / 100, contrast: fxState.contrast }],
+          )}
+          {fxField(
+            t('ribbonPicContrast'),
+            Math.round(fxState.contrast * 100),
+            -100,
+            100,
+            '%',
+            (v) => [{ op: 'brightContrast', bright: fxState.bright, contrast: v / 100 }],
+          )}
+        </>,
+      ),
+    color: () =>
+      section(
+        'color',
+        t('ribbonPicColor'),
+        <>
+          {fxField(
+            t('ribbonPicSaturationLabel'),
+            Math.round(fxState.saturation * 100),
+            0,
+            400,
+            '%',
+            (v) => [{ op: 'saturation', value: v / 100 }],
+          )}
+          {fxField(
+            t('ribbonPicTemperature'),
+            fxState.temperature,
+            1500,
+            11500,
+            'K',
+            (v) => [{ op: 'temperature', value: v }],
+            100,
+          )}
+        </>,
+      ),
+    transparency: () =>
+      section(
+        'transparency',
+        t('ribbonPicTransparency'),
+        fxField(
+          t('ribbonPicTransparency'),
+          Math.round(fxState.transparency * 100),
+          0,
+          100,
+          '%',
+          (v) => [{ op: 'transparency', value: v / 100 }],
+        ),
+      ),
+    artistic: () =>
+      section(
+        'artistic',
+        t('ribbonPicArtistic'),
+        <label className="pic-pane-field">
+          <span className="pic-pane-field-label">{t('ribbonPicArtistic')}</span>
+          <select
+            value={fxState.artistic}
+            disabled={fxDisabled}
+            onChange={(e) => applyFx([{ op: 'artistic', kind: e.target.value }])}
+          >
+            <option value="none">{t('ribbonNone')}</option>
+            {ARTISTIC_EFFECTS.map((kind) => (
+              <option key={kind} value={kind}>
+                {t(`ribbonPicArt${kind.slice(8).replace('Mosiaic', 'Mosaic')}` as StringKey)}
+              </option>
+            ))}
+          </select>
+        </label>,
+      ),
     size: () =>
       section(
         'size',

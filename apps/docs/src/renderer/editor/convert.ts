@@ -1,3 +1,24 @@
+import {
+  EMPTY_PICTURE_FORMAT,
+  formatKey,
+  hasPictureFormatting,
+  imgEffectsKey,
+  pictureEffectExtent,
+  writeEffectExtent,
+  type EffectExtent,
+  type PictureFormat,
+} from '@genoffice/docx-engine/picture-fx'
+import { runPictureFormat } from './picture-fx-view'
+
+const EMU_PER_PX_IMAGE = 9525
+
+/** what a run picture's own formatting was when loaded: a change rewrites its extent and bytes */
+function runFileFormatAttrs(xml: string): Record<string, string | null> {
+  const format = runPictureFormat(xml)
+  return format
+    ? { fileImgFx: imgEffectsKey(format) || null, fileFormatKey: formatKey(format) }
+    : {}
+}
 import { typedFieldCode } from './field-codes'
 import { inlineDrawingRun, pictureParagraphAttrs } from './inline-drawing-run'
 import { citationRuns } from './citations'
@@ -642,6 +663,9 @@ function blockToPmNode(
           imageHeightPx: block.imageHeightPx ?? null,
           imageCrop: block.imageCrop ?? null,
           imageEffects: block.imageEffects ?? null,
+          pictureFormat: block.pictureFormat ?? null,
+          pictureFileImgFx: imgEffectsKey(block.pictureFormat) || null,
+          imageLayerDataUrl: block.imageLayerDataUrl ?? null,
           imageFillRect: block.imageFillRect ?? null,
           imageLeadingText: block.imageLeadingText ?? null,
           imageLeadingFont: block.imageLeadingFont ?? null,
@@ -1901,6 +1925,8 @@ export function runsToInline(runs: Run[]): PmNode[] {
           widthPx: run.image.widthPx ?? null,
           heightPx: run.image.heightPx ?? null,
           xml: run.image.xml,
+          ...runFileFormatAttrs(run.image.xml),
+          layerDataUrl: run.image.layerDataUrl ?? null,
           link: run.image.linkTarget ?? null,
           hlink: run.image.hyperlink ?? null,
           hlinkWas: run.image.hyperlink ?? null,
@@ -3167,8 +3193,27 @@ export function pmDocToSavePlan(
       } else if (node.attrs?.genImage) {
         changedCount++
         const image = { ...(node.attrs.genImage as NewImage) }
+        // corrections baked before the save: the blip takes the corrected bytes
+        const blipToken = node.attrs.pictureBlipToken as string | null
+        if (blipToken) {
+          const corrected = newPictureBytes(String(node.attrs.imageDataUrl ?? ''))
+          if (corrected) {
+            image.base64 = corrected.base64
+            image.mime = corrected.mime
+            if (corrected.svgBase64) image.svgBase64 = corrected.svgBase64
+            else delete image.svgBase64
+          }
+        }
         const svgBase64 = pictureVectorOf(image.base64)
         if (svgBase64) image.svgBase64 = svgBase64
+        // formatting set in the Picture Format tab (the layer is a placeholder
+        // whose bytes this save swaps for an image part)
+        const format = (node.attrs.pictureFormat as PictureFormat | null) ?? null
+        if (format && hasPictureFormatting(format)) {
+          if (format.layerEmbed.startsWith(NEW_PICTURE_TOKEN_PREFIX))
+            registerHeldBytes(format.layerEmbed, String(node.attrs.imageLayerDataUrl ?? ''))
+          image.pictureFormat = format
+        }
         if (node.attrs.imageWidthPx) image.widthPx = Number(node.attrs.imageWidthPx)
         if (node.attrs.imageHeightPx) image.heightPx = Number(node.attrs.imageHeightPx)
         const align = node.attrs.imageAlign as NewImage['align'] | null
@@ -3555,6 +3600,12 @@ interface ImageBlockPatch {
   /** where the picture leads when followed; null takes the link off; undefined = keep */
   hyperlink?: PictureHyperlink | null
   crop?: { l: number; t: number; r: number; b: number }
+  /** picture formatting (Picture Format tab); undefined = keep */
+  pictureFormat?: PictureFormat
+  /** placeholder of the corrected picture the blip takes; undefined = keep */
+  blipRId?: string
+  /** wp:effectExtent for the formatting's reach, EMU; undefined = keep */
+  effectExtent?: EffectExtent
   /** relativeFrom of an offset whose frame changed; undefined = keep */
   relH?: 'page' | 'margin' | 'column'
   relV?: 'page' | 'margin' | 'paragraph'
@@ -3702,14 +3753,14 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   const hyperlink = (node.attrs?.imageHlink as PictureHyperlink | null) ?? null
   if (!samePictureHyperlink(hyperlink, original.imageHlink)) patch.hyperlink = hyperlink
   // new bytes drop the file's crop with the old ones; a crop on the same bytes is written
+  // (and removing it writes an empty crop so the file's a:srcRect goes)
   const crop = node.attrs?.imageCrop as ImageBlockPatch['crop'] | null
   const was = original.imageCrop
-  if (
-    crop &&
-    !node.attrs?.imageReplace &&
-    (['l', 't', 'r', 'b'] as const).some((side) => crop[side] !== (was?.[side] ?? 0))
-  )
-    patch.crop = crop
+  if (!node.attrs?.imageReplace && (crop || was)) {
+    const now = { l: crop?.l ?? 0, t: crop?.t ?? 0, r: crop?.r ?? 0, b: crop?.b ?? 0 }
+    if ((['l', 't', 'r', 'b'] as const).some((side) => now[side] !== (was?.[side] ?? 0)))
+      patch.crop = now
+  }
   const posH = (node.attrs?.imagePosH as ImageBlockPatch['posH'] | null) ?? null
   const posV = (node.attrs?.imagePosV as ImageBlockPatch['posV'] | null) ?? null
   if (
@@ -3744,6 +3795,26 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
     // a rebuilt anchor starts from the default distances
     if (edited || patch.wrap !== undefined) patch.wrapDist = dist
   }
+  // picture formatting set in the Picture Format tab
+  const format = (node.attrs?.pictureFormat as PictureFormat | null) ?? EMPTY_PICTURE_FORMAT
+  if (formatKey(format) !== formatKey(original.pictureFormat ?? EMPTY_PICTURE_FORMAT)) {
+    patch.pictureFormat = format
+    // the line or the wrap makes room for what the formatting draws past the picture
+    const effW = Number(node.attrs?.imageWidthPx)
+    const effH = Number(node.attrs?.imageHeightPx)
+    if (effW > 0 && effH > 0)
+      patch.effectExtent = pictureEffectExtent(format, {
+        extW: effW * EMU_PER_PX_IMAGE,
+        extH: effH * EMU_PER_PX_IMAGE,
+        rot: Number(node.attrs?.imageRotDeg ?? 0) || 0,
+      })
+  }
+  // corrections baked before the save: the blip takes the corrected bytes, the layer the original
+  const blipToken = node.attrs?.pictureBlipToken as string | null
+  if (blipToken && registerHeldBytes(blipToken, String(node.attrs?.imageDataUrl ?? '')))
+    patch.blipRId = blipToken
+  if (format.layerEmbed.startsWith(NEW_PICTURE_TOKEN_PREFIX))
+    registerHeldBytes(format.layerEmbed, String(node.attrs?.imageLayerDataUrl ?? ''))
   return Object.keys(patch).length > 0 ? patch : null
 }
 
@@ -4878,12 +4949,27 @@ export function heldPictureToken(): string {
 
 const PICTURE_TOKEN_EMBED = new RegExp(`r:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`)
 
-/** the bytes a drawing's placeholder stands for go to the save with it */
-function registerHeldPicture(xml: string, dataUrl: string): void {
+const PICTURE_LAYER_TOKEN = new RegExp(
+  `<a14:imgLayer\\b[^>]*?\\br:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`,
+)
+
+/** the bytes a placeholder stands for go to the save; false when they are not a raster data URL */
+function registerHeldBytes(token: string, dataUrl: string): boolean {
+  const bytes = newPictureBytes(dataUrl)
+  if (bytes) newPictures.set(token, bytes)
+  return !!bytes
+}
+
+/** the bytes a drawing's placeholder stands for go to the save with it; `layerDataUrl` is
+ *  the original picture behind its corrections (a14:imgLayer), when that is new too */
+function registerHeldPicture(xml: string, dataUrl: string, layerDataUrl?: string | null): void {
   if (!xml.includes(NEW_PICTURE_TOKEN_PREFIX)) return
-  const token = PICTURE_TOKEN_EMBED.exec(xml)?.[1]
-  const bytes = token ? newPictureBytes(dataUrl) : null
-  if (token && bytes) newPictures.set(token, bytes)
+  const layer = PICTURE_LAYER_TOKEN.exec(xml)?.[1]
+  if (layer && layerDataUrl) registerHeldBytes(layer, layerDataUrl)
+  // the blip's own placeholder (the layer's sits inside the blip, after it)
+  const blip = /<a:blip\b[^>]*>/.exec(xml)?.[0] ?? xml
+  const token = PICTURE_TOKEN_EMBED.exec(blip)?.[1]
+  if (token) registerHeldBytes(token, dataUrl)
 }
 
 /** pictures put into text boxes: their runs are kept on the box, not converted from nodes */
@@ -5173,6 +5259,22 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
             : {}),
         })
         if (a.altText != null) xml = setRunPictureAlt(xml, String(a.altText))
+        // formatting set in this session: the line makes room for what it draws past the picture
+        const format = runPictureFormat(xml)
+        const changed =
+          format &&
+          (a.fileFormatKey == null
+            ? hasPictureFormatting(format)
+            : formatKey(format) !== a.fileFormatKey)
+        if (format && changed && w > 0 && h > 0)
+          xml = writeEffectExtent(
+            xml,
+            pictureEffectExtent(format, {
+              extW: w * EMU_PER_PX_IMAGE,
+              extH: h * EMU_PER_PX_IMAGE,
+              rot: Number(a.rotDeg) || 0,
+            }),
+          )
         // a picture put in with Link to File gets its drawing here: it names the file from now on
         if (!a.xml && a.link) xml = withPictureLink(xml, pictureLinkToken(String(a.link)))
         // a hyperlink set, changed or taken off in this session; an untouched one keeps the bytes
@@ -5181,7 +5283,7 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
           xml = setPictureHyperlink(xml, hlink)
       }
       if ((dataUrl || rule) && xml) {
-        registerHeldPicture(xml, dataUrl)
+        registerHeldPicture(xml, dataUrl, node.attrs?.layerDataUrl as string | null)
         const vector = node.attrs?.vector as PictureVector | null | undefined
         runs.push({
           ...atomBase(node),

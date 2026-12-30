@@ -54,11 +54,16 @@ const isRunPicture = (editor: Editor): boolean => {
   return sel instanceof NodeSelection && sel.node.type.name === 'docInlineImage'
 }
 
-/** The picture's own size as Word counts it: a picture its file crops counts the part the crop shows. */
-export async function ownPictureSize(ed: Editor, url: string): Promise<PictureSizePx> {
+/** The picture's own size as Word counts it: a picture its file crops counts the part the crop shows;
+ *  with `uncropped`, the whole picture (Reset Picture & Size removes the crop too). */
+export async function ownPictureSize(
+  ed: Editor,
+  url: string,
+  uncropped = false,
+): Promise<PictureSizePx> {
   const sel = ed.state.selection
   const shown =
-    isRunPicture(ed) && sel instanceof NodeSelection
+    !uncropped && isRunPicture(ed) && sel instanceof NodeSelection
       ? runPictureShownShare(sel.node.attrs)
       : { w: 1, h: 1 }
   const whole = await originalPictureSizeOf(url)
@@ -85,9 +90,10 @@ export async function resetPictureSizeOf(
   ed: Editor,
   url: string,
   columnWidthPx: number,
+  opts?: { uncropped?: boolean },
 ): Promise<PictureSizePx | null> {
   try {
-    const own = await ownPictureSize(ed, url)
+    const own = await ownPictureSize(ed, url, !!opts?.uncropped)
     const scale = Math.min(1, pictureHostWidthPx(ed, columnWidthPx) / own.w)
     return {
       w: Math.max(1, Math.round(own.w * scale)),

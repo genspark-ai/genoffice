@@ -346,6 +346,7 @@ import {
   tableWidthFields,
 } from './table-widths'
 import { paraCsFormat, parseStyles, runBorderOf, w14OpenTypeOf } from './parse-styles'
+import { hasPictureFormatting, pictureFormatOf, type PictureFormat } from './picture-fx/format'
 import {
   VML_PICT_RID_RE,
   VML_WORDART_RE,
@@ -2067,6 +2068,8 @@ async function buildBlockOf(
         // photos with their anchor offsets, so take the photo-box route below
         if (!hasWsp && anchoredDrawings <= 1) {
           const meta = imageMeta(detect, ctx)
+          const layer = await pictureLayerSrc(meta.pictureFormat, ctx)
+          if (layer) meta.imageLayerDataUrl = layer
           const sect = ctx.sectionAt?.(el.start)
           resolveSideMarginPicture(meta, detect, sect)
           if (
@@ -6145,6 +6148,9 @@ function buildRun(
       const dataUrl = rId ? mediaByRid.get(rId) : undefined
       if (dataUrl) {
         image = { dataUrl, xml: drawingXml }
+        const layerEmbed = pictureFormatOf(drawingXml)?.layerEmbed
+        const layer = layerEmbed ? mediaByRid.get(layerEmbed) : undefined
+        if (layer?.startsWith('data:image/')) image.layerDataUrl = layer
         const linkTarget = linkRId ? mediaByRid.get(linkRId) : undefined
         if (linkTarget && !linkTarget.startsWith('data:')) image.linkTarget = linkTarget
         const svgRId = svgBlipRIdOf(drawingXml)
@@ -9736,6 +9742,8 @@ type ImageMeta = Pick<
   Block,
   | 'imageWidthPx'
   | 'imageHeightPx'
+  | 'pictureFormat'
+  | 'imageLayerDataUrl'
   | 'imageBand'
   | 'imageLeadingText'
   | 'imageLeadingFont'
@@ -10114,6 +10122,8 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   }
   const effects = blipEffectsOf(xml, ctx?.themeColors)
   if (effects) meta.imageEffects = effects
+  const pictureFormat = pictureFormatOf(xml)
+  if (pictureFormat && hasPictureFormatting(pictureFormat)) meta.pictureFormat = pictureFormat
   const fillRect = blipFillRectOf(xml)
   if (fillRect) meta.imageFillRect = fillRect
   const anchor = /<wp:anchor[^>]*>/.exec(xml)?.[0]
@@ -10380,6 +10390,8 @@ async function tableBlipMedia(
     for (const m of slice.matchAll(SVG_BLIP_RE)) rIds.add(m[1])
     // legacy VML pictures and OLE previews inside cells (w:pict / w:object)
     for (const m of slice.matchAll(/<v:imagedata[^>]*r:id\s*=\s*["']([^"']+)["']/g)) rIds.add(m[1])
+    // the original picture behind corrections (a14:imgLayer), when drawable
+    for (const rId of drawableLayerRIds(slice, rels)) rIds.add(rId)
   }
   for (const rId of rIds) {
     const rel = rels.get(rId)
@@ -10513,6 +10525,20 @@ async function hasResolvablePicture(xml: string, ctx: BuildContext): Promise<boo
   return false
 }
 
+const IMG_LAYER_REF_RE = /<a14:imgLayer\b[^>]*?\br:embed\s*=\s*["']([^"']+)["']/g
+const BROWSER_IMAGE_RE = /\.(?:png|jpe?g|gif)$/i
+
+/** the original-picture layer rIds a browser can draw (HD Photo .wdp cannot) */
+function drawableLayerRIds(xml: string, rels: Map<string, RelInfo>): string[] {
+  const out: string[] = []
+  for (const m of xml.matchAll(IMG_LAYER_REF_RE)) {
+    const rel = rels.get(m[1]!)
+    if (!rel || rel.targetMode === 'External') continue
+    if (BROWSER_IMAGE_RE.test(rel.target.split(/[?#]/)[0] ?? '')) out.push(m[1]!)
+  }
+  return out
+}
+
 /** resolve a paragraph's blip/VML-imagedata rIds into ctx.mediaByRid so extractRuns (sync) can build image runs */
 async function resolveBlipMedia(xml: string, ctx: BuildContext): Promise<void> {
   const media = ctx.mediaByRid
@@ -10524,10 +10550,10 @@ async function resolveBlipMedia(xml: string, ctx: BuildContext): Promise<void> {
     ...xml.matchAll(/<a:blip[^>]*r:link\s*=\s*["']([^"']+)["']/g),
     ...xml.matchAll(/<v:imagedata[^>]*r:id\s*=\s*["']([^"']+)["']/g),
     ...xml.matchAll(SVG_BLIP_RE),
-  ]
-  for (const m of refs) {
-    const rId = m[1]
-    if (media.has(rId)) continue
+  ].map((m) => m[1])
+  refs.push(...drawableLayerRIds(xml, ctx.rels))
+  for (const rId of refs) {
+    if (!rId || media.has(rId)) continue
     const rel = ctx.rels.get(rId)
     if (!rel) continue
     if (rel.targetMode === 'External' || /^https?:\/\//i.test(rel.target)) {
@@ -10559,6 +10585,17 @@ async function extractImage(xml: string, ctx: BuildContext): Promise<string | nu
 
   const path = resolveRelationshipTargetPath(ctx.sourcePath ?? 'word/document.xml', rel.target)
   return path ? mediaPartDataUrl(ctx.zip, path) : null
+}
+
+/** the original picture of the picture corrections, when it is a format a browser draws */
+async function pictureLayerSrc(
+  format: PictureFormat | undefined,
+  ctx: BuildContext,
+): Promise<string | null> {
+  if (!format?.layerEmbed || !format.imgEffects.length) return null
+  const path = relPartPath(ctx, format.layerEmbed)
+  // the layer is often stored as HD Photo (.wdp), which browsers cannot decode
+  return path && /\.(?:png|jpe?g|gif)$/i.test(path) ? mediaPartDataUrl(ctx.zip, path) : null
 }
 
 /** resolve a document rel to its zip path ("word/…"), or null for external targets */

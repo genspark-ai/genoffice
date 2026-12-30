@@ -14,6 +14,10 @@ const localAlias = {
     __dirname,
     '../../packages/docx-engine/src/zip-splice.ts',
   ),
+  '@genoffice/docx-engine/picture-fx': resolve(
+    __dirname,
+    '../../packages/docx-engine/src/picture-fx/index.ts',
+  ),
   '@genoffice/docx-engine': resolve(__dirname, '../../packages/docx-engine/src/index.ts'),
 }
 

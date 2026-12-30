@@ -6,6 +6,7 @@ import type { EffectivePPr, EffectiveRPr } from './resolve-props'
 import type { MathPr } from './math-pr'
 import type { PictureHyperlink } from './picture-hyperlink'
 import type { DrawingRelSize } from './relative-size'
+import type { PictureFormat } from './picture-fx/format'
 
 /** Picture watermark found in a header part (VML picture frame behind the body). */
 export interface PictureWatermarkInfo {
@@ -547,6 +548,9 @@ export interface Run {
     flipV?: boolean
     /** picture recolor (a:lum / a:grayscl / a:biLevel), display-only */
     effects?: ImageEffects
+    /** the original picture behind the picture corrections (a14:imgLayer), when the
+     *  browser can draw it: re-rendering corrections starts from these pixels */
+    layerDataUrl?: string
     /** fill placement (a:stretch/a:fillRect) as fractions of the box; negative = bleed (display-only) */
     fillRect?: { l: number; t: number; r: number; b: number }
     /** the embedded part is an EMF / WMF: dataUrl is its raster */
@@ -2342,6 +2346,8 @@ export interface NewImage {
   align?: 'left' | 'center' | 'right'
   /** alternative text (wp:docPr descr) */
   altText?: string
+  /** picture formatting (outline, effects, colour, corrections); absent = plain */
+  pictureFormat?: PictureFormat
   /** floating wrap mode; absent = inline */
   wrap?: ImageWrap
   /**
@@ -2581,6 +2587,12 @@ export interface Block {
   imageNoHlink?: boolean
   /** picture outline (pic:spPr a:ln solid fill; display-only, like crop) */
   imageBorder?: { color: string; widthPt: number }
+  /** picture formatting (outline, effects, 3-D, colour and picture corrections) as
+   *  read from the drawing; absent when the picture has none */
+  pictureFormat?: PictureFormat
+  /** the original picture behind the picture corrections (a14:imgLayer), when the
+   *  browser can draw it: re-rendering corrections starts from these pixels */
+  imageLayerDataUrl?: string
   /** editable structure (type === 'table'); untouched original XML still saves byte-identically */
   table?: TableModel
   /** display-only rendering for field passthrough paragraphs (TOC lines etc.) */

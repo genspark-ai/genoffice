@@ -369,6 +369,19 @@ import {
 } from './run-picture-clipboard'
 import { pictureKeysPlugin } from './picture-keys'
 import { pictureRotatePlugin } from './picture-rotate'
+import {
+  mountPictureFx,
+  pictureFxActive,
+  pictureFxPlugin,
+  runPictureFormat,
+  runPictureFxActive,
+} from './picture-fx-view'
+import {
+  formatKey,
+  imgEffectsKey,
+  writePictureFormat,
+  type PictureFormat,
+} from '@genoffice/docx-engine/picture-fx'
 import { trackPointerDrag } from './pointer-drag'
 import { clipboardTableAttrs } from './table-clipboard'
 import { holdsNoMarkup } from './pasted-values'
@@ -992,6 +1005,12 @@ export const DocInlineImage = Node.create({
       wrapDistRightEmu: { default: null as number | null },
       /** picture outline (pic:spPr a:ln solid fill, display-only) */
       border: { default: null as { color: string; widthPt: number } | null },
+      /** imgEffectsKey of the corrections in the file's xml: those were baked into dataUrl */
+      fileImgFx: { default: null as string | null, rendered: false },
+      /** the original picture behind the corrections (a14:imgLayer) when it is new this session */
+      layerDataUrl: { default: null as string | null, rendered: false },
+      /** formatKey of the formatting the file gave the picture: a change rewrites wp:effectExtent */
+      fileFormatKey: { default: null as string | null, rendered: false },
       /** positionV line/center: the picture centers on its anchor line (display only) */
       lineCenterV: { default: false },
       /** pic a:xfrm rot (deg clockwise) / mirror flips; the save writes them where they differ from the xml */
@@ -1059,12 +1078,16 @@ export const DocInlineImage = Node.create({
     const w = Number(node.attrs.widthPx)
     const h = Number(node.attrs.heightPx)
     const styles: string[] = []
+    // picture formatting: the render (picture-fx-view) already holds the
+    // outline, crop, turn and flips, painted round the unturned box
+    const pictureFx = runPictureFxActive(node.attrs)
+    if (pictureFx) attrs['data-picture-fx'] = ''
     if (w > 0) styles.push(`width:${w}px`, h > 0 ? `height:${h}px` : 'height:auto')
     const shiftPt = node.attrs.baselineShiftPt as number | null
     if (shiftPt && shiftPt < 0 && !node.attrs.wrap) {
       styles.push(`vertical-align:${shiftPt}pt`)
     }
-    const ib = node.attrs.border as { color: string; widthPt: number } | null
+    const ib = pictureFx ? null : (node.attrs.border as { color: string; widthPt: number } | null)
     if (ib) {
       // picture outline (document data, not chrome)
       styles.push(
@@ -1072,8 +1095,10 @@ export const DocInlineImage = Node.create({
       )
     }
     styles.push(...pictureLayerDecls(node.attrs.layers as PictureLayer[] | null))
-    styles.push(...runPicturePaintDecls(node.attrs))
-    const xf = pictureTransformFns(node.attrs.rotDeg, node.attrs.flipH, node.attrs.flipV)
+    if (!pictureFx) styles.push(...runPicturePaintDecls(node.attrs))
+    const xf = pictureFx
+      ? []
+      : pictureTransformFns(node.attrs.rotDeg, node.attrs.flipH, node.attrs.flipV)
     const px = (v: number) => `${v.toFixed(1)}px`
     const wrap = node.attrs.wrap as string | null
     const geom = resolveAnchor(runPictureAnchor(node.attrs), {}, RUN_PICTURE_CTX)
@@ -1374,6 +1399,12 @@ export const DocInlineImage = Node.create({
           syncHeight()
           if (img.getAttribute('src') !== fresh.getAttribute('src'))
             img.setAttribute('src', fresh.getAttribute('src') ?? '')
+          // picture formatting: a changed picture is drawn again (pictureFxPlugin)
+          if (fresh.hasAttribute('data-picture-fx')) img.setAttribute('data-picture-fx', '')
+          else img.removeAttribute('data-picture-fx')
+          // the fresh style dropped the render's placement: it is painted again (from its cache)
+          img.removeAttribute('srcset')
+          delete img.dataset.pictureFxKey
           return true
         },
         ignoreMutation: () => true,
@@ -4747,6 +4778,14 @@ export const DocProtected = Node.create({
       imageCrop: { default: null as { l: number; t: number; r: number; b: number } | null },
       /** a:lum / a:grayscl / a:biLevel recolor, display-only */
       imageEffects: { default: null as ImageEffects | null },
+      /** picture formatting (outline, effects, 3-D, colour, corrections), edited by the Picture Format tab */
+      pictureFormat: { default: null as PictureFormat | null, rendered: false },
+      /** imgEffectsKey of the file's corrections: those were baked into imageDataUrl */
+      pictureFileImgFx: { default: null as string | null, rendered: false },
+      /** the original picture behind the file's corrections (a14:imgLayer), when drawable */
+      imageLayerDataUrl: { default: null as string | null, rendered: false },
+      /** placeholder the blip takes at save: imageDataUrl holds corrections baked this session */
+      pictureBlipToken: { default: null as string | null, rendered: false },
       /** fill placement (a:fillRect) fractions (negative = bleed), display-only */
       imageFillRect: { default: null as { l: number; t: number; r: number; b: number } | null },
       imageLeadingText: { default: null as string | null },
@@ -4968,6 +5007,9 @@ export const DocProtected = Node.create({
       const chart = wireChartEditing(dom, getNode, pos, editor.view)
       drawChartSvg(dom, currentNode.attrs.chartDisplay as ChartDisplay | null)
       const cleanups = [
+        currentNode.attrs.blockType === 'image'
+          ? mountPictureFx(dom, currentNode.attrs)
+          : undefined,
         wireProtectedInteractionMode(
           dom,
           pos,
@@ -5046,6 +5088,7 @@ export const DocProtected = Node.create({
   addProseMirrorPlugins() {
     return [
       imageResizePlugin(),
+      pictureFxPlugin(),
       shapeRotatePlugin(),
       floatingObjectDragPlugin(),
       selectedBoxPlugin(),
@@ -5999,6 +6042,8 @@ function protectedDomSpec(node: PmNode): DomSpec {
       class: 'doc-protected-img',
     }
     const filterCss = pictureFilterCss(node.attrs.imageEffects as ImageEffects | null)
+    // picture formatting the plain <img> cannot show: drawn over it (picture-fx-view)
+    const pictureFx = pictureFxActive(node.attrs)
     // a side float capped by the wrapper's max-width scales, never squashes
     const sideFloat = !banded && /-(?:left|right)$/.test(String(imageWrap ?? ''))
     if (imageWidthPx) {
@@ -6055,6 +6100,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
           'span',
           {
             class: 'doc-img-wrap doc-img-crop',
+            ...(pictureFx ? { 'data-picture-fx': '' } : {}),
             style: `position:${imgFloatPos ? `absolute;${imgFloatPos}` : 'relative'};display:inline-block;width:${W}px;height:${H}px${wrapXf.length ? `;transform:${wrapXf.join(' ')}` : ''}${cropWrapMargins ? `;${cropWrapMargins}` : ''}${borderCss ? `;${borderCss}` : ''}`,
           },
           [
@@ -6095,9 +6141,11 @@ function protectedDomSpec(node: PmNode): DomSpec {
         {
           class: 'doc-img-wrap',
           ...imgWrapData,
-          ...(imgFloatPos || imgWrapTransform
+          ...(pictureFx ? { 'data-picture-fx': '' } : {}),
+          ...(imgFloatPos || imgWrapTransform || pictureFx
             ? {
-                style: `${imgFloatPos ? `position:absolute;${imgFloatPos};` : ''}display:inline-block${imgWrapTransform ? `;${imgWrapTransform}` : ''}`,
+                // the effect canvas is placed against the wrap
+                style: `${imgFloatPos ? `position:absolute;${imgFloatPos};` : pictureFx ? 'position:relative;' : ''}display:inline-block${imgWrapTransform ? `;${imgWrapTransform}` : ''}`,
               }
             : {}),
         },
@@ -8667,12 +8715,16 @@ const copyHeld = (e: MouseEvent): boolean => (IS_MAC ? e.altKey : e.ctrlKey)
 /** what a picture paragraph's picture holds, as the attributes of a picture in a line of text */
 function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
   const run = a.imageDrawingRun as InlineDrawingRun
+  // the file's drawing stays as it is unless Picture Format changed it in this session
+  const fileFormat = runPictureFormat(run.xml)
+  const format = (a.pictureFormat as PictureFormat | null) ?? null
+  const changed = !!format && formatKey(format) !== formatKey(fileFormat)
   return {
     dataUrl: a.imageDataUrl,
     vector: a.imageVector ?? null,
     widthPx: a.imageWidthPx,
     heightPx: a.imageHeightPx,
-    xml: run.xml,
+    xml: changed ? writePictureFormat(run.xml, format) : run.xml,
     rawRPr: run.rawRPr,
     hlink: run.hlink ?? null,
     hlinkWas: run.hlink ?? null,
@@ -8683,6 +8735,11 @@ function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
     effects: a.imageEffects ?? null,
     fillRect: a.imageFillRect ?? null,
     metafile: !!a.imageMetafile,
+    // corrections and formatting the picture carries: the file's own and the
+    // original picture behind new corrections, so the run saves them the same way
+    fileImgFx: imgEffectsKey(fileFormat) || null,
+    fileFormatKey: formatKey(fileFormat),
+    layerDataUrl: (a.imageLayerDataUrl as string | null) ?? null,
   }
 }
 

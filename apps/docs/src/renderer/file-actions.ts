@@ -14,6 +14,7 @@ import {
 } from './preview-canvas-snapshot'
 import { flushSync } from 'react-dom'
 import type { Editor } from '@tiptap/core'
+import { bakePictureCorrections } from './editor/picture-format'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { history } from '@tiptap/pm/history'
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model'
@@ -1318,6 +1319,8 @@ async function buildDoc(
     : (ctx.pageSource?.(hasWaitingPageField(editor.state.doc)) ?? null)
   // a group saves its members where they show now
   if (!pmOverride) {
+    // pictures whose corrections changed get their corrected bytes
+    await bakePictureCorrections(editor)
     refreshGroupBoxes(editor)
     // the fields this editor computes are saved with their result, not left for Word to update
     settleFieldResults(editor, doc.parsed.blocks, pages)

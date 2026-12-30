@@ -29,6 +29,8 @@ import type {
 import { CHAPTER_SEPARATORS, COMBINE_BRACKETS } from './types'
 import { noteTurnRoom, turnRoomEmu, turnedExtentOf } from './picture-turn'
 import { escapeXmlAttr, escapeXmlText } from './xml-utils'
+import { writePictureFormat, type PictureFormat } from './picture-fx/format'
+import { pictureEffectExtent, writeEffectExtent, type EffectExtent } from './picture-fx/extent'
 import { anchorWrapOf } from './anchor-wrap'
 import { setPictureHyperlink, type PictureHyperlink } from './picture-hyperlink'
 import {
@@ -99,6 +101,12 @@ export interface ImagePatch {
   hyperlink?: PictureHyperlink | null
   /** source crop (a:srcRect) as fractions of the picture; the bytes stay; undefined keeps */
   crop?: { l: number; t: number; r: number; b: number }
+  /** picture formatting (outline, effects, 3-D, colour, corrections); undefined keeps */
+  pictureFormat?: PictureFormat
+  /** the relationship (or new-picture placeholder) the blip takes; undefined keeps */
+  blipRId?: string
+  /** how far the formatting reaches past the extent (wp:effectExtent, EMU); undefined keeps */
+  effectExtent?: EffectExtent
 }
 
 /** Sets the a:srcRect of the first picture in `xml`; a crop of nothing removes it. */
@@ -134,6 +142,9 @@ export function setDrawingAltText(xml: string, alt: string): string {
  */
 export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   let out = xml
+  if (patch.pictureFormat) out = writePictureFormat(out, patch.pictureFormat)
+  if (patch.blipRId)
+    out = out.replace(/(<a:blip\b[^>]*?\br:embed=")[^"]*(")/, `$1${patch.blipRId}$2`)
   if (patch.altText !== undefined) out = setDrawingAltText(out, patch.altText)
   if (patch.hyperlink !== undefined) out = setPictureHyperlink(out, patch.hyperlink)
   if (patch.crop) out = setPictureCrop(out, patch.crop)
@@ -174,6 +185,8 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
     (patch.widthPx && patch.heightPx && turnedExtentOf(out)?.rotDeg)
   )
     out = noteTurnRoom(xml, out)
+  // the formatting's reach includes the turn: it replaces the rotation's bounding box
+  if (patch.effectExtent) out = writeEffectExtent(out, patch.effectExtent)
   if (patch.align !== undefined) {
     out = out.replace(/<w:jc w:val="[^"]*"\/>/, '')
     out = out.replace(/<w:pPr\s*\/>/, '<w:pPr></w:pPr>')
@@ -3735,6 +3748,8 @@ export interface InlinePictureXmlOptions {
   rotDeg?: number
   flipH?: boolean
   flipV?: boolean
+  /** picture formatting (outline, effects, colour, corrections); absent = plain */
+  pictureFormat?: PictureFormat
 }
 
 /** The drawing re-sized to widthPx x heightPx: wp:extent and the picture's own
@@ -3781,7 +3796,7 @@ export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
   const blip = o.svgRId
     ? `<a:blip r:embed="${o.rId}"><a:extLst>${svgBlipExt(o.svgRId)}</a:extLst></a:blip>`
     : `<a:blip r:embed="${o.rId}"/>`
-  return (
+  let out =
     '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
     `<wp:effectExtent l="${room.x}" t="${room.y}" r="${room.x}" b="${room.y}"/>` +
@@ -3794,7 +3809,20 @@ export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
     `<pic:spPr><a:xfrm${rot ? ` rot="${rot * 60000}"` : ''}${o.flipH ? ' flipH="1"' : ''}${o.flipV ? ' flipV="1"' : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
     '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>'
-  )
+  if (o.pictureFormat) {
+    out = writePictureFormat(out, o.pictureFormat)
+    out = writeEffectExtent(
+      out,
+      pictureEffectExtent(o.pictureFormat, {
+        extW: cx,
+        extH: cy,
+        rot,
+        flipH: !!o.flipH,
+        flipV: !!o.flipV,
+      }),
+    )
+  }
+  return out
 }
 
 /**
