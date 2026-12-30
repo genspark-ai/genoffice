@@ -931,3 +931,26 @@ export function describeTable(table: PmNode): TableSummary {
     ...(styleId ? { styleId } : {}),
   }
 }
+
+/**
+ * The words of a table as text: one line per row, " | " between the cells. The other slots
+ * of a merged cell stay empty, so every column keeps its place, and a table inside a cell
+ * reads as "[table]". `read` gives the text of one paragraph.
+ */
+export function tableText(table: PmNode, read: (paragraph: PmNode) => string): string {
+  const { map, width } = TableMap.get(table)
+  const seen = new Set<number>()
+  const cells = map.map((pos) => {
+    if (seen.has(pos)) return ''
+    seen.add(pos)
+    const parts: string[] = []
+    table.nodeAt(pos)!.forEach((child) => {
+      parts.push(child.type.name === 'docNestedTable' ? '[table]' : read(child))
+    })
+    return parts.filter(Boolean).join(' ').replace(/\n/g, ' ')
+  })
+  if (!cells.some(Boolean)) return ''
+  const rows: string[] = []
+  for (let i = 0; i < cells.length; i += width) rows.push(cells.slice(i, i + width).join(' | '))
+  return rows.join('\n')
+}
