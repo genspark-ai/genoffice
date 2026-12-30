@@ -3,6 +3,8 @@ import { PdfGroup } from './group'
 import { IconAiKeyPoints, IconAiSummarize } from '@genoffice/ui/chrome-icons'
 import { RbCaret } from './caret'
 import { AiSplit } from './ai-split'
+import { WordGlyph } from '@genoffice/ui/word-glyph'
+import { CONVERT_GLYPHS } from './menu-glyphs'
 import { DocsGlyph, PdfGlyph } from './pdf-glyphs'
 import { platformShortcuts } from '@genoffice/i18n'
 import type { PdfRibbonHost } from './host'
@@ -78,20 +80,25 @@ export function HomeTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
               <span>{exporting ? t('exporting') : t('convertPdf')}</span>
             </button>
             {convertOpen && (
-              <div className="rb-drop rb-menu" role="menu">
+              <div className="rb-drop layout-menu rb-icon-menu" role="menu">
                 <button role="menuitem" onClick={() => void convertTo('docx')}>
+                  <WordGlyph glyph={CONVERT_GLYPHS.docx} />
                   {t('convertToWord')}
                 </button>
                 <button role="menuitem" onClick={() => void convertTo('xlsx')}>
+                  <WordGlyph glyph={CONVERT_GLYPHS.xlsx} />
                   {t('convertToExcel')}
                 </button>
                 <button role="menuitem" onClick={() => void convertTo('pptx')}>
+                  <WordGlyph glyph={CONVERT_GLYPHS.pptx} />
                   {t('convertToPpt')}
                 </button>
                 <button role="menuitem" onClick={() => void convertTo('md')}>
+                  <WordGlyph glyph={CONVERT_GLYPHS.md} />
                   {t('convertToMarkdown')}
                 </button>
                 <button role="menuitem" onClick={() => void convertTo('html')}>
+                  <WordGlyph glyph={CONVERT_GLYPHS.html} />
                   {t('convertToHtml')}
                 </button>
                 <div className="rb-menu-sep" />
@@ -103,6 +110,7 @@ export function HomeTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
                     void exportImages(true)
                   }}
                 >
+                  <WordGlyph glyph={CONVERT_GLYPHS.png} />
                   {t('exportImages')}
                 </button>
                 <button
@@ -113,6 +121,7 @@ export function HomeTab({ h, g }: { h: PdfRibbonHost; g: SharedGroups }) {
                     void exportImages(true, 'jpg')
                   }}
                 >
+                  <WordGlyph glyph={CONVERT_GLYPHS.jpg} />
                   {t('exportImagesJpg')}
                 </button>
               </div>

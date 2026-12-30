@@ -71,6 +71,7 @@ export interface VisualArrangeContext {
   /// Reinstalls the in-cell picture overlays after a session embed.
   refreshCellImages: (state: LazyWorkbookState) => void
   viewImage: (dataUrl: string) => void
+  openPicturePane: (visualId: string) => void
 }
 
 /// Pixel size of the frame the dialog edits (unzoomed sheet pixels).
@@ -139,7 +140,7 @@ export function handleVisualCommand(
       const ids = selectedVisualIds().includes(visualId) ? selectedVisualIds() : [visualId]
       for (const id of ids) ctx.shapeEditRef.current(id, { remove: true })
       clearVisualSelection()
-    } else if (group !== 'view') {
+    } else if (group !== 'view' && group !== 'format-picture') {
       ctx.setMessage(t('appVisualNotEditable'))
     }
     return true
@@ -166,6 +167,9 @@ export function handleVisualCommand(
       else ctx.shapeEditRef.current(visualId, { remove: true })
       return true
     }
+    case 'format-picture':
+      if (visual.kind === 'image') ctx.openPicturePane(visual.id)
+      return true
     case 'view':
       if (visual.kind === 'image') void viewPicture(ctx, state, visual)
       return true

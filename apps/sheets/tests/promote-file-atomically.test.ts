@@ -373,4 +373,23 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
     expect(await readFile(target, 'utf8')).toBe('old-bytes')
     expect(await readFile(temporary, 'utf8')).toBe('new-bytes')
   }, 15_000)
+
+  it('reports a workbook that refuses the write as that, not as held by another program', async () => {
+    usePlatform('linux')
+    const dir = await scratchDir()
+    const temporary = join(dir, '.new.tmp.xlsx')
+    const target = join(dir, 'book.xlsx')
+    await writeFile(temporary, 'new-bytes')
+    await writeFile(target, 'old-bytes')
+    refuseRename(temporary, target, 'EPERM')
+    platformCopyFailsLikeLibuvIn(dir)
+    openMock.mockImplementation(async (...args: Parameters<typeof open>) => {
+      if (String(args[0]) === target && args[1] === 'w') {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return actualOpen(...args)
+    })
+    await expect(promoteFileAtomically(temporary, target)).rejects.toMatchObject({ code: 'EPERM' })
+    expect(await readFile(target, 'utf8')).toBe('old-bytes')
+  }, 15_000)
 })

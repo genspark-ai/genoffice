@@ -151,7 +151,7 @@ export function createWhiteboardTools(deps: WhiteboardToolDeps): McpToolDefiniti
         'rejected operation leaves the board unchanged; per_op applies the ones that can ' +
         'apply and reports the rest; an operation refused on some of its objects is listed ' +
         'under partly_applied, not applied. The result lists the ids each operation touched ' +
-        `or created. Use read_whiteboard for ids and positions first. Operations: ${opCatalogText()} ` +
+        `or created. Use read_whiteboard for ids and positions first. Operations: ${opCatalogText(undefined, true)} ` +
         pageOpCatalogText(),
       inputSchema: {
         ops: z

@@ -72,7 +72,7 @@ test('the body of another document is inserted at the caret and saved', async ()
       page.locator('.doc-page strong, .doc-page b', { hasText: 'Imported heading' }),
     ).toHaveCount(1)
     await expect(page.locator('.doc-page td', { hasText: 'South' })).toHaveCount(1)
-    await expect(page.locator('.doc-page img')).toHaveCount(1)
+    await expect(page.locator('.doc-page img:not(.ProseMirror-separator)')).toHaveCount(1)
     // and the shape
     await expect(page.locator('.doc-page .doc-textbox')).toHaveCount(1)
     await expect(options).toHaveCount(0)

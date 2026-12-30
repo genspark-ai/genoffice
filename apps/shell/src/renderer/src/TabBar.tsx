@@ -14,13 +14,10 @@ import {
   HOVER_CARD_ICON_DELAY_MS,
   HOVER_CARD_LEAVE_MS,
 } from '../../shared/tab-hover-card'
-import { tabFolderLabels } from '../../shared/tab-names'
 import { judgePress } from '../../shared/tab-press'
 import {
   TAB_ELLIPSIS_ROOM,
   TAB_ICON_WIDTH,
-  TAB_MAX_WIDTH,
-  TAB_NATURAL_CHROME,
   TAB_NEW_BUTTON_SPACE,
   fitTabName,
   holdAfterClose,
@@ -170,8 +167,6 @@ const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   help: <HelpIcon />,
 }
 
-// width of .tab-bar-drag-gutter
-const DRAG_GUTTER_PX = 48
 // .tab-strip's padding, either side
 const STRIP_PADDING = 8
 // Home around its label: two 12px insets, the 16px icon and the 6px gap
@@ -183,8 +178,8 @@ let nameMeasurer: CanvasRenderingContext2D | null | undefined
 const nameWidths = new Map<string, number>()
 
 /**
- * Width of a tab name as the strip draws it. The widths are worked out before
- * anything is laid out (tab-strip-layout.ts), so the name is measured on a
+ * Width of a tab name as the strip draws it. The name is cut to its room before
+ * anything is laid out (fitTabName), so it is measured on a
  * canvas with the strip's own font rather than read back from the DOM.
  */
 function nameWidth(text: string, font: string): number {
@@ -205,21 +200,9 @@ const stripFont = (): string => `400 13px ${getComputedStyle(document.body).font
 
 /** the document tabs as the width rules take them (tab-strip-layout.ts); Home is not one of them */
 function stripTabsOf(tabs: readonly TabSummary[], renamingId: string | null): StripTab[] {
-  const font = stripFont()
   return tabs
     .filter((tab) => tab.kind !== 'home')
-    .map((tab) => ({
-      id: tab.id,
-      natural:
-        renamingId === tab.id
-          ? TAB_MAX_WIDTH
-          : // the whiteboard badge is 18px where every other icon is 16
-            Math.ceil(
-              TAB_NATURAL_CHROME + nameWidth(tab.title, font) + (tab.kind === 'whiteboard' ? 2 : 0),
-            ) + 1,
-      active: tab.active,
-      wide: renamingId === tab.id,
-    }))
+    .map((tab) => ({ id: tab.id, active: tab.active, wide: renamingId === tab.id }))
 }
 
 /** what a held strip was held for: the room, and which tabs there are and which is current */
@@ -663,11 +646,11 @@ export function TabBar() {
     /** the name as the tab shows it: whole, or cut at a whole character */
     name: string
   }> = []
-  // How long the pointer rests on each tab before its card comes. A tab has a
-  // card when the card says more than the tab does: its name is cut, it is an
-  // icon, or another open tab has the same name. An icon's card comes sooner.
+  // How long the pointer rests on each tab before its card comes. Every document
+  // tab has a card: they are all one width, so whether a name is cut is no rule
+  // anyone could guess, and the × that comes on hover may cut one that was whole.
+  // Home has one only as an icon. An icon's card comes sooner.
   const cardDelays = new Map<string, number>()
-  const namesakes = tabFolderLabels(tabs)
   if (home) {
     drawn.push({
       tab: home,
@@ -706,9 +689,7 @@ export function TabBar() {
       tight: shown.tight,
       name,
     })
-    if (iconOnly) cardDelays.set(tab.id, HOVER_CARD_ICON_DELAY_MS)
-    else if (nameWidth(tab.title, font) > room || namesakes.has(tab.id))
-      cardDelays.set(tab.id, HOVER_CARD_DELAY_MS)
+    cardDelays.set(tab.id, iconOnly ? HOVER_CARD_ICON_DELAY_MS : HOVER_CARD_DELAY_MS)
   }
   // A rename box needs a tab with room for it, which is why a rename switches
   // to its tab first (beginRename). Should the tab stop being the current one
@@ -759,7 +740,7 @@ export function TabBar() {
     return true
   }
 
-  // ---- hover card: the whole name, once the pointer rests on a tab that does not show it ----
+  // ---- hover card: the whole name, once the pointer rests on a tab ----
   //
   // The card is a window the main process shows (the editors cover anything
   // this page draws below the strip); the strip only says when. It waits for
@@ -795,8 +776,8 @@ export function TabBar() {
     window.clearTimeout(hover.hideTimer)
     const delay = id ? drawnRef.current.cardDelays.get(id) : undefined
     if (!element || !id || delay === undefined || renamingRef.current?.id === id) {
-      // between two tabs, on "+", or on a tab that shows its whole name: time
-      // to reach the next tab before the card goes
+      // between two tabs, on "+", or on Home with its label: time to reach the
+      // next tab before the card goes
       if (hover.shown) hover.hideTimer = window.setTimeout(hideCard, HOVER_CARD_LEAVE_MS)
       return
     }
@@ -900,12 +881,6 @@ export function TabBar() {
   useEffect(() => hideCard(), [drawnKey, hideCard])
   useEffect(() => hideCard, [hideCard])
 
-  // With the strip full the gutter is the only place that drags the window, and a
-  // blank 48px is hard to find (genoffice#2930): it shows a grip while that is so.
-  // Full means some tab is already cut, or less than a gutter's width of blank
-  // is left between the last tab and the strip's end ("+" sits in that blank).
-  const stripFull =
-    stripWidth > 0 && (layout.squeezed || stripWidth - layout.used + STRIP_PADDING < DRAG_GUTTER_PX)
   const collapsedCount = layout.hidden.length
   // The number beside the list button is how many tabs are open (Home is not
   // one): the button opens the list of all of them, so a number there reads as
@@ -1128,7 +1103,7 @@ export function TabBar() {
           </svg>
         </button>
       </div>
-      <div className={`tab-bar-drag-gutter${stripFull ? ' tab-bar-drag-gutter-grip' : ''}`} />
+      <div className="tab-bar-drag-gutter" />
       <VoiceTabButton />
       <button
         className={`tab-overflow-btn${collapsedCount > 0 ? ' tab-overflow-btn-count' : ''}`}

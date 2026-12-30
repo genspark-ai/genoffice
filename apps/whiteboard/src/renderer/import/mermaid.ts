@@ -25,6 +25,7 @@ const WORDED = new RegExp(
   String.raw`^(<|[ox](?=[-=]))?(--|==|-\.)\s*((?![-=.>|])[^|]*?)\s*(-{2,}|={2,}|\.+-)(${HEAD})?`,
   'u',
 )
+const FLOW_END: Record<string, LineEnd> = { o: 'oval', x: 'cross' }
 const BRACKETS: [string, string[], string][] = [
   ['([', ['])'], 'terminator'],
   ['[[', [']]'], 'predefined'],
@@ -138,13 +139,18 @@ function flowchart(
     const worded = plain ? undefined : WORDED.exec(rest)
     const found = plain ?? worded
     if (!found) return
-    const head = plain ? /[>ox]$/.test(plain[2]) : Boolean(worded![5])
+    const tip = plain ? (/[>ox]$/.exec(plain[2])?.[0] ?? '') : (worded![5] ?? '')
+    const head = Boolean(tip)
     const label = words(plain ? (plain[3] ?? '') : worded![3])
+    // a circle or a cross at an end is drawn as one
+    const mark = (end: string): LineEnd => FLOW_END[end] ?? (end ? 'open' : 'none')
+    const marked = [found[1] ?? '', tip].some((end) => end in FLOW_END)
     return {
       end: at + found[0].length,
       look: {
         ...(label ? { label } : {}),
         ...(!head ? { ends: 'none' as const } : found[1] ? { ends: 'both' as const } : {}),
+        ...(marked ? { marks: { start: mark(found[1] ?? ''), end: mark(tip) } } : {}),
         ...(found[2].startsWith('-.') ? { dash: true } : {}),
       },
     }

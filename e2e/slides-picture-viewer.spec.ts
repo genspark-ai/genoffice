@@ -13,16 +13,14 @@ import {
 import { launchShell, waitForPageWithUrl } from './helpers'
 
 /**
- * A picture opens large in the viewer, as WPS opens it: a double-click once its
- * format pane is showing (the first double-click opens the pane, as PowerPoint
- * does), or View Picture on its context menu. Closing the viewer leaves the tab
- * and the pane as they were.
+ * View Picture on a picture's context menu opens it large. A double-click opens the
+ * format pane, and a second one leaves the pane as it is.
  */
 
 const INCH = 914400
 const pick = { timeout: 20_000 }
 
-test('a second double-click on a picture opens it in the viewer, and so does View Picture', async () => {
+test('double-clicking a picture keeps to its format pane, and View Picture opens the viewer', async () => {
   test.setTimeout(180_000)
   const opened = await openPptx(await createBlankPptx())
   addElement(opened.deck.slides[0]!, {
@@ -81,16 +79,17 @@ test('a second double-click on a picture opens it in the viewer, and so does Vie
     await expect(viewer).toBeHidden()
 
     await page.mouse.dblclick(...(await spot(2.5)))
+    await page.waitForTimeout(400)
+    await expect(viewer).toBeHidden()
+    await expect(pane).toBeVisible()
+
+    await page.mouse.click(...(await spot(2.5)), { button: 'right' })
+    await page.locator('.ctx-menu .ctx-item', { hasText: /^View Picture$/ }).click(pick)
     await expect(viewer).toBeVisible(pick)
     await expect(viewer).toHaveCSS('position', 'fixed')
     await page.keyboard.press('Escape')
     await expect(viewer).toBeHidden(pick)
     await expect(pane).toBeVisible()
-    await expect(page.locator('.ribbon-tab.active', { hasText: 'Picture Format' })).toBeVisible()
-
-    await page.mouse.click(...(await spot(2.5)), { button: 'right' })
-    await page.locator('.ctx-menu .ctx-item', { hasText: /^View Picture$/ }).click(pick)
-    await expect(viewer).toBeVisible(pick)
   } finally {
     launched.app.process().kill('SIGKILL')
     await rm(dir, { recursive: true, force: true }).catch(() => {})

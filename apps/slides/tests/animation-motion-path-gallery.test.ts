@@ -8,7 +8,8 @@ import {
 } from '../src/renderer/anim-gallery'
 import { reverseAnimMotionPath, setAnimMotionPath } from '../src/renderer/animation-actions'
 import type { ActionCtx } from '../src/renderer/action-context'
-import { animProgramOf, samplePathPoints } from '../src/renderer/animation-play'
+import { animFrameAt } from '@genoffice/pptx-engine/anim-behaviors'
+import { animProgramOf } from '../src/renderer/animation-play'
 import { en } from '../src/renderer/i18n/ribbon/en'
 import type { AnimationItem } from '../src/shared/ipc'
 
@@ -152,7 +153,10 @@ describe('the Path Animation gallery', () => {
     expect(motionPathLabel({ ...item, motionPath: 'M 0 0 L 0.4 0' })).toBeUndefined()
     expect(motionPathLabel({ effect: 'motionPath', motionPath: item.motionPath })).toBeUndefined()
     expect(animProgramOf(item)?.accel).toBe(0.5)
-    expect(animProgramOf({ effect: 'motionPath', motionPath: item.motionPath })).toBeNull()
+    // without the preset's id the same path is a path of its own, played from its own node
+    const own = animProgramOf({ effect: 'motionPath', motionPath: item.motionPath })
+    expect(own).not.toBe(animProgramOf(item))
+    expect(own?.behaviors).toMatchObject([{ type: 'motion', path: item.motionPath }])
   })
 
   it('boxes a path through relative segments', () => {
@@ -164,16 +168,23 @@ describe('the Path Animation gallery', () => {
   })
 
   it('a path of its own with relative segments is followed from point to point', () => {
-    const pts = samplePathPoints('M 0 0 l 0.1 0 l 0 0.1 L 0.3 0.3')
-    expect(pts.map((p) => [+p.x.toFixed(3), +p.y.toFixed(3)])).toEqual([
-      [0, 0],
-      [0.1, 0],
-      [0.1, 0.1],
-      [0.3, 0.3],
-    ])
-    const end = samplePathPoints('M 0 0 c 0.1 0 0.1 0.1 0.2 0.1 l 0.1 0').at(-1)!
-    expect(end.x).toBeCloseTo(0.3)
-    expect(end.y).toBeCloseTo(0.1)
+    const box = { x: 0.5, y: 0.5, w: 0.1, h: 0.1 }
+    const end = (motionPath: string) =>
+      animFrameAt(animProgramOf({ effect: 'motionPath', motionPath })!, Infinity, box)
+    const straight = end('M 0 0 l 0.1 0 l 0 0.1 L 0.3 0.3')
+    expect(straight.dx).toBeCloseTo(0.3)
+    expect(straight.dy).toBeCloseTo(0.3)
+    const curved = end('M 0 0 c 0.1 0 0.1 0.1 0.2 0.1 l 0.1 0')
+    expect(curved.dx).toBeCloseTo(0.3)
+    expect(curved.dy).toBeCloseTo(0.1)
+    // halfway in time is halfway along: past the first run, half down the second
+    const part = animFrameAt(
+      animProgramOf({ effect: 'motionPath', motionPath: 'M 0 0 l 0.1 0 l 0 0.1 l 0.1 0' })!,
+      1000,
+      box,
+    )
+    expect(part.dx).toBeCloseTo(0.1)
+    expect(part.dy).toBeCloseTo(0.05)
   })
 })
 

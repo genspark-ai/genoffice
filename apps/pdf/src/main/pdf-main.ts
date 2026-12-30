@@ -27,6 +27,7 @@ import {
   installRendererProtocol,
   registerRendererScheme,
   rendererUrl,
+  paintThemeSurfaceWhileLoading,
 } from '@genoffice/electron-utils'
 import { createI18n, getUiLang } from '@genoffice/i18n'
 import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
@@ -800,6 +801,13 @@ let pdfRedactionSavedHook: ((wc: WebContents, path: string) => void) | null = nu
 
 export function setPdfRedactionSavedHook(hook: (wc: WebContents, path: string) => void): void {
   pdfRedactionSavedHook = hook
+}
+
+/** Save As lives in the host (its dialog, its tabs): a view whose Save was refused asks for it */
+let pdfSaveAsRequestedHook: ((wc: WebContents) => void) | null = null
+
+export function setPdfSaveAsRequestedHook(hook: (wc: WebContents) => void): void {
+  pdfSaveAsRequestedHook = hook
 }
 
 /** Certificate files the user picked in this view, by opaque id; the renderer never learns the path */
@@ -1604,6 +1612,10 @@ function registerPdfIpc(): void {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  })
+
+  ipcMain.on(PDF_CHANNELS.requestSaveAs, (e) => {
+    if (allowedByWc.has(e.sender.id)) pdfSaveAsRequestedHook?.(e.sender)
   })
 
   ipcMain.handle(PDF_CHANNELS.requestRedactionCopy, async (e, path: unknown): Promise<boolean> => {
@@ -2674,6 +2686,7 @@ export function createPdfView(openPath?: string | null): WebContentsView {
       sandbox: true,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
   grantAndTrack(view.webContents, openPath)
   void view.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'pdf'))
   return view

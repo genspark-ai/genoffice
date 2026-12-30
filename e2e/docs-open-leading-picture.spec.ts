@@ -65,7 +65,7 @@ for (const [name, body] of [
     })
     try {
       const page = await waitForPageWithUrl(launched.app, '://docs/')
-      const img = page.locator('.doc-page[contenteditable="true"] img')
+      const img = page.locator('.doc-page[contenteditable="true"] img:not(.ProseMirror-separator)')
       await expect(img).toHaveCount(1, { timeout: 30_000 })
       await expect.poll(() => editorFocused(page), { timeout: 15_000 }).toBe(true)
       expect(await selectionType(page)).not.toBe('node')

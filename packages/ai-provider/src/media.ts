@@ -331,16 +331,6 @@ function listedImageModel(id: string, model: string, baseUrl: string): string {
   return meta.imageModels.includes(model) ? model : meta.defaultImageModel
 }
 
-/** Gemini analysis id Google retired; a custom baseUrl keeps whatever the user configured. */
-const RETIRED_GEMINI_ANALYSIS_MODELS: Record<string, string> = {
-  'gemini-4-argon': 'gemini-4-carbon',
-}
-
-function listedAnalysisModel(id: string, model: string, baseUrl: string): string {
-  if (id !== 'gemini' || baseUrl) return model
-  return RETIRED_GEMINI_ANALYSIS_MODELS[model] ?? model
-}
-
 /**
  * Merge a stored media block over defaults, trimming pasted whitespace. The
  * pre-catalog `provider` field (one choice for both tools) seeds both
@@ -363,11 +353,7 @@ export function resolveAiMediaSettings(
     providers[id as AiMediaProviderId] = {
       apiKey: str(config.apiKey, base?.apiKey ?? ''),
       imageModel: listedImageModel(id, str(config.imageModel, base?.imageModel ?? ''), baseUrl),
-      analysisModel: listedAnalysisModel(
-        id,
-        str(config.analysisModel, base?.analysisModel ?? ''),
-        baseUrl,
-      ),
+      analysisModel: str(config.analysisModel, base?.analysisModel ?? ''),
       ...(config.baseUrl !== undefined
         ? { baseUrl: str(config.baseUrl, base?.baseUrl ?? '') }
         : base?.baseUrl !== undefined

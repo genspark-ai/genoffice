@@ -19,10 +19,11 @@ import { buildDocx, TINY_PNG_BASE64 } from '../../../packages/docx-engine/tests/
 import { insertTableAt } from '../src/renderer/components/ribbon-tabs'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { NodeSelection } from '@tiptap/pm/state'
+import { pictureNode } from '../src/renderer/ai/floating-ops'
 import {
   insertPictureAtSelection,
   insertPicturesInLine,
-  settleCaretAfterPicture,
 } from '../src/renderer/editor/insert-picture'
 import { rememberPictureVector } from '../src/renderer/editor/picture-vectors'
 import {
@@ -177,10 +178,7 @@ describe('saving a picture inserted from a vector', () => {
   it('writes the SVG beside the bitmap, with the alt text, and leaves other pictures plain', async () => {
     rememberPictureVector(PNG_A, btoa(SVG))
     const { editor, parsed } = await openBlank()
-    for (const base64 of [PNG_A, PNG_B]) {
-      insertPictureAtSelection(editor, picture(base64))
-      settleCaretAfterPicture(editor)
-    }
+    for (const base64 of [PNG_A, PNG_B]) insertPictureAtSelection(editor, picture(base64))
     const { zip, media, xml } = await save(editor, parsed)
     expect(media.filter((f) => f.endsWith('.svg'))).toHaveLength(1)
     expect(media.filter((f) => f.endsWith('.png'))).toHaveLength(2)
@@ -200,13 +198,14 @@ describe('saving a picture inserted from a vector', () => {
     return cell
   }
   const tableOf = (xml: string) => xml.slice(xml.indexOf('<w:tbl>'), xml.indexOf('</w:tbl>'))
+  const unnamed = (base64: string) => ({ ...picture(base64), altText: undefined })
 
   it('does the same for a picture in a table cell, with the name it was remembered under', async () => {
     rememberPictureVector(PNG_A, btoa(SVG), 'Square & circle')
     const { editor, parsed } = await openBlank()
     insertTableAt(editor, 1, 1)
     editor.commands.setTextSelection(firstCell(editor))
-    insertPictureAtSelection(editor, picture(PNG_A))
+    insertPictureAtSelection(editor, unnamed(PNG_A))
     const { media, xml } = await save(editor, parsed)
     const table = tableOf(xml)
     expect(table).toMatch(/<asvg:svgBlip [^>]*r:embed="rId\d+"\/>/)
@@ -215,13 +214,24 @@ describe('saving a picture inserted from a vector', () => {
     expect(media.filter((f) => f.endsWith('.svg'))).toHaveLength(1)
   })
 
+  it('writes the name a cell picture came with, over the one remembered for its bytes', async () => {
+    rememberPictureVector(PNG_A, btoa(SVG), 'Square & circle')
+    const { editor, parsed } = await openBlank()
+    insertTableAt(editor, 1, 1)
+    editor.commands.setTextSelection(firstCell(editor))
+    insertPictureAtSelection(editor, picture(PNG_A))
+    const table = tableOf((await save(editor, parsed)).xml)
+    expect(table).toMatch(/<wp:docPr id="\d+" name="Picture \d+" descr="Square"\/>/)
+    expect(table).toMatch(/<asvg:svgBlip [^>]*r:embed="rId\d+"\/>/)
+  })
+
   it('writes no description for a cell picture that came with no name', async () => {
     rememberPictureVector(PNG_A, btoa(SVG))
     const { editor, parsed } = await openBlank()
     insertTableAt(editor, 1, 1)
     editor.commands.setTextSelection(firstCell(editor))
-    insertPictureAtSelection(editor, picture(PNG_A))
-    insertPictureAtSelection(editor, picture(PNG_B))
+    insertPictureAtSelection(editor, unnamed(PNG_A))
+    insertPictureAtSelection(editor, unnamed(PNG_B))
     const table = tableOf((await save(editor, parsed)).xml)
     expect(table.match(/<wp:docPr /g)).toHaveLength(2)
     expect(table).not.toContain('descr=')
@@ -267,12 +277,12 @@ describe('saving a picture inserted from a vector', () => {
     rememberPictureVector(PNG_A, btoa(SVG))
     const { editor, parsed } = await openBlank()
     insertPictureAtSelection(editor, picture(PNG_A))
-    settleCaretAfterPicture(editor)
     const first = await save(editor, parsed)
     const reopened = await parseDocx(first.bytes)
-    const pictures = reopened.blocks.filter((block) => block.type === 'image')
+    const pictures = reopened.blocks.flatMap((block) => block.runs ?? []).filter((run) => run.image)
     expect(pictures).toHaveLength(1)
-    expect(pictures[0].imageDataUrl).toBe(`data:image/png;base64,${PNG_A}`)
+    expect(pictures[0].image!.dataUrl).toBe(`data:image/png;base64,${PNG_A}`)
+    expect(pictures[0].image!.vectorUrl).toBe(`data:image/svg+xml;base64,${btoa(SVG)}`)
     const again = new Editor({
       element: document.createElement('div'),
       extensions: editorExtensions,
@@ -319,7 +329,12 @@ describe('inserting several icons at once', () => {
     expect(lines(editor).join('')).not.toContain('[icon]')
     editor.commands.redo()
     expect(lines(editor)).toEqual(['before[icon][icon][icon]'])
-    // the caret is after the last icon
+    // the last icon is selected, as Word leaves it
+    const { selection } = editor.state
+    expect(selection).toBeInstanceOf(NodeSelection)
+    expect((selection as NodeSelection).node.type.name).toBe('docInlineImage')
+    expect(selection.to).toBe(selection.$to.end())
+    editor.commands.setTextSelection(selection.to)
     editor.commands.insertContent('after')
     expect(lines(editor)).toEqual(['before[icon][icon][icon]after'])
   })
@@ -374,15 +389,27 @@ describe('inserting several icons at once', () => {
     expect(img().getAttribute('src')).toBe(other)
   })
 
-  it('gives each a paragraph of its own where there is no paragraph to take them', async () => {
+  it('gives them one paragraph in place of a selected object, where there is no paragraph to take them', async () => {
     const { editor } = await openBlank()
-    insertPictureAtSelection(editor, picture(PNG_B))
+    const floating = pictureNode({
+      base64: PNG_B,
+      mime: 'image/png',
+      naturalWidth: 96,
+      naturalHeight: 96,
+      float: { anchor: 'paragraph', xEmu: 0, yEmu: 0, wrap: 'square' },
+    })
+    if ('error' in floating) throw new Error(floating.error)
+    editor.commands.insertContentAt(0, floating.node)
+    editor.commands.setNodeSelection(0)
+    expect(lines(editor)[0]).toBe('[block picture]')
     // the block picture is selected: no text position to put a run at
     expect(editor.state.selection.$from.parent.isTextblock).toBe(false)
     expect(insertPicturesInLine(editor, icons(2))).toBe(true)
-    expect(
-      lines(editor).filter((line) => line === '[block picture]').length,
-    ).toBeGreaterThanOrEqual(2)
+    expect(lines(editor)[0]).toBe('[icon][icon]')
+    expect(lines(editor)).not.toContain('[block picture]')
+    const { selection } = editor.state
+    expect(selection).toBeInstanceOf(NodeSelection)
+    expect(selection.from).toBe(2)
   })
 
   it('inserts nothing for an empty pick', async () => {

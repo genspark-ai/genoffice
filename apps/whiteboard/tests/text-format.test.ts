@@ -72,6 +72,9 @@ describe('underline and where text stands in its box', () => {
     expect(tops[0]).toBeLessThan(tops[1])
     expect(tops[2] - tops[1]).toBeCloseTo(tops[1] - tops[0], 0)
     expect(editorBox(shape('rectangle', { underline: true }), 'x').underline).toBe(true)
+    expect(editorBox(shape('rectangle', { font: 'Georgia' }), 'x').font).toBe('Georgia')
+    // a pool title is drawn in the board's heading, whatever family the pool carries
+    expect(editorBox(shape('pool', { font: 'Georgia' }), 'x')).not.toHaveProperty('font')
   })
 
   it('hands both on with a look, and takes both from the style op', () => {

@@ -26,7 +26,7 @@ const TARGET_DPI = 200
 const MAX_PRINT_PIXELS = 150_000_000
 /** Hardware margins common to Windows printers (~5mm per edge): a silent print
  *  has no Chromium "Fit to printable area" control, so shrink the raster into
- *  this safe box instead of letting 100%/100vh overrun the paper (#3437). */
+ *  this safe box instead of letting 100%/100vh overrun the paper. */
 const PRINT_SAFE_INSET_PT = 18
 
 /** How long to wait for the dialog to report back before giving up. Chromium

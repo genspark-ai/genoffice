@@ -125,4 +125,21 @@ describe('Sheets AI settings IPC profiles', () => {
     }
     expect(aiSettingsInputSchema.safeParse(flat).success).toBe(false)
   })
+
+  it('accepts a Gen Search base URL in the search settings', () => {
+    const settings = defaultAiSettings()
+    settings.search = {
+      ...settings.search!,
+      provider: 'gensearch',
+      providers: {
+        ...settings.search!.providers,
+        gensearch: { apiKey: '', baseUrl: 'http://127.0.0.1:8199' },
+      },
+    }
+    const parsed = aiSettingsInputSchema.parse(settings)
+    expect(parsed.search?.providers.gensearch).toEqual({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:8199',
+    })
+  })
 })

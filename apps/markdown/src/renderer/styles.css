@@ -209,7 +209,8 @@ button {
 /* Document page theme (genoffice#1811): an explicit Light under the dark UI
    theme re-scopes the paper's ink to the light values, so body copy, code,
    tables and links read as on the light theme. Dark behaves as Follow. */
-html[data-doc-theme='light'] .doc-page {
+html[data-doc-theme='light'] .doc-page,
+html[data-doc-theme='light'] .md-theme-preview[data-preview='default'] {
   --accent: #8b5cf6;
   --accent-dark: #764ed1;
   --accent-soft: #f2edfe;
@@ -875,38 +876,44 @@ html.markdown-graph-open .ribbon-tabs {
 .rb-link-pop {
   position: fixed;
   position-anchor: --rb-link-anchor;
-  top: calc(anchor(bottom) + 2px);
+  top: calc(anchor(bottom) + 4px);
   left: anchor(left);
   position-try-fallbacks: flip-inline;
   position-visibility: anchors-visible;
-  z-index: 30;
+  z-index: 60;
   display: flex;
   gap: 6px;
   padding: 8px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px var(--md-shadow-color);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
 }
 
 .rb-link-pop input {
   width: 240px;
-  height: 26px;
+  height: 28px;
   border: 1px solid var(--border-strong);
-  border-radius: 5px;
+  border-radius: 4px;
   padding: 0 8px;
-  font-size: 12.5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
   outline: none;
 }
 
+.rb-link-pop input:focus {
+  border-color: var(--accent);
+}
+
 .rb-link-pop button {
-  height: 26px;
+  height: 28px;
   border: none;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
-  font-size: 12.5px;
-  padding: 0 10px;
+  font-size: 13px;
+  padding: 0 12px;
   cursor: pointer;
 }
 
@@ -1104,7 +1111,7 @@ html.markdown-graph-open .ribbon-tabs {
   color: var(--text-muted);
 }
 
-/* the reader's switch for folding long lines (#3098) */
+/* the reader's switch for folding long lines */
 .source-wrap-toggle {
   margin-left: auto;
   padding: 1px 8px;
@@ -2825,83 +2832,56 @@ div.tiptap-mathematics-render {
   background: var(--hover);
 }
 
-/* ---- document paper theme picker (ribbon) ---- */
-
-/* Anchor for the theme menu, which is position: fixed so it escapes the
-   ribbon-body scroll clip while tracking its trigger through ribbon
-   scrolling (same pattern as .rb-link-pop and the docs ribbon dropdowns) */
+/* ---- ribbon menus: Document theme, Paper size, Genspark AI ----
+ * Panel and rows come from @genoffice/ui/ribbon-menu.css; here are the anchor
+ * and what only these menus have. */
 .md-theme-wrap {
   position: relative;
-  anchor-name: --md-theme-wrap;
-  anchor-scope: --md-theme-wrap;
+  anchor-name: --rb-drop-wrap;
+  anchor-scope: --rb-drop-wrap;
 }
 
-.md-theme-menu {
-  position: fixed;
-  position-anchor: --md-theme-wrap;
-  top: calc(anchor(bottom) + 6px);
-  left: anchor(left);
-  /* the palette button sits at the right end of the ribbon, so a menu that
-     opens to the right leaves the window; flip-inline mirrors it back */
-  position-try-fallbacks: flip-inline;
-  position-visibility: anchors-visible;
-  z-index: 30;
-  min-width: 190px;
-  /* a long list of user themes scrolls inside the menu */
-  max-height: min(70vh, 520px);
-  overflow-y: auto;
-  padding: 5px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--md-page-shadow);
+/* as wide as the longest name: a menu short of room then flips to the other
+   side of its button instead of wrapping its rows */
+.md-theme-menu,
+.md-ai-menu {
+  width: max-content;
+  max-width: calc(100vw - 16px);
 }
 
-.md-theme-item,
-.md-theme-action {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 6px 10px;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
+.md-theme-menu > button,
+.md-ai-menu > button {
   text-align: start;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
-.md-theme-item:hover,
-.md-theme-action:hover {
-  background: var(--surface-subtle);
+/* every glyph spans the row's two lines, so all rows are one height */
+.md-theme-menu > button > svg,
+.md-ai-menu > button > svg {
+  grid-row: 1 / span 2;
 }
 
-.md-theme-item.on {
-  color: var(--accent);
-  font-weight: 500;
+.md-ai-menu > button > svg {
+  color: var(--color-brand-secondary);
 }
 
-.md-theme-check {
-  font-size: 12px;
+/* document colours: the variables are the previewed theme's own, set by its
+   paper block, not the chrome's */
+.md-theme-menu > .md-theme-item > .md-theme-preview[data-preview] {
+  display: block;
+  background: none;
 }
 
-/* user themes (#3170): a labelled group after the built-in ones, then the folder item */
-.md-theme-section {
-  padding: 8px 10px 4px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
+.md-theme-preview-paper {
+  fill: var(--surface);
+  stroke: var(--border-strong);
 }
 
-.md-theme-sep {
-  height: 1px;
-  margin: 5px 4px;
-  background: var(--border);
+.md-theme-preview-ink {
+  stroke: var(--text);
+}
+
+.md-theme-preview-link {
+  stroke: var(--md-link);
 }
 
 /* ---- backlinks panel ---- */
@@ -3320,8 +3300,8 @@ div.tiptap-mathematics-render {
   justify-content: center;
   row-gap: 5px;
   padding: 3px 7px;
-  anchor-name: --md-ai-split;
-  anchor-scope: --md-ai-split;
+  anchor-name: --rb-drop-wrap;
+  anchor-scope: --rb-drop-wrap;
 }
 
 .ribbon-body .rb-ai-split > .rb-big {
@@ -3388,57 +3368,6 @@ div.tiptap-mathematics-render {
 }
 
 .ribbon-body .rb-ai-split > .rb-big-split-caret:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-/* the ⌄ menu: the one-click AI actions in their brand glyphs, below the band
-   and above the page (fixed + anchored, so the band's scroll clip cannot cut it) */
-.md-ai-menu {
-  position: fixed;
-  position-anchor: --md-ai-split;
-  top: calc(anchor(bottom) + 4px);
-  left: anchor(left);
-  position-try-fallbacks: flip-inline;
-  position-visibility: anchors-visible;
-  z-index: 60;
-  min-width: 200px;
-  padding: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  box-shadow: var(--md-pop-shadow);
-}
-
-.md-ai-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  text-align: start;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.md-ai-menu-item > svg {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  color: var(--color-brand-secondary);
-}
-
-.md-ai-menu-item:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.md-ai-menu-item:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -3520,6 +3449,25 @@ div.tiptap-mathematics-render {
   d: path('M6.94 8.98 12 15.02 17.06 8.98');
 }
 
+/* its list on the ribbon menus' panel and rows; the keyboard's row is the hover
+   tint, the current style the pressed one */
+.ribbon-body .rb-style .gs-dd-pop {
+  top: calc(anchor(bottom) + 4px);
+  gap: 0;
+  padding: 5px;
+  border-radius: 6px;
+}
+
+.ribbon-body .rb-style .gs-dd-item {
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.ribbon-body .rb-style .gs-dd-item.selected {
+  background: var(--active-bg);
+}
+
 /* ---- small captioned buttons, stacked ----
  * Docs' secondary form: a 16px glyph, 5px, an 11px caption. Three to a column
  * are 20px rows with no gap; a pair is two 22px rows 9px apart on the format
@@ -3567,6 +3515,34 @@ div.tiptap-mathematics-render {
   width: 16px !important;
   height: 16px !important;
   stroke-width: 2 !important;
+}
+
+/* small glyphs by the room their rows have: 18px in a stack of three rows,
+   20px in a pair. The line stays 1px. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col .rb-small > :is(.fl-icon, .wd-icon) {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col .rb-small > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.89 !important;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col .rb-small > .wd-icon[data-fl-size='32'] {
+  stroke-width: 1.78 !important;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col.rb-pair .rb-small > :is(.fl-icon, .wd-icon) {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col.rb-pair .rb-small > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.8 !important;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col.rb-pair .rb-small > .wd-icon[data-fl-size='32'] {
+  stroke-width: 1.6 !important;
 }
 
 .ribbon-body .rb-small:hover:not(:disabled) {
@@ -3802,49 +3778,6 @@ div.tiptap-mathematics-render {
   min-width: 38px;
   margin-left: 6px;
   text-align: center;
-}
-
-/* ---- ribbon menus (Document theme, Paper size): Docs' menu ----
- * Docs' drop-down frame (6px corners, the strong hairline, 4px inset) and
- * rows (13px text on 4px plates, the --hover tint), the current item marked
- * by Docs' check in a leading 28px slot, as in Docs' font name and size
- * menus, not by a brand-coloured label. */
-.md-theme-menu {
-  padding: 4px;
-  border-color: var(--border-strong);
-  border-radius: 6px;
-  box-shadow: var(--md-pop-shadow);
-}
-
-.md-theme-item,
-.md-theme-action {
-  position: relative;
-  justify-content: flex-start;
-  padding: 6px 16px 6px 28px;
-  border-radius: 4px;
-}
-
-.md-theme-item:hover,
-.md-theme-action:hover {
-  background: var(--hover);
-}
-
-.md-theme-item.on {
-  color: var(--text);
-  font-weight: 400;
-}
-
-.md-theme-check {
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  display: flex;
-  translate: 0 -50%;
-  color: var(--text);
-}
-
-.md-theme-section {
-  padding: 8px 16px 3px 28px;
 }
 
 /* ---- AI pane edges, as on the Docs and Sheets chrome ----

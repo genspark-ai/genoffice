@@ -107,6 +107,9 @@ pub struct SheetMetadata {
     /// Saved normal-view zoom percent (10-400); omitted at the 100% default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zoom_scale: Option<u16>,
+    /// Where the sheet was left when it was saved; omitted when the file says nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_position: Option<SheetViewPosition>,
     /// sheetFormatPr/@outlineLevelRow|Col: the outline gutter sizes itself
     /// from these before any row streams in.
     #[serde(skip_serializing_if = "is_zero_u8")]
@@ -235,6 +238,21 @@ pub struct ColumnWidth {
     /// <col style=>: the default xf for cells in this span that carry no own style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style_index: Option<usize>,
+}
+
+/// A1 references of the first sheetView, as the file has them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetViewPosition {
+    /// Top-left cell of the area that scrolls: the frozen pane's own when panes are frozen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_left_cell: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_cell: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sqref: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tab_selected: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]

@@ -3,6 +3,7 @@ import { parseDocx } from '../src/index'
 import { MAX_METAFILE_RASTER_PX, metafileToDataUrl } from '../src/metafile'
 import { convertEmfToDataUrl, convertWmfToDataUrl } from '../src/vendor/emf-converter/index.mjs'
 import { buildDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 // Canvas is unavailable under vitest; mock the converter to test the wiring.
 vi.mock('../src/vendor/emf-converter/index.mjs', () => ({
@@ -96,7 +97,7 @@ describe('parseDocx with emf media', () => {
     )
   })
 
-  it('converts an inline emf picture to an image block', async () => {
+  it('converts an inline emf picture alone in its paragraph', async () => {
     const doc = await parseDocx(
       await buildDocx({
         bodyXml: `<w:p><w:r>${DRAWING_XML}</w:r></w:p>`,
@@ -104,13 +105,12 @@ describe('parseDocx with emf media', () => {
         binaryParts: [EMF_BINARY_PART],
       }),
     )
-    const block = doc.blocks[0]
-    expect(block.type).toBe('image')
-    expect(block.brokenImage).toBeUndefined()
-    expect(block.imageDataUrl).toBe('data:image/png;base64,EMFPNG')
-    expect(block.imageMetafile).toBe(true)
-    expect(block.imageWidthPx).toBe(96)
-    expect(block.imageHeightPx).toBe(48)
+    expect(doc.blocks[0].brokenImage).toBeUndefined()
+    const picture = lonePictureOf(doc.blocks[0])!
+    expect(picture.dataUrl).toBe('data:image/png;base64,EMFPNG')
+    expect(picture.metafile).toBe(true)
+    expect(picture.widthPx).toBe(96)
+    expect(picture.heightPx).toBe(48)
   })
 
   it('resolves an opaque .bin part via the [Content_Types].xml fallback', async () => {
@@ -129,10 +129,9 @@ describe('parseDocx with emf media', () => {
         ],
       }),
     )
-    const block = doc.blocks[0]
-    expect(block.type).toBe('image')
-    expect(block.imageDataUrl).toBe('data:image/png;base64,EMFPNG')
-    expect(block.imageMetafile).toBe(true)
+    const picture = lonePictureOf(doc.blocks[0])!
+    expect(picture.dataUrl).toBe('data:image/png;base64,EMFPNG')
+    expect(picture.metafile).toBe(true)
   })
 
   it('converts an emf picture inside a table cell', async () => {

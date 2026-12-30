@@ -21,7 +21,8 @@
     "./anim-presets": "./src/anim-presets.ts",
     "./anim-behaviors": "./src/anim-behaviors.ts",
     "./background-promote": "./src/background-promote.ts",
-    "./chart-subkind": "./src/chart-subkind.ts"
+    "./chart-subkind": "./src/chart-subkind.ts",
+    "./narration-text": "./src/narration-text.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -12,6 +12,8 @@ import {
   useAiSidebarEnabled,
   IS_MAC_PLATFORM,
   isCommandKey,
+  isWriteRefused,
+  SAVE_REFUSED_LABELS,
 } from '@genoffice/ui'
 import {
   pollUntilReady,
@@ -29,7 +31,7 @@ import { PreviewFrame, type PreviewFrameHandle } from './preview/PreviewFrame'
 import { instrumentForPreview } from './preview/instrument'
 import type { ComputedSnapshot, ElementRect, FromInspector } from './preview/inspector-protocol'
 import inspectorSource from './preview/inspector.js?raw'
-import { AiPanel, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
+import { AiPanel, type AiPreset, type AiStage, type HtmlAiDeps } from './ai/AiPanel'
 import { AiAskPopover, type AnchorRect, type AskMode } from './components/AiAskPopover'
 import {
   EDIT_QUEUE_MAX,
@@ -70,6 +72,9 @@ import {
 } from './document/insert-presets'
 import { isDocEmpty } from './document/blank'
 import { documentSkeleton } from './document/skeleton'
+import { pastedPage } from './document/pasted-page'
+import { StartScreen } from './components/StartScreen'
+import { CanvasStage } from './components/CanvasStage'
 import { moveTarget } from './document/move-target'
 import { StylePanel } from './components/StylePanel'
 import { floatPosition, parseDeclarations } from './document/float-position'
@@ -149,6 +154,8 @@ export default function App() {
   const [text, setText] = useState('')
   const [savedText, setSavedText] = useState('')
   const [saveState, setSaveState] = useState<SaveState>('idle')
+  const [saveRefused, setSaveRefused] = useState(false)
+  const saveRefusedRef = useRef(false)
   const [view, setView] = useState<ViewMode>(readViewMode)
   const [canvasMode, setCanvasModeState] = useState<CanvasMode>('edit')
   /** Present → Fullscreen: the presenting view also takes the whole screen */
@@ -161,6 +168,10 @@ export default function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewNonce, setPreviewNonce] = useState(0)
   const [draftHtml, setDraftHtml] = useState<string | null>(null)
+  /** an AI run is under way: it may be about to write the page */
+  const [aiStage, setAiStage] = useState<AiStage | null>(null)
+  const aiStageRef = useRef(aiStage)
+  aiStageRef.current = aiStage
   const [historyState, setHistoryState] = useState({ undo: false, redo: false })
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('htmlapp.showAi'))
   // the sidebar switch still closes the panel when it turns off; collapsed, it leaves no rail either way
@@ -580,7 +591,7 @@ export default function App() {
   }, [])
 
   const replaceAll = useCallback(
-    (html: string, highlight: boolean) => {
+    (html: string, highlight: boolean, manual = false) => {
       flushPending()
       // a generated document carries the confirmed brief so later turns (and re-opens) stay anchored to it
       const pinned =
@@ -591,7 +602,7 @@ export default function App() {
       aiMarksShownRef.current = highlight
       // a new page, not an edit of the one on screen: it opens at the top
       frameScrollRef.current = null
-      commitText(pinned, false)
+      commitText(pinned, manual)
     },
     [commitText, flushPending],
   )
@@ -1044,8 +1055,18 @@ export default function App() {
     // the menu is disabled once the page has content, and re-checked here so
     // the action cannot fire from a stale render (a keyboard path, a queued click)
     if (!isDocEmpty(textRef.current)) return
-    replaceAll(documentSkeleton(lang), false)
+    replaceAll(documentSkeleton(lang), false, true)
   }, [lang, replaceAll])
+
+  /** start screen: `false` when there is no HTML in `pasted`, or else the clipboard. Undo empties the page again and brings the screen back */
+  const pasteHtmlPage = async (pasted?: string) => {
+    const copied = pasted ?? (await navigator.clipboard.readText().catch(() => ''))
+    // reading the clipboard takes a moment: by now there may be a page, or a run about to write one
+    if (textRef.current.trim() || aiStageRef.current) return true
+    const page = pastedPage(copied, lang)
+    if (page) replaceAll(page, false, true)
+    return page !== null
+  }
 
   /** ribbon Insert menu: a starter element after the selection (or at the end of the body), then straight into editing */
   const insertElement = async (kind: InsertKind, opts: InsertOptions = {}) => {
@@ -1082,6 +1103,16 @@ export default function App() {
       },
       { imageSrc, tableBodyRows: Math.max(1, (opts.rows ?? 3) - 1) },
     )
+    if (!textRef.current.trim()) {
+      // nothing to insert into yet: the page and its first element are written as one undo step
+      replaceAll(documentSkeleton(lang, html), false, true)
+      const body = getMap().elements.find((e) => e.tag === 'body')
+      const added = body && childrenOf(getMap(), body.sid)[0]
+      if (!added) return
+      selectSid(added.sid, { reveal: true })
+      if (TEXT_INSERT_KINDS.has(kind)) editAfterLoadRef.current = added.sid
+      return
+    }
     const op = insertOp(map, selected, html)
     if (!op) {
       setNotice(t('insertNoBody'))
@@ -1428,10 +1459,14 @@ export default function App() {
           return true
         }
         if (!result.ok && result.conflict) setDiskNotice('conflict')
+        saveRefusedRef.current = !result.ok && isWriteRefused(result.error)
+        setSaveRefused(saveRefusedRef.current)
         setSaveState(result.ok ? 'idle' : 'failed')
         return false
       } catch (err) {
         console.error('[html] save failed:', err)
+        saveRefusedRef.current = isWriteRefused(err)
+        setSaveRefused(saveRefusedRef.current)
         setSaveState('failed')
         return false
       } finally {
@@ -1439,6 +1474,24 @@ export default function App() {
       }
     },
     [commitText, flushPending, pushPreview],
+  )
+
+  /**
+   * A Save the user asked for: a write the file or its folder refuses goes on
+   * to Save As. Autosave, close and tool saves stay on `doSave` and only report.
+   */
+  const saveByUser = useCallback(
+    async (mode: SaveMode): Promise<boolean> => {
+      saveRefusedRef.current = false
+      const saved = await doSave(mode)
+      if (saved || mode !== 'save' || !saveRefusedRef.current) return saved
+      // the status bar moves on as soon as the copy is written: this stays to say why a dialog opened
+      setNotice(SAVE_REFUSED_LABELS[lang])
+      // a blur autosave may have started behind the failed save
+      while (savingRef.current) await new Promise((resolve) => setTimeout(resolve, 50))
+      return doSave('saveAs')
+    },
+    [doSave, lang],
   )
 
   /** another program wrote the file: swap the text in and show it as the saved state */
@@ -1605,12 +1658,12 @@ export default function App() {
   }, [runExport])
 
   useEffect(() => {
-    const offSave = window.htmlApi.onSaveRequest((mode) => {
+    const offSave = window.htmlApi.onSaveRequest((mode, unattended) => {
       if (statusRef.current !== 'ready') {
         window.htmlApi.sendSaveRequestAck(false)
         return
       }
-      void doSave(mode)
+      void (unattended ? doSave(mode) : saveByUser(mode))
     })
     // MCP read of this open document: hand back the same serialization a save
     // would write, so uncommitted edits are included. Staying silent while the
@@ -1695,7 +1748,7 @@ export default function App() {
       if (modalHoldsShortcut(event)) return
       if (key === 's') {
         event.preventDefault()
-        void doSave(event.shiftKey ? 'saveAs' : 'save')
+        void saveByUser(event.shiftKey ? 'saveAs' : 'save')
       } else if (key === '\\') {
         event.preventDefault()
         cycleView()
@@ -1744,6 +1797,7 @@ export default function App() {
     }
   }, [
     doSave,
+    saveByUser,
     runExport,
     runPrint,
     cycleView,
@@ -1838,6 +1892,7 @@ export default function App() {
         briefRef.current = brief
       },
       previewDraft: setDraftHtml,
+      onStageChange: setAiStage,
       navigateTo: (sid) => {
         const e = getMap().bySid.get(sid)
         if (!e) return
@@ -1849,11 +1904,12 @@ export default function App() {
 
   const statusText = useMemo(() => {
     if (saveState === 'saving') return t('saving')
-    if (saveState === 'failed') return t('saveFailedStatus')
+    if (saveState === 'failed')
+      return saveRefused ? SAVE_REFUSED_LABELS[lang] : t('saveFailedStatus')
     if (dirty) return t('unsaved')
     if (saveState === 'saved') return t('savedOk')
     return ''
-  }, [saveState, dirty, t])
+  }, [saveState, saveRefused, dirty, lang, t])
 
   const findStrings = useMemo<FindPanelStrings>(
     () => ({
@@ -1876,6 +1932,9 @@ export default function App() {
 
   const hasElement = !!selectedEntry && !STRUCTURAL.has(selectedEntry.tag)
   const panelShown = panelOpen && selectedEntry?.sid !== panelDismissedSid
+  // a page with nothing written yet, saved or not: ways to start, or how far the AI is with it
+  const canvasEmpty =
+    status === 'ready' && canvasMode === 'edit' && draftHtml === null && !text.trim()
 
   /** stage geometry for the floating toolbar: frame coordinates scale with the CSS zoom and shift by the centred device host */
   const floatLayout = () => {
@@ -1899,7 +1958,7 @@ export default function App() {
       <Ribbon
         disabled={status !== 'ready'}
         dirty={dirty}
-        onSave={() => void doSave('save')}
+        onSave={() => void saveByUser('save')}
         onFind={() => openFind(false)}
         canUndo={historyState.undo}
         canRedo={historyState.redo}
@@ -1997,6 +2056,14 @@ export default function App() {
                   draft={draftHtml}
                   onDraftFindKey={findFromPreview}
                 />
+                {canvasEmpty && aiStage && <CanvasStage stage={aiStage} />}
+                {canvasEmpty && !aiStage && (
+                  <StartScreen
+                    onBlank={() => void insertElement('paragraph')}
+                    onPasteHtml={pasteHtmlPage}
+                    onOpenFile={() => void window.htmlApi.browseFiles()}
+                  />
+                )}
                 {canvasMode === 'present' && (
                   <button
                     type="button"
@@ -2090,7 +2157,10 @@ export default function App() {
               {notice ? (
                 <span className="status-item status-notice">{notice}</span>
               ) : (
-                !path && <span className="status-item status-hint">{t('previewNeedsSave')}</span>
+                !path &&
+                text.trim() && (
+                  <span className="status-item status-hint">{t('previewNeedsSave')}</span>
+                )
               )}
             </div>
             <div className="status-right">

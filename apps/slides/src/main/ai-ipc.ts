@@ -81,7 +81,7 @@ import {
 
 // ---- AI settings + streaming proxy (the main process does the networking to avoid renderer CORS; implementation shared via @genoffice/ai-provider) ----
 
-const AI_SETTINGS_PATH = () => join(app.getPath('userData'), 'ai-settings.json')
+export const AI_SETTINGS_PATH = () => join(app.getPath('userData'), 'ai-settings.json')
 
 /**
  * Local media roots for a slides renderer: the open deck's directory plus the

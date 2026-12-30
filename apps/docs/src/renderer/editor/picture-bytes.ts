@@ -20,11 +20,23 @@ export async function imageSizeOf(dataUrl: string): Promise<{ width: number; hei
 // enough of the file for its header segments (an Exif block is at most 64 KB)
 const HEAD_BYTES = 192 * 1024
 
-async function headBytesOf(url: string): Promise<Uint8Array> {
+/** the first bytes of a base64 data URL; null for any other URL or broken base64 */
+export function dataUrlHead(url: string): Uint8Array | null {
   const data = /^data:[^;,]+;base64,/.exec(url)
-  if (!data) return new Uint8Array(await (await fetch(url)).arrayBuffer()).subarray(0, HEAD_BYTES)
-  const head = atob(url.slice(data[0].length, data[0].length + (HEAD_BYTES / 3) * 4))
-  return Uint8Array.from(head, (ch) => ch.charCodeAt(0))
+  if (!data) return null
+  try {
+    const head = atob(url.slice(data[0].length, data[0].length + (HEAD_BYTES / 3) * 4))
+    return Uint8Array.from(head, (ch) => ch.charCodeAt(0))
+  } catch {
+    return null
+  }
+}
+
+async function headBytesOf(url: string): Promise<Uint8Array> {
+  return (
+    dataUrlHead(url) ??
+    new Uint8Array(await (await fetch(url)).arrayBuffer()).subarray(0, HEAD_BYTES)
+  )
 }
 
 /** Word's original size of a picture in px: its pixels at the density the file states */

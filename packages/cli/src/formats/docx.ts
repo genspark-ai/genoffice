@@ -92,6 +92,7 @@ async function docsModules() {
     noteOps,
     tableOps,
     fieldResults,
+    docUtils,
     exportMarkdown,
   ] = await Promise.all([
     import('@tiptap/core'),
@@ -110,6 +111,7 @@ async function docsModules() {
     import('../../../../apps/docs/src/renderer/ai/note-ops'),
     import('../../../../apps/docs/src/renderer/ai/table-ops'),
     import('../../../../apps/docs/src/renderer/editor/field-results'),
+    import('../../../../apps/docs/src/renderer/ai/doc-utils'),
     import('../../../../apps/docs/src/renderer/export-markdown'),
   ])
   locale.setModuleLang('en')
@@ -129,6 +131,7 @@ async function docsModules() {
     noteOps,
     tableOps,
     fieldResults,
+    docUtils,
     exportMarkdown,
   }
 }
@@ -290,6 +293,8 @@ export async function saveDocument(doc: OpenDocument): Promise<Uint8Array> {
     ...sectionEdits.options,
     ...(sectionHf.length > 0 ? { sectionHf } : {}),
     trailingSectPrChange: plan.trailingSectPrChange,
+    // the bytes of pictures put into the text, which the save writes as media parts
+    newPictures: Object.keys(plan.newPictures).length > 0 ? plan.newPictures : undefined,
     header: hf('header'),
     footer: hf('footer'),
     headerFirst: hf('headerFirst'),
@@ -561,7 +566,7 @@ export interface BlockSummary {
   index: number
   type: string
   level?: number
-  /** protected blocks: image, chart, field, formula … (targets for setImageProperties / edit_chart) */
+  /** protected blocks: image, chart, field, formula … (targets for setImageProperties / edit_chart); a paragraph holding only a picture is an image too */
   kind?: string
   /** protected blocks: what the block is ("Text box", "SmartArt", "Embedded object" …) */
   label?: string
@@ -650,7 +655,9 @@ export function describeDocument(
             kind: protectedKind(node.attrs),
             ...(node.attrs.label ? { label: String(node.attrs.label) } : {}),
           }
-        : {}),
+        : doc.mods.docUtils.isPictureParagraph(node)
+          ? { kind: 'image' }
+          : {}),
       ...(chart ? { chart: chartData(chart, maxChars === Infinity) } : {}),
       ...(node.type.name === 'docTable' ? { table: doc.mods.tableOps.describeTable(node) } : {}),
       ...(contentControlOf(doc, node) ? { contentControl: contentControlOf(doc, node)! } : {}),

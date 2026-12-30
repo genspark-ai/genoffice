@@ -19,7 +19,36 @@ export const VOICE_SHELL_CHANNELS = {
   getPrefs: 'voice:get-prefs',
   setPrefs: 'voice:set-prefs',
   prefsChanged: 'voice:prefs-changed',
+  getOwnVoice: 'voice:get-own-voice',
+  createOwnVoice: 'voice:create-own-voice',
+  removeOwnVoice: 'voice:remove-own-voice',
+  previewOwnVoice: 'voice:preview-own-voice',
+  ownVoiceMicAccess: 'voice:own-voice-mic-access',
+  ownVoiceChanged: 'voice:own-voice-changed',
 } as const
+
+/** mono PCM16 at this rate is what a recording for the user's own voice is sent as */
+export const OWN_VOICE_SAMPLE_RATE = 24000
+export const OWN_VOICE_MIN_SECONDS = 10
+export const OWN_VOICE_MAX_SECONDS = 120
+
+/** `lost`: Genspark no longer has the voice */
+export type OwnVoiceStatus = 'none' | 'ready' | 'lost'
+
+export interface OwnVoiceState {
+  /** a voice is made and kept under the Genspark sign-in */
+  signedIn: boolean
+  status: OwnVoiceStatus
+  /** a recording is being made into a voice, also one sent before the page was left */
+  making: boolean
+  /** spoken replies go through Genspark, the only service that speaks in the voice */
+  speaksReplies: boolean
+}
+
+/** `error` is why nothing changed, in the service's own words */
+export interface OwnVoiceResult extends OwnVoiceState {
+  error?: string
+}
 
 /** an Electron accelerator: Cmd+Shift+Space on macOS, Ctrl+Shift+Space elsewhere */
 export const VOICE_SUMMON_SHORTCUT = 'CommandOrControl+Shift+Space'
@@ -33,6 +62,8 @@ export interface VoicePrefs {
   pace: VoicePace
   /** what the user wants kept in mind for every command, in their own words */
   notes: string
+  /** replies are spoken in the user's own voice when there is one */
+  ownVoice: boolean
 }
 
 export interface VoicePrefsState extends VoicePrefs {
@@ -106,4 +137,14 @@ export interface VoiceShellApi {
   ): Promise<VoicePrefsState>
   /** also when a spoken command added to the notes */
   onPrefsChanged(handler: (state: VoicePrefsState) => void): () => void
+  getOwnVoice(): Promise<OwnVoiceState>
+  /** a recording of the user as mono PCM16 at OWN_VOICE_SAMPLE_RATE; the voice made of it replaces the one before */
+  createOwnVoice(pcm: ArrayBuffer): Promise<OwnVoiceResult>
+  removeOwnVoice(): Promise<OwnVoiceResult>
+  /** `text` in the user's voice as an MP3; null when it could not be spoken */
+  previewOwnVoice(text: string): Promise<ArrayBuffer | null>
+  /** asks the system for the microphone where it has to be asked */
+  ownVoiceMicAccess(): Promise<boolean>
+  /** also when a reply found the voice gone */
+  onOwnVoiceChanged(handler: (state: OwnVoiceState) => void): () => void
 }

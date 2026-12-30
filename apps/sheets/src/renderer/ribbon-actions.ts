@@ -56,16 +56,13 @@ import {
   flashFillFirstSource,
   inferFlashFillTemplate,
 } from '@genoffice/xlsx-gateway/domain/flash-fill'
-import type {
-  WorkbookChartEdit,
-  WorkbookStyleEdit,
-  WorkbookVisualObject,
-} from '../shared/desktop-api'
+import type { WorkbookStyleEdit, WorkbookVisualObject } from '../shared/desktop-api'
 import {
   CELL_STYLE_PRESETS,
   CHART_LABEL_COMMANDS,
   CHART_LEGEND_COMMANDS,
   CHART_PALETTES,
+  chartLayoutPresets,
   CHART_TYPE_COMMANDS,
 } from './app-constants'
 import {
@@ -499,20 +496,10 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         ),
       })
     } else if (command.startsWith('chart-layout:')) {
-      // Quick Layout presets: legend placement + data labels together,
-      // labels picked per chart family (pie vs. axis charts).
-      const labelsOn = ctx.selectedChart?.isPie ? ('category-percent' as const) : ('value' as const)
-      const preset = {
-        'chart-layout:1': { legend: 'right', dataLabels: labelsOn },
-        'chart-layout:2': { legend: 'top', dataLabels: labelsOn },
-        'chart-layout:3': { legend: 'bottom', dataLabels: 'none' },
-        'chart-layout:4': { legend: 'none', dataLabels: labelsOn },
-      }[command] as Pick<WorkbookChartEdit, 'legend' | 'dataLabels'> | undefined
+      const preset = chartLayoutPresets(Boolean(ctx.selectedChart?.isPie))[command]
       if (preset) {
         // Label-less families take the preset's legend only.
-        const applied = ctx.selectedChart?.canLabel
-          ? preset
-          : { ...(preset.legend === undefined ? {} : { legend: preset.legend }) }
+        const applied = ctx.selectedChart?.canLabel ? preset : { legend: preset.legend }
         ctx.chartEditRef.current(editKey, applied)
       }
     } else if (command.startsWith('chart-title:')) {
@@ -580,7 +567,8 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       // The sheet clipboard implementation registers on the shared UI
       // command ids; paste falls back to the internal copy cache when the
       // Clipboard API is unavailable.
-      void runtime.univerAPI.executeCommand(`univer.command.${command}`)
+      // the engine's permission check reads the paste type off the params
+      void runtime.univerAPI.executeCommand(`univer.command.${command}`, {})
       return
     case 'paste-special:value':
       // Excel's Paste Special: Univer ships each variant as its own sheet
@@ -2331,9 +2319,9 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         return
       }
       case 'rotate': {
-        // Wire values map to Univer's set-text-rotation: a number of
-        // degrees (counterclockwise positive) or 'v' for stacked text.
-        const value = argument === 'vertical' ? 'v' : Number(argument)
+        // Wire values are degrees, counterclockwise positive, or 'vertical'.
+        // Univer's set-text-rotation counts clockwise and takes 'v' for stacked text.
+        const value = argument === 'vertical' ? 'v' : 0 - Number(argument)
         if (value !== 'v' && !Number.isFinite(value)) return
         void runtime.univerAPI.executeCommand('sheet.command.set-text-rotation', { value })
         break

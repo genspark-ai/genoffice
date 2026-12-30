@@ -297,6 +297,74 @@ describe('run-level picture geometry on save', () => {
     expect(square).toContain('<wp:align>right</wp:align>')
   })
 
+  it('writes a Position preset as an align pair against the margins', async () => {
+    const pair = (xml: string) => [
+      /<wp:positionH relativeFrom="(\w+)"><wp:align>(\w+)<\/wp:align><\/wp:positionH>/
+        .exec(xml)
+        ?.slice(1),
+      /<wp:positionV relativeFrom="(\w+)"><wp:align>(\w+)<\/wp:align><\/wp:positionV>/
+        .exec(xml)
+        ?.slice(1),
+    ]
+    const drawing = /<w:drawing>[\s\S]*<\/w:drawing>/.exec(IMAGE_PARAGRAPH_XML)![0]
+    const placed = patchRunPictureXml(drawing, {
+      wrap: 'square-left',
+      posH: 'center',
+      posV: 'bottom',
+      relH: 'margin',
+      relV: 'margin',
+    })
+    expect(placed.match(/<wp:anchor\b/g)).toHaveLength(1)
+    expect(placed).not.toContain('<wp:inline')
+    expect(placed).not.toContain('<wp:posOffset>')
+    expect(pair(placed)).toEqual([
+      ['margin', 'center'],
+      ['margin', 'bottom'],
+    ])
+    expect(await reparse(placed)).toMatchObject({ wrap: 'square-left', posH: 'center' })
+
+    // a picture that floats already takes another preset on the anchor it has
+    const floating = await runPicture(
+      anchoredPicture({ posH: posOffset(457200), posV: posOffset(228600), wrap: TIGHT }),
+    )
+    const moved = patchRunPictureXml(floating.xml, {
+      ...geometryOf(floating),
+      offsetXEmu: null,
+      offsetYEmu: null,
+      posH: 'right',
+      posV: 'top',
+    })
+    expect(pair(moved)).toEqual([
+      ['margin', 'right'],
+      ['margin', 'top'],
+    ])
+    expect(moved).not.toContain('<wp:posOffset>')
+    expect(moved).toContain('<wp:wrapPolygon')
+    const again = await reparse(moved)
+    expect(again).toMatchObject({ posH: 'right', posV: 'top' })
+    // the same preset once more leaves the bytes alone
+    const same = { ...geometryOf(again), posH: 'right', posV: 'top' } as const
+    expect(patchRunPictureXml(moved, same)).toBe(moved)
+    // an offset wins over a pair given with it
+    const dragged = patchRunPictureXml(moved, { ...same, offsetXEmu: 95250, offsetYEmu: 0 })
+    expect(dragged).not.toContain('<wp:align>')
+  })
+
+  it('keeps a rank given with the step out of the line', async () => {
+    const drawing = /<w:drawing>[\s\S]*<\/w:drawing>/.exec(IMAGE_PARAGRAPH_XML)![0]
+    const base = await reparse(patchRunPictureXml(drawing, { wrap: 'front' }))
+    expect(base.zOrder ?? 0).toBe(0)
+    const ranked = patchRunPictureXml(drawing, { wrap: 'front', zOrder: 3 })
+    expect((await reparse(ranked)).zOrder).toBe(3)
+    const placed = patchRunPictureXml(drawing, {
+      wrap: 'square-left',
+      posH: 'left',
+      posV: 'top',
+      zOrder: 2,
+    })
+    expect(await reparse(placed)).toMatchObject({ zOrder: 2, posH: 'left', posV: 'top' })
+  })
+
   it('writes a turn and a flip on the picture a:xfrm, with the room the turn takes', async () => {
     const floating = await runPicture(anchoredPicture({ posH: posOffset(0), posV: posOffset(0) }))
     const same = { ...geometryOf(floating), rotDeg: 0, flipH: false, flipV: false }

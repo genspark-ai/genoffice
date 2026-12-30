@@ -8,6 +8,7 @@ import type { ExtractedPage } from '../src/extract'
 import { ocrLinesToChars, tryOcrScannedPage, type OcrEngine, type OcrLine } from '../src/ocr'
 import { buildScannedPdf } from './helpers/fixtures'
 import { loadPdfium } from './helpers/wasm'
+import { picturesOf } from './helpers/pictures'
 
 /** normalized line box helper: y measured from the bottom, 0–1 */
 const nbox = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 })
@@ -183,7 +184,7 @@ describe('pipeline integration', () => {
     const text = JSON.stringify(parsed.blocks)
     expect(text).toContain('扫描件文字识别测试')
     expect(text).toContain('Recovered')
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(0)
+    expect(picturesOf(parsed.blocks)).toHaveLength(0)
   })
 
   it('never re-degrades an OCR-recovered page via the P4 confidence floor', async () => {
@@ -207,7 +208,7 @@ describe('pipeline integration', () => {
     expect(result.pageResults[0]!.status).toBe('ocr')
     const parsed = await parseDocx(result.docx)
     // the page must actually BE editable text — no full-page image fallback
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(0)
+    expect(picturesOf(parsed.blocks)).toHaveLength(0)
     expect(JSON.stringify(parsed.blocks)).toContain('扫描件文字识别测试')
   })
 
@@ -220,6 +221,6 @@ describe('pipeline integration', () => {
     })
     expect(result.pageResults[0]!.status).toBe('scanned')
     const parsed = await parseDocx(result.docx)
-    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
+    expect(picturesOf(parsed.blocks)).toHaveLength(1)
   })
 })

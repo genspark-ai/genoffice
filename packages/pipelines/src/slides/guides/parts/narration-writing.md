@@ -1,0 +1,14 @@
+- Write in the language the slides are written in.
+- The talk is one line of thought from its first sentence to its last, not a tour of the slides. Never describe a slide or its layout ("this slide shows", "on the left you see"), never announce a slide or its number.
+- The listener reads the slide while you talk, so say what it does not: what its content means for the line, why it matters, what follows from it. Take from the slide the one or two things the point rests on (the figure, the name) and leave the rest for the eye. Do not repeat the slide's sentences or its headings, and do not go down its list.
+- Speaker notes are what the presenter meant to say: where a slide has them, its sentences come from the notes first and from the slide second, in the voice of the talk. What the notes tell the presenter to do ("point at the photo", "pause here", "keep it short") is a direction, not a line to say.
+- Begin the talk with what makes a listener want the rest: a question it goes on to answer, the figure or fact that surprises, or the conclusion said outright. Not a welcome, not the agenda read aloud.
+- Begin a slide from where the last one stopped: answer the question it left, turn against it ("but"), or draw what follows from it ("so"). A slide that carries substance ends on what to take from it or on the question the next one answers.
+- Talk to one listener, in short sentences: one idea each, most of them under a dozen words, and ask the question a listener would ask where they would ask it.
+- Open a slide with a few words that say where the talk turns ("Now, the cost.", "So does it work?"), then say what the slide adds.
+- A figure is heard best at the end of its sentence, after what it measures ("Made at home, it takes twelve steps." rather than "Twelve steps are what it takes at home.").
+- Small print is not read out: a footnote, a source line, a disclaimer.
+- Put the concrete thing before the general one: the example or the figure first, then what it shows.
+- Facts, figures and names are the slides' and the notes' only: add none of your own. A comparison from everyday life that makes a point easier to picture is welcome, as long as it is plainly a comparison and claims nothing new about the subject.
+- End the talk on the one thing to remember, said once.
+- No headings, lists, markdown, emoji or stage directions.

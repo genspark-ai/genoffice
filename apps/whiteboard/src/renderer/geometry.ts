@@ -78,6 +78,18 @@ export function overlaps(a: Box, b: Box): boolean {
   )
 }
 
+/** How far right `box` moves to lie `gap` clear of every box in `taken`: not at all when it does already. */
+export function stepAside(box: Box, taken: readonly Box[], gap: number): number {
+  let x = box.x
+  const inTheWay = (other: Box) =>
+    x < other.x + other.width + gap &&
+    x + box.width + gap > other.x &&
+    box.y < other.y + other.height + gap &&
+    box.y + box.height + gap > other.y
+  for (let hit = taken.find(inTheWay); hit; hit = taken.find(inTheWay)) x = hit.x + hit.width + gap
+  return x - box.x
+}
+
 export function worldPoint(screen: Point, camera: Camera): Point {
   return { x: (screen.x - camera.x) / camera.zoom, y: (screen.y - camera.y) / camera.zoom }
 }
@@ -169,4 +181,27 @@ export function clearSpan(lo: number, hi: number, side: 'left' | 'right', from =
   return side === 'left'
     ? { from: Math.min(to, hi) - lo, size: hi - Math.min(to, hi) }
     : { from: 0, size: Math.max(from, lo) - lo }
+}
+
+/** the snapping grid's cell, in board units */
+const GRID_CELL = 24
+/** each wider grid keeps every fourth mark of the one under it */
+const GRID_WIDER = 4
+/** screen px between marks: under the first a grid is gone, from the second on it is drawn in full */
+const GRID_GONE = 10
+const GRID_FULL = 18
+
+/**
+ * The grid as drawn at a zoom, in screen px. Zoomed out, the marks would close up into a
+ * texture over the whole board, so the near grid fades as they do and leaves every fourth
+ * one standing: `near` drawn at `strength` (0 to 1) over `far` drawn in full.
+ */
+export function gridAt(zoom: number): { near: number; far: number; strength: number } {
+  let near = GRID_CELL * zoom
+  while (near <= GRID_GONE) near *= GRID_WIDER
+  return {
+    near,
+    far: near * GRID_WIDER,
+    strength: Math.min(1, (near - GRID_GONE) / (GRID_FULL - GRID_GONE)),
+  }
 }

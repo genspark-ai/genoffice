@@ -18,7 +18,7 @@ vi.mock(import('node:fs'), async (importOriginal) => {
 let root: string
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'genoffice-save-dir-'))
+  root = mkdtempSync(join(tmpdir(), 'genoffice-default-dir-'))
 })
 
 afterEach(() => {

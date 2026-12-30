@@ -15,6 +15,7 @@ import {
   type Run,
 } from '../src/index'
 import { buildDocx, TINY_PNG_BASE64 } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const partXml = async (bytes: Uint8Array, part = 'word/document.xml'): Promise<string> =>
   (await (await JSZip.loadAsync(bytes)).file(part)!.async('string')) ?? ''
@@ -207,9 +208,9 @@ describe('the SVG of a picture', () => {
 
   it('is handed to the display beside the bitmap of a picture paragraph', async () => {
     const parsed = await parseDocx(await withSvg(`<w:p><w:r>${drawing}</w:r></w:p>`))
-    const block = parsed.blocks.find((b) => b.type === 'image')!
-    expect(block.imageDataUrl).toBe(`data:image/png;base64,${TINY_PNG_BASE64}`)
-    expect(block.imageVectorUrl).toBe(`data:image/svg+xml;base64,${SVG_B64}`)
+    const picture = lonePictureOf(parsed.blocks[0])!
+    expect(picture.dataUrl).toBe(`data:image/png;base64,${TINY_PNG_BASE64}`)
+    expect(picture.vectorUrl).toBe(`data:image/svg+xml;base64,${SVG_B64}`)
   })
 
   it('is handed to the display for a picture that shares its paragraph with text', async () => {
@@ -225,12 +226,15 @@ describe('the SVG of a picture', () => {
     const parsed = await parseDocx(
       await buildDocx({ withImage: true, bodyXml: `<w:p><w:r>${plain}</w:r></w:p>` }),
     )
-    expect(parsed.blocks.find((b) => b.type === 'image')?.imageVectorUrl).toBeUndefined()
+    const picture = lonePictureOf(parsed.blocks[0])!
+    expect(picture.dataUrl).toBe(`data:image/png;base64,${TINY_PNG_BASE64}`)
+    expect(picture.vectorUrl).toBeUndefined()
   })
 
   it('is replaced together with the bitmap when a replacement brings its own SVG', async () => {
     const parsed = await parseDocx(await withSvg(`<w:p><w:r>${drawing}</w:r></w:p>`))
-    const block = parsed.blocks.find((b) => b.type === 'image')!
+    const block = parsed.blocks[0]
+    expect(lonePictureOf(block)).toBeDefined()
     const red = SVG.replace('<svg ', '<svg fill="#FF0000" ')
     const png =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -246,11 +250,9 @@ describe('the SVG of a picture', () => {
       },
     ])
     const reopened = await parseDocx(bytes)
-    const again = reopened.blocks.find((b) => b.type === 'image')!
-    expect(again.imageDataUrl).toBe(`data:image/png;base64,${png}`)
-    expect(again.imageVectorUrl).toBe(
-      `data:image/svg+xml;base64,${Buffer.from(red).toString('base64')}`,
-    )
+    const again = lonePictureOf(reopened.blocks[0])!
+    expect(again.dataUrl).toBe(`data:image/png;base64,${png}`)
+    expect(again.vectorUrl).toBe(`data:image/svg+xml;base64,${Buffer.from(red).toString('base64')}`)
     expect((await partXml(bytes)).match(/svgBlip /g)).toHaveLength(1)
   })
 
@@ -270,7 +272,8 @@ describe('the SVG of a picture', () => {
           bodyXml: `<w:p><w:r>${plain.replace(blip, inside)}</w:r></w:p>`,
         }),
       )
-      const block = parsed.blocks.find((b) => b.type === 'image')!
+      const block = parsed.blocks[0]
+      expect(lonePictureOf(block), inside).toBeDefined()
       const bytes = await saveDocx(parsed, [
         {
           kind: 'xml',
@@ -286,14 +289,15 @@ describe('the SVG of a picture', () => {
         expect(xml).toMatch(/<a:alphaModFix amt="50000"\/><a:extLst>/)
       if (inside.includes('28A0092B'))
         expect(xml).toContain('{28A0092B-C50C-407E-A947-70E740481C1C}')
-      const again = (await parseDocx(bytes)).blocks.find((b) => b.type === 'image')!
-      expect(again.imageVectorUrl, inside).toBe(`data:image/svg+xml;base64,${svgBase64}`)
+      const again = lonePictureOf((await parseDocx(bytes)).blocks[0])!
+      expect(again.vectorUrl, inside).toBe(`data:image/svg+xml;base64,${svgBase64}`)
     }
   })
 
   it('is dropped, as before, when the replacement is a bitmap alone', async () => {
     const parsed = await parseDocx(await withSvg(`<w:p><w:r>${drawing}</w:r></w:p>`))
-    const block = parsed.blocks.find((b) => b.type === 'image')!
+    const block = parsed.blocks[0]
+    expect(lonePictureOf(block)?.vectorUrl).toBeDefined()
     const bytes = await saveDocx(parsed, [
       {
         kind: 'xml',

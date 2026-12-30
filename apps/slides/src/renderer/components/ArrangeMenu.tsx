@@ -52,7 +52,7 @@ export function ArrangeRows({ rows, state, onRun }: Props) {
   return (
     <>
       {rows.map((entry, i) => {
-        if (entry === null) return <div key={i} className="rb-menu-div" />
+        if (entry === null) return <div key={i} className="rb-menu-sep" />
         if (isArrangeSubmenu(entry)) {
           return (
             <RbSubmenu
@@ -71,6 +71,7 @@ export function ArrangeRows({ rows, state, onRun }: Props) {
             key={i}
             role={entry.check ? 'menuitemradio' : 'menuitem'}
             aria-checked={entry.check ? checked : undefined}
+            className={checked ? 'active' : ''}
             data-cmd={entry.payload ? `${entry.cmd}:${entry.payload}` : entry.cmd}
             disabled={arrangeRowDisabled(entry, state)}
             onMouseDown={(e) => e.preventDefault()}

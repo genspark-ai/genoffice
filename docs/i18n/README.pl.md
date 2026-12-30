@@ -13,7 +13,10 @@
 Pliki Word, Excel, PowerPoint i PDF, edytowane przez Ciebie i Twoją AI, zapisywane z powrotem w prawdziwych formatach.</p>
 
 <p align="center"><b>Nowość:</b> <a href="#voice-control"><b>sterowanie głosem — jak OpenAI Skydive, ale z otwartym kodem źródłowym</b></a>.<br>
-Wypowiedz polecenie, a GenOffice edytuje prawdziwy plik — na Macu, Windows i Linux. Funkcja eksperymentalna, domyślnie wyłączona.</p>
+Wypowiedz polecenie, a GenOffice edytuje prawdziwy plik — na Macu, Windows i Linux. Domyślnie wyłączone.</p>
+
+<p align="center"><b>Nowość:</b> <a href="#narrated-video"><b>slajdy, które prezentują się same — wideo z narracją i krótki film</b></a>.<br>
+Prezentacja zamienia się w wideo, które przeprowadza przez nią widza — gotowym głosem albo Twoim własnym. Każde zdanie można nadal edytować.</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Licencja: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Wypowiedz polecenie, a GenOffice edytuje prawdziwy plik — na Macu, Windows i L
 <p align="center">
   <a href="#download"><b>Pobierz</b></a> ·
   <a href="#voice-control"><b>Sterowanie głosem</b></a> ·
+  <a href="#narrated-video"><b>Wideo z narracją</b></a> ·
   <a href="#skills"><b>Skille</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -80,10 +84,14 @@ w formacie źródłowym.
   Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud lub dowolnego endpointu zgodnego z OpenAI, w tym
   lokalnych serwerów.
-- **Mów do niego.** Eksperymentalne sterowanie głosem, w duchu OpenAI Skydive
+- **Mów do niego.** Sterowanie głosem, w duchu OpenAI Skydive
   i z otwartym kodem źródłowym: powiedz „make a three-slide deck from this”
   albo „undo that”, a GenOffice edytuje otwarty plik. Domyślnie wyłączone —
   zobacz [Sterowanie głosem](#voice-control).
+- **Wyślij wystąpienie, nie tylko slajdy.** Slides pisze skrypt do każdego
+  slajdu, podkłada do niego głos i eksportuje wideo z napisami oraz wskaźnikiem
+  na tym, o czym właśnie mowa — albo przekomponowuje prezentację w krótki film.
+  Zobacz [Slajdy, które prezentują się same](#narrated-video).
 - **Skryptowalne i gotowe na agentów.** Aplikacja dostarcza wiersz poleceń
   `genoffice` oraz skill dla agentów Claude Code, Codex, Cursor, Gemini CLI,
   GitHub Copilot, OpenCode i Windsurf, dzięki czemu agent kodujący może
@@ -128,16 +136,53 @@ głosowego skrypt.
 | Dostęp         | Darmowa aplikacja; zaloguj się przez Genspark albo użyj własnych modeli | ChatGPT Pro i Business Premium  |
 | Na czym działa | Dokument otwarty w GenOffice oraz inne aplikacje na macOS i Windows     | Aplikacje na Twoim Macu         |
 
-**Funkcja eksperymentalna, domyślnie wyłączona.** Włącz ją w **Settings ›
-General › Experimental › Voice control**; na pasku kart pojawi się przycisk
+**Domyślnie wyłączone.** Włącz je w **Settings › Voice**; na pasku kart pojawi się przycisk
 mikrofonu. Mów albo wpisz to samo polecenie w oknie głosowym. Po zalogowaniu
 się do Genspark Twoja mowa i polecenie trafiają do Genspark, gdzie są
 rozpoznawane i wykonywane; w przeciwnym razie podaj własne modele w **Settings
-› General › Voice control models**. O tym, jak wykonać każde polecenie,
+› Voice › Voice control models**. O tym, jak wykonać każde polecenie,
 decyduje model, więc to samo zdanie nie zawsze idzie tą samą drogą — powiedz
 „undo that”, gdy któryś krok nie jest tym, o co Ci chodziło. Obsługa innych
 aplikacji wymaga systemowych uprawnień do ułatwień dostępu i nagrywania ekranu
 i jest dostępna na macOS i Windows.
+
+## <a id="narrated-video"></a>Slajdy, które prezentują się same — wideo z narracją i krótki film
+
+**Prezentacja, którą wysyłasz, dociera bez Ciebie. Teraz może zabrać ze sobą
+wystąpienie.** Slides pisze to, co prelegent powiedziałby przy każdym slajdzie,
+podkłada głos zdanie po zdaniu i eksportuje plik `.mp4`, w którym prezentacja
+jest zaprezentowana: napisy pod slajdem i wskaźnik na wykresie, liczbie lub
+wierszu, o których mówi dane zdanie. Wyślij go klientowi przed rozmową,
+współpracownikowi, którego nie było na spotkaniu, albo opublikuj — nikt nie
+musi siadać i niczego nagrywać.
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="Niema pętla, w której GenOffice Slides tworzy wideo z narracją z ośmioslajdowej prezentacji premierowej zmyślonego ekspresu do kawy o nazwie Brio One: w ustawieniach narracji wybierane są gotowy głos, wskaźnik w postaci kursora i spokojna muzyka, jedno zdanie skryptu slajdu zostaje wpisane od nowa i tylko do niego ponownie podkładany jest głos, wideo zostaje wyeksportowane, gotowe wideo pokazuje kursor przesuwający się do tego, o czym mówi dane zdanie, ze zdaniem jako napisem, a krótki film zrobiony z tej samej prezentacji pokazuje jej najważniejsze liczby" width="100%">
+
+Wszystko w pętli to nagranie aplikacji; czas oczekiwania został przyspieszony,
+a pętla nie ma dźwięku.
+
+- **Skrypt, a nie czarna skrzynka.** Skrypt każdego slajdu znajduje się obok
+  niego, w panelu Script. Wpisz zdanie od nowa, dodaj kolejne, skieruj je na
+  inny element albo poproś AI o przepisanie slajdu — głos jest podkładany
+  ponownie tylko do zdań, które się zmieniły.
+- **Gotowy głos albo Twój własny.** Wybierz jeden z gotowych głosów w kilku
+  językach albo głos nagrany przez Ciebie w **Settings › Voice**. Wybierz
+  tempo, sposób wskazywania w wideo — kursor, ramka wyróżnienia lub reflektor —
+  to, czy widać napisy, oraz muzykę w tle.
+- **Dwa rodzaje wideo z jednej prezentacji.** **Wideo z narracją** przechodzi
+  przez slajdy tak, jak Ty prowadzisz prezentację — na sytuacje, gdy liczy się
+  treść. **Krótki film** przekomponowuje całą prezentację w 20–40 sekund ruchu
+  ze ścieżką dźwiękową — na sytuacje, gdy prezentacja musi najpierw zdobyć
+  uwagę.
+- **To wciąż prezentacja.** Skrypt i narracja są zapisywane w pliku `.pptx`,
+  więc plik nadal otwiera się, edytuje i prezentuje jako slajdy.
+
+Obie funkcje są na karcie **Video** w Slides: **Create Narrated Video**, a
+potem **Export Video**; albo **Generate short film**. Głosy wymagają
+zalogowania się do Genspark, a krótki film pisze model ustawiony w panelu AI. Z
+terminala lub z poziomu agenta polecenie `genoffice slides narrate deck.pptx`
+podkłada głos do prezentacji w ten sam sposób — zobacz [Wiersz poleceń i skill
+dla agentów](#command-line-and-agent-skill).
 
 ## Demo
 
@@ -191,7 +236,8 @@ macOS, a AI jest prowadzona promptem widocznym w panelu.
 **Slide Show → Record** narruje prezentację slajd po slajdzie, z możliwością
 pauzy i wznowienia. Narracja oraz mierzone przy tym czasy automatycznego
 przejścia między slajdami są zapisywane w pliku `.pptx`, a PowerPoint
-odtwarza je tak samo.
+odtwarza je tak samo. Jeśli wolisz, żeby narracja do prezentacji powstała za
+Ciebie, zobacz [Slajdy, które prezentują się same](#narrated-video).
 
 ### 4 · PDF — edytuj tekst PDF w miejscu, konwertuj PDF do Worda lokalnie
 

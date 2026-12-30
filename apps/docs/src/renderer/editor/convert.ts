@@ -1,3 +1,4 @@
+import { fileFlips, shapeArrowsOf, takesArrows } from './shape-style'
 import { typedFieldCode } from './field-codes'
 import { inlineDrawingRun, pictureParagraphAttrs } from './inline-drawing-run'
 import { citationRuns } from './citations'
@@ -628,7 +629,7 @@ function blockToPmNode(
           vmlExtraPictures: block.vmlExtraPictures ?? null,
           imageVector: pictureVectorAttr(block.imageDataUrl, block.imageVectorUrl),
           imageDrawingRun:
-            block.type === 'image' && !block.imageWrap && block.originalXml
+            block.type === 'image' && block.originalXml
               ? inlineDrawingRun(
                   block.originalXml,
                   block.imageAlt ?? null,
@@ -1926,6 +1927,11 @@ export function runsToInline(runs: Run[]): PmNode[] {
           layers: run.image.layers ?? null,
           effects: run.image.effects ?? null,
           fillRect: run.image.fillRect ?? null,
+          effectTopPx: run.image.effectTopPx ?? null,
+          effectBottomPx: run.image.effectBottomPx ?? null,
+          lineFont: run.image.lineFont ?? null,
+          lineFontEastAsia: run.image.lineFontEastAsia ?? null,
+          lineSizeHalfPoints: run.image.lineSizeHalfPoints ?? null,
           metafile: !!run.image.metafile,
           rule: run.image.rule
             ? {
@@ -3127,11 +3133,15 @@ export function pmDocToSavePlan(
           xml = patchShapeStyles(xml, [
             {
               fillHex: genBox.fill ?? null,
+              fillGradient: genBox.fillGradient,
+              fillPicture: genBox.fillImageToken,
+              dash: genBox.borderDashStyle,
+              arrows: arrowEndsOf(genBox),
               borderHex: genBox.borderColor ?? null,
               // undefined keeps the generated XML untouched when never edited
               rotDeg: genBox.rotDeg ?? undefined,
-              toggleFlipH: !!genBox.flipH,
-              toggleFlipV: !!genBox.flipV,
+              toggleFlipH: fileFlips(genBox).h,
+              toggleFlipV: fileFlips(genBox).v,
               borderWidthPx: genBox.borderWidthPx ?? undefined,
               vert: genBox.vert ?? null,
             },
@@ -4003,7 +4013,7 @@ function textboxParasPatch(node: PmNode, original: Block): TextboxParasPatchSet 
   const orig = original.textboxes
   if (!current || !orig || current.length !== orig.length) return null
   const byIndex: (TextboxParaPatch | null)[][] = []
-  const inject: Array<{ shapeId: string; paras: TextboxParaPatch[] }> = []
+  const inject: NonNullable<TextboxParasPatchSet['inject']>[number][] = []
   current.forEach((box, i) => {
     const origBox = orig[i]
     const origParas = origBox.paras
@@ -4036,9 +4046,11 @@ function textboxParasPatch(node: PmNode, original: Block): TextboxParasPatchSet 
           ...(p.pPrResolved && origParas[j]?.pPrChangeInfo ? { pPrResolution: p.pPrResolved } : {}),
         }
       })
-    } else if (origBox.shapeId) {
+    } else if (origBox.shapeId || origBox.drawingIndex !== undefined) {
       inject.push({
-        shapeId: origBox.shapeId,
+        ...(origBox.shapeId
+          ? { shapeId: origBox.shapeId }
+          : { drawingIndex: origBox.drawingIndex }),
         paras: box.paras.map((p) => ({
           runs: mergeRuns(p.runs),
           align: p.align ?? null,
@@ -4185,14 +4197,41 @@ function textboxSizesPatch(node: PmNode, original: Block): (TextboxSizePatch | n
   return changed ? sizes : null
 }
 
+/** the arrows of a line as the ends of its outline; undefined for a shape that has none */
+function arrowEndsOf(box: TextboxDisplay): ShapeStylePatch['arrows'] {
+  if (!takesArrows(box.prst)) return undefined
+  const arrows = shapeArrowsOf(box)
+  return {
+    head: arrows === 'start' || arrows === 'both',
+    tail: arrows === 'end' || arrows === 'both',
+  }
+}
+
 function textboxStylesPatch(node: PmNode, original: Block): (ShapeStylePatch | null)[] | null {
   const current = node.attrs?.textboxes as TextboxDisplay[] | null
   const initial = original.textboxes
   if (!current || !initial || current.length !== initial.length) return null
   let changed = false
   const styles = current.map((box, index) => {
+    const was = initial[index]
+    const fillGradient =
+      box.fillGradient && JSON.stringify(box.fillGradient) !== JSON.stringify(was.fillGradient)
+        ? box.fillGradient
+        : undefined
+    const fillPicture = box.fillImageToken
+    // a fill that went (a gradient, a picture, a see-through colour) is written over too
     const fillHex =
-      (box.fill ?? null) !== (initial[index].fill ?? null) ? (box.fill ?? null) : undefined
+      !fillGradient &&
+      !fillPicture &&
+      ((box.fill ?? null) !== (was.fill ?? null) ||
+        (!!was.fillGradient && !box.fillGradient) ||
+        (!!was.fillImageDataUrl && !box.fillImageDataUrl) ||
+        (was.fillAlpha !== undefined && box.fillAlpha === undefined))
+        ? (box.fill ?? null)
+        : undefined
+    const dash =
+      box.borderDashStyle !== was.borderDashStyle ? (box.borderDashStyle ?? 'solid') : undefined
+    const arrows = shapeArrowsOf(box) !== shapeArrowsOf(was) ? arrowEndsOf(box) : undefined
     const borderHex =
       (box.borderColor ?? null) !== (initial[index].borderColor ?? null)
         ? (box.borderColor ?? null)
@@ -4201,8 +4240,8 @@ function textboxStylesPatch(node: PmNode, original: Block): (ShapeStylePatch | n
     // absent attribute and rotDeg 0 compare equal
     const rotDeg =
       (box.rotDeg ?? 0) !== (initial[index].rotDeg ?? 0) ? (box.rotDeg ?? 0) : undefined
-    const toggleFlipH = !!box.flipH !== !!initial[index].flipH
-    const toggleFlipV = !!box.flipV !== !!initial[index].flipV
+    const toggleFlipH = fileFlips(box).h !== fileFlips(was).h
+    const toggleFlipV = fileFlips(box).v !== fileFlips(was).v
     const borderWidthPx =
       (box.borderWidthPx ?? null) !== (initial[index].borderWidthPx ?? null)
         ? (box.borderWidthPx ?? null)
@@ -4211,6 +4250,10 @@ function textboxStylesPatch(node: PmNode, original: Block): (ShapeStylePatch | n
       (box.vert ?? null) !== (initial[index].vert ?? null) ? (box.vert ?? null) : undefined
     if (
       fillHex === undefined &&
+      !fillGradient &&
+      !fillPicture &&
+      dash === undefined &&
+      !arrows &&
       borderHex === undefined &&
       rotDeg === undefined &&
       !toggleFlipH &&
@@ -4222,6 +4265,10 @@ function textboxStylesPatch(node: PmNode, original: Block): (ShapeStylePatch | n
     changed = true
     return {
       fillHex,
+      fillGradient,
+      fillPicture,
+      dash,
+      arrows,
       borderHex,
       rotDeg,
       toggleFlipH,
@@ -4229,6 +4276,7 @@ function textboxStylesPatch(node: PmNode, original: Block): (ShapeStylePatch | n
       borderWidthPx,
       vert,
       drawingIndex: initial[index].drawingIndex,
+      ...(was.grouped && was.shapeId ? { memberId: was.shapeId } : {}),
     }
   })
   return changed ? styles : null
@@ -4890,10 +4938,13 @@ function registerHeldPicture(xml: string, dataUrl: string): void {
 function registerTextboxPictures(node: PmNode): void {
   const boxes = node.attrs?.textboxes as TextboxDisplay[] | null | undefined
   if (Array.isArray(boxes))
-    for (const box of boxes)
+    for (const box of boxes) {
+      const bytes = box.fillImageToken && newPictureBytes(box.fillImageDataUrl ?? '')
+      if (bytes) newPictures.set(box.fillImageToken!, { base64: bytes.base64, mime: bytes.mime })
       for (const para of box.paras)
         for (const run of para.runs)
           if (run.image) registerHeldPicture(run.image.xml, run.image.dataUrl)
+    }
   for (const child of node.content ?? []) registerTextboxPictures(child)
 }
 
@@ -5160,6 +5211,8 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
           relH: (a.relH as RunPictureGeometry['relH']) ?? null,
           relV: (a.relV as RunPictureGeometry['relV']) ?? null,
           lineCenterV: !!a.lineCenterV,
+          posH: (a.posH as RunPictureGeometry['posH']) ?? null,
+          posV: (a.posV as RunPictureGeometry['posV']) ?? null,
           rotDeg: Number(a.rotDeg) || 0,
           flipH: !!a.flipH,
           flipV: !!a.flipV,

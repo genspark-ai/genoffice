@@ -48,11 +48,13 @@ vi.mock('electron', () => ({
   },
   dialog: dialogMock,
   shell: { showItemInFolder: vi.fn(), openExternal: vi.fn() },
+  nativeTheme: { shouldUseDarkColors: false },
   BrowserWindow: class {
     static fromWebContents = vi.fn(() => null)
     static getFocusedWindow = vi.fn(() => null)
   },
   WebContentsView: class {
+    setBackgroundColor = vi.fn()
     webContents = makeFakeWebContents()
   },
   ipcMain: {

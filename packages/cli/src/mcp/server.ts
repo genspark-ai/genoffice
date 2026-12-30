@@ -83,6 +83,12 @@ const GUIDES: { uri: string; name: string; argv: string[]; description: string }
     argv: ['guide', 'slides', 'spec'],
     description: 'the outline and one-page spec JSON the deck_* tools take',
   },
+  {
+    uri: 'genoffice://guide/slides/narration',
+    name: 'Deck narration guide',
+    argv: ['guide', 'slides', 'narration'],
+    description: 'writing a script per slide for the ear, linking sentences to elements, voicing',
+  },
 ]
 
 export interface ServerOptions {

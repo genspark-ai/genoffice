@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { parseDocx, saveDocx, type SaveBlock } from '../src/index'
 import { referencedRelationshipIds } from '../src/resource-cleanup'
 import { IMAGE_PARAGRAPH_XML, TINY_PNG_BASE64, buildDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const IMAGE_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
 
@@ -73,7 +74,7 @@ describe('DOCX-owned resource cleanup', () => {
     let bytes = await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true })
     for (let replacement = 0; replacement < 3; replacement++) {
       const parsed = await parseDocx(bytes)
-      const image = parsed.blocks.find((block) => block.type === 'image')!
+      const image = parsed.blocks.find((block) => lonePictureOf(block))!
       bytes = await saveDocx(parsed, [
         {
           kind: 'xml',
@@ -136,9 +137,10 @@ describe('DOCX-owned resource cleanup', () => {
     const zip = await JSZip.loadAsync(
       await saveDocx(
         parsed,
-        originalBlocksWithout(parsed, (block) => block.type === 'image'),
+        originalBlocksWithout(parsed, (block) => !!lonePictureOf(block)),
       ),
     )
+    expect(parsed.blocks.filter((block) => lonePictureOf(block))).toHaveLength(1)
     expect(zip.file('word/media/image1.png')).not.toBeNull()
     expect(await documentRels(zip)).not.toContain('media/image1.png')
     expect(await zip.file('word/_rels/header1.xml.rels')!.async('string')).toContain(

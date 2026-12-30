@@ -13,9 +13,9 @@ import { modelTextOf, redactionCount } from '../src/renderer/ai/redact-view'
 /**
  * What the withhold mark does to a picture.
  *
- * A picture alone in a paragraph is a *block* node (docProtected), and marks do
- * not apply to block nodes — addMark is accepted and does nothing. A picture
- * beside text, or in a table cell, is an inline atom, and there the mark
+ * A floating picture is a *block* node (docProtected), and marks do not apply
+ * to block nodes — addMark is accepted and does nothing. A picture in a line,
+ * alone in its paragraph or beside text, is an inline atom, and there the mark
  * sticks: the model view reads the marker, and since the mainline let inline
  * atoms carry marks, the .docx round trip keeps it too — the save writes the
  * run's rPr from the node's marks (bdr + our element) and the load path lifts
@@ -37,7 +37,18 @@ afterEach(() => {
 const DRAWING = IMAGE_PARAGRAPH_XML.replace(/^<w:p>|<\/w:p>$/g, '')
 /** text and a picture in one paragraph: the picture becomes an inline node */
 const INLINE_XML = `<w:p><w:r><w:t>before </w:t></w:r>${DRAWING}</w:p>`
-const BLOCK_XML = IMAGE_PARAGRAPH_XML
+const ALONE_XML = IMAGE_PARAGRAPH_XML
+/** the same picture with text wrapped around it: a picture block */
+const FLOATING_XML = IMAGE_PARAGRAPH_XML.replace(
+  /<wp:inline[^>]*>([\s\S]*?)<\/wp:inline>/,
+  (_m, inner: string) =>
+    '<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="251658240" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+    '<wp:simplePos x="0" y="0"/>' +
+    '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+    '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+    inner.replace(/(<wp:extent[^>]*\/>)/, '$1<wp:wrapSquare wrapText="bothSides"/>') +
+    '</wp:anchor>',
+)
 /** the same picture, but its run's rPr carries the element the mark rides on */
 const INLINE_REDACT_XML = INLINE_XML.replace(
   '<w:r><w:drawing>',
@@ -86,8 +97,25 @@ async function roundTrip(editor: Editor, parsed: Awaited<ReturnType<typeof open>
 }
 
 describe('a picture and the withhold mark — what sticks, what round-trips', () => {
-  it('a picture alone in a paragraph is a block node, and blocks take no marks', async () => {
-    const { editor } = await open(BLOCK_XML)
+  it('a picture alone in a paragraph is a character of it and takes the mark, in the file too', async () => {
+    const { editor, parsed } = await open(ALONE_XML)
+    expect(findNode(editor, 'docProtected').node).toBeNull()
+    const { pos } = findNode(editor, 'docInlineImage')
+    expect(editor.state.doc.resolve(pos).parent.childCount).toBe(1)
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)))
+    expect(editor.commands.setRedaction('id-photo')).toBe(true)
+    expect(markNames(findNode(editor, 'docInlineImage').node)).toContain('redaction')
+    expect(modelTextOf(editor.getJSON() as never)).toBe('{{id-photo}}')
+    expect(redactionCount(editor.getJSON() as never)).toBe(1)
+
+    const reloaded = await roundTrip(editor, parsed)
+    expect(findNode(reloaded, 'docProtected').node).toBeNull()
+    expect(markNames(findNode(reloaded, 'docInlineImage').node)).toContain('redaction')
+    expect(redactionCount(reloaded.getJSON() as never)).toBe(1)
+  })
+
+  it('a floating picture is a block node, and blocks take no marks', async () => {
+    const { editor } = await open(FLOATING_XML)
     expect(findNode(editor, 'docInlineImage').node).toBeNull()
     const { node, pos } = findNode(editor, 'docProtected')
     expect(node.type.name).toBe('docProtected')

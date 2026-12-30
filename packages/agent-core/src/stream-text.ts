@@ -1,4 +1,4 @@
-import type { AgentStreamHandle, AgentTransport } from './types'
+import type { AgentImage, AgentStreamHandle, AgentTransport } from './types'
 
 /**
  * One tool-less streaming request whose reply body IS the artifact (a page, a
@@ -11,6 +11,8 @@ export interface StreamTextOptions {
   transport: AgentTransport
   system: string
   user: string
+  /** sent with `user`; the caller checks the model takes images */
+  images?: AgentImage[] | undefined
   signal?: AbortSignal
   /** the stream is cancelled and reported as partial once the raw reply exceeds this */
   maxChars: number
@@ -81,7 +83,17 @@ export function streamText(opts: StreamTextOptions): Promise<StreamTextOutcome> 
       return
     }
     handle = opts.transport.stream(
-      { system: opts.system, messages: [{ role: 'user', text: opts.user }], tools: [] },
+      {
+        system: opts.system,
+        messages: [
+          {
+            role: 'user',
+            text: opts.user,
+            ...(opts.images?.length ? { images: opts.images } : {}),
+          },
+        ],
+        tools: [],
+      },
       {
         onDelta: (delta) => {
           if (settled) return

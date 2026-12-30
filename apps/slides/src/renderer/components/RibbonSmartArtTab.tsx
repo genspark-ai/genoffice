@@ -19,6 +19,7 @@ import {
   type SmartArtPick,
 } from '../smartart-design'
 import { SmartArtChoicePreview, SmartArtPreview } from './gallery-previews'
+import { Mg, rowGlyph, type RowGlyphName } from './menu-glyphs'
 import { Og, Sg, GLYPH_ROW } from './ribbon-glyphs'
 import {
   BIG,
@@ -48,20 +49,20 @@ interface Props {
   closePanels: (keep: RibbonPanelKey[]) => void
 }
 
-const ADD_SHAPE: ReadonlyArray<[string, SmartArtNodeAction, StringKey]> = [
-  ['after', 'addAfter', 'ribbonSmartArtAddShapeAfter'],
-  ['before', 'addBefore', 'ribbonSmartArtAddShapeBefore'],
-  ['above', 'addAbove', 'ribbonSmartArtAddShapeAbove'],
-  ['below', 'addBelow', 'ribbonSmartArtAddShapeBelow'],
-  ['assistant', 'addAssistant', 'ribbonSmartArtAddAssistant'],
+const ADD_SHAPE: ReadonlyArray<[string, SmartArtNodeAction, StringKey, RowGlyphName]> = [
+  ['after', 'addAfter', 'ribbonSmartArtAddShapeAfter', 'shapeAfter'],
+  ['before', 'addBefore', 'ribbonSmartArtAddShapeBefore', 'shapeBefore'],
+  ['above', 'addAbove', 'ribbonSmartArtAddShapeAbove', 'shapeAbove'],
+  ['below', 'addBelow', 'ribbonSmartArtAddShapeBelow', 'shapeBelow'],
+  ['assistant', 'addAssistant', 'ribbonSmartArtAddAssistant', 'shapeAssistant'],
 ]
 
 // PowerPoint's order; none of them is ever shown checked
-const BRANCHES: ReadonlyArray<[SmartArtBranch, StringKey]> = [
-  ['standard', 'ribbonSmartArtBranchStandard'],
-  ['both', 'ribbonSmartArtBranchBoth'],
-  ['leftHanging', 'ribbonSmartArtBranchLeftHanging'],
-  ['rightHanging', 'ribbonSmartArtBranchRightHanging'],
+const BRANCHES: ReadonlyArray<[SmartArtBranch, StringKey, RowGlyphName]> = [
+  ['standard', 'ribbonSmartArtBranchStandard', 'branchStandard'],
+  ['both', 'ribbonSmartArtBranchBoth', 'branchBoth'],
+  ['leftHanging', 'ribbonSmartArtBranchLeftHanging', 'branchLeft'],
+  ['rightHanging', 'ribbonSmartArtBranchRightHanging', 'branchRight'],
 ]
 
 export function RibbonSmartArtTab({
@@ -222,13 +223,14 @@ export function RibbonSmartArtTab({
           <Og name="smartArtAddShape" size={BIG} />,
           t('ribbonSmartArtAddShape'),
           <div className="rb-menu">
-            {ADD_SHAPE.map(([payload, action, key]) => (
+            {ADD_SHAPE.map(([payload, action, key, glyph]) => (
               <button
                 key={payload}
                 disabled={!can(action)}
                 data-smartart-add={payload}
                 onClick={() => run('smartart-add-shape', payload)}
               >
+                <Mg name={glyph} />
                 {t(key)}
               </button>
             ))}
@@ -305,13 +307,14 @@ export function RibbonSmartArtTab({
             {insertDrop === 'saBranch' && (
               <div className="rb-drop" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="rb-menu" role="menu">
-                  {BRANCHES.map(([branch, key]) => (
+                  {BRANCHES.map(([branch, key, glyph]) => (
                     <button
                       key={branch}
                       role="menuitem"
                       data-smartart-branch={branch}
                       onClick={() => run('smartart-branch', branch)}
                     >
+                      <Mg name={glyph} />
                       {t(key)}
                     </button>
                   ))}
@@ -414,6 +417,10 @@ export function RibbonSmartArtTab({
               data-smartart-recolor=""
               onClick={() => run('smartart-recolor-pictures')}
             >
+              {/* as wide as the thumbnails above, so the names line up */}
+              <span className="rb-menu-glyph rb-menu-thumb" aria-hidden="true">
+                {rowGlyph('recolorPictures')}
+              </span>
               {t('ribbonSmartArtRecolorPictures')}
             </button>
           </div>,
@@ -465,12 +472,14 @@ export function RibbonSmartArtTab({
           t('ribbonSmartArtConvert'),
           <div className="rb-menu">
             <button data-smartart-convert="text" onClick={() => run('smartart-convert', 'text')}>
+              <Mg name="toText" />
               {t('ribbonSmartArtConvertToText')}
             </button>
             <button
               data-smartart-convert="shapes"
               onClick={() => run('smartart-convert', 'shapes')}
             >
+              <Mg name="toShapes" />
               {t('ribbonSmartArtConvertToShapes')}
             </button>
           </div>,

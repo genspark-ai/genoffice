@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const hu = {
-  windowTitle: 'Hangvezérlés (kísérleti)',
+  windowTitle: 'Hangvezérlés',
   takeoverBadge: 'A hangvezérlés dolgozik · Leállítás: Esc',
   takeoverPaused: 'Vár, amíg Ön az egeret vagy a billentyűzetet használja · Leállítás: Esc',
   micTurnOn: 'Mikrofon bekapcsolása',
@@ -15,11 +15,11 @@ export const hu = {
   micOffState: 'A mikrofon ki van kapcsolva — kattints az indításhoz',
   noDocument: 'Nincs megnyitott dokumentum',
   fastNotReady:
-    'A gyors modell nincs beállítva. Jelentkezz be a Gensparkba, vagy add meg a Beállítások \u203a Általános \u203a Hangvezérlési modellek alatt.',
+    'A gyors modell nincs beállítva. Jelentkezz be a Gensparkba, vagy add meg a Beállítások \u203a Hang \u203a Hangvezérlési modellek alatt.',
   asrNotReady:
-    'A beszédfelismerés nincs beállítva, ezért csak a begépelt parancsok működnek. Jelentkezz be a Gensparkba, vagy add meg a Beállítások \u203a Általános \u203a Hangvezérlési modellek alatt.',
+    'A beszédfelismerés nincs beállítva, ezért csak a begépelt parancsok működnek. Jelentkezz be a Gensparkba, vagy add meg a Beállítások \u203a Hang \u203a Hangvezérlési modellek alatt.',
   ttsNotReady:
-    'A hangos válaszok nincsenek beállítva, ezért a válaszok csak szövegként jelennek meg. Jelentkezz be a Gensparkba, vagy add meg a Beállítások \u203a Általános \u203a Hangvezérlési modellek alatt.',
+    'A hangos válaszok nincsenek beállítva, ezért a válaszok csak szövegként jelennek meg. Jelentkezz be a Gensparkba, vagy add meg a Beállítások \u203a Hang \u203a Hangvezérlési modellek alatt.',
   micDenied: 'A mikrofonhoz való hozzáférés megtagadva.',
   micMissing: 'Nem található mikrofon. Csatlakoztasson egyet, majd próbálja újra.',
   micBusy: 'A mikrofont nem sikerült megnyitni. Lehet, hogy egy másik alkalmazás használja.',
@@ -37,6 +37,7 @@ export const hu = {
   send: 'Küldés',
   stop: 'Aktuális feladat leállítása',
   clear: 'Beszélgetés törlése',
+  openSettings: 'A hangvezérlés beállításai',
   stopped: 'Leállítva.',
   done: 'Kész.',
   nothingDone: 'Semmi sem változott. Próbáld másképp megfogalmazni.',
@@ -92,4 +93,35 @@ export const hu = {
   notes: 'Megjegyzendők',
   notesHint:
     'Minden parancsnál érvényes: hogyan szólítsa Önt, milyen nyelven válaszoljon, mely alkalmazásokat kedveli. Mondja: „jegyezd meg…”, ha hanggal adna hozzá egy sort.',
+  ownVoice: 'Saját hangom',
+  ownVoiceDesc:
+    'Vedd fel magad, miközben felolvasod az alábbi szöveget, és a Genspark elkészíti belőle a saját hangodat a hangos válaszokhoz és a diák narrációjához.',
+  ownVoiceReady: 'A hangod készen áll a hangos válaszokhoz és a diák narrációjához.',
+  ownVoiceLost:
+    'A hangod már nem érhető el, ezért egyelőre az alapértelmezett hang szól. Kérjük, vedd fel újra.',
+  ownVoiceSignIn: 'Jelentkezz be a Gensparkba a saját hangod felvételéhez.',
+  ownVoiceUse: 'Válaszok a saját hangomon',
+  ownVoiceCurrent: 'Jelenlegi hang',
+  ownVoiceListen: 'Meghallgatás',
+  ownVoiceStopListening: 'Leállítás',
+  ownVoiceReplace: 'Újrafelvétel',
+  ownVoiceDelete: 'Törlés',
+  ownVoiceReadThis: 'Csendes helyen, a megszokott tempódban olvasd fel hangosan:',
+  ownVoiceScript:
+    'Sziasztok, nagyon örülök, hogy megismerhetlek titeket. Szeretek olvasni és sétálni, és szívesen kávézom, beszélgetek a barátaimmal. Ma szép az idő, süt a nap, és többen vannak az utcán, mint tegnap. Délután három órakor megbeszélésem lesz, utána pedig gyümölcsöt és tejet szeretnék venni a boltban. Legyen szép napotok. Viszlát legközelebb.',
+  ownVoiceNew: 'Új hang felvétele',
+  ownVoiceCost:
+    'Csak a saját hangodat használd. A hang elkészítése Genspark-krediteket használ fel.',
+  ownVoiceRecord: 'Felvétel indítása',
+  ownVoiceLanguage: 'Felolvasás nyelve',
+  ownVoiceRecording: 'Felvétel, {seconds} mp',
+  ownVoiceStop: 'Felvétel leállítása',
+  ownVoiceSample: 'A felvétel elkészült',
+  ownVoiceMaking: 'A hangod készül…',
+  ownVoiceAgain: 'Újrakezdés',
+  ownVoiceMake: 'Hangom elkészítése',
+  ownVoiceTooShort: 'A felvétel túl rövid. Legalább 10 másodperc szükséges.',
+  ownVoiceBadFile: 'Ezt a hanganyagot nem sikerült beolvasni.',
+  ownVoiceNoPreview: 'A hang most nem játszható le. Próbáld újra később.',
+  ownVoicePreviewText: 'Szia, ez az én hangom. Úgy hangzik, mint én?',
 } satisfies Record<keyof typeof zh, string>

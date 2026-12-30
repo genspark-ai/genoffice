@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseDocx } from '../src/parse'
 import { buildDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const INLINE_PIC =
   '<w:drawing><wp:inline><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="P"/>' +
@@ -24,7 +25,7 @@ describe('media data URLs', () => {
     }
     const asyncSpy = vi.spyOn(zipObjectProto, 'async')
     const doc = await parseDocx(bytes)
-    const urls = doc.blocks.map((b) => b.imageDataUrl).filter((u): u is string => !!u)
+    const urls = doc.blocks.map((b) => lonePictureOf(b)?.dataUrl).filter((u): u is string => !!u)
     expect(urls).toHaveLength(3)
     expect(urls[0]).toMatch(/^data:image\/png;base64,/)
     expect(new Set(urls).size).toBe(1)

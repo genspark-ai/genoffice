@@ -1,6 +1,8 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
-import { NodeSelection, type Transaction } from '@tiptap/pm/state'
+import type { Node as PmNode } from '@tiptap/pm/model'
+import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { ImageWrap, TextboxDisplay } from '@genoffice/docx-engine'
+import { pictureCanEnterLine, pictureParagraphAttrs, pictureRunAttrs } from './inline-drawing-run'
 import { selectedBoxIndex } from './selected-box'
 
 const EMU_PER_PX = 9525
@@ -117,6 +119,57 @@ function normalizedShapeWrap(wrap: string | null): ImageWrap | null | undefined 
   return undefined
 }
 
+const RASTER_SRC = /^data:image\/(?:png|jpeg|gif);base64,/
+
+/** a picture block put in this session: nothing of it is in the file, so a new picture in a line holds all of it */
+function newPictureRun(node: PmNode): Record<string, unknown> | null {
+  const a = node.attrs
+  if (a.docxIndex != null || !RASTER_SRC.test(String(a.imageDataUrl ?? ''))) return null
+  if (a.imageCrop || a.imageBorder || a.imageEffects || a.imageFillRect || a.imageMetafile)
+    return null
+  if (a.imageReplace || a.linkXml) return null
+  return {
+    dataUrl: a.imageDataUrl,
+    vector: a.imageVector ?? null,
+    widthPx: Number(a.imageWidthPx),
+    heightPx: Number(a.imageHeightPx),
+    altText: a.imageAlt ?? null,
+    link: a.imageLink ?? null,
+    hlink: a.imageHlink ?? null,
+    rotDeg: a.imageRotDeg ?? null,
+    flipH: !!a.imageFlipH,
+    flipV: !!a.imageFlipV,
+  }
+}
+
+/**
+ * In Line with Text on a floating picture block: the picture becomes a
+ * character of its own paragraph, which the block stood for, and stays
+ * selected. A picture from the file goes as its own drawing run and the
+ * paragraph keeps its style, alignment, indents, spacing and place in the
+ * file. Null for a block whose picture a run does not hold: it stays a block.
+ */
+function blockPictureInLine(state: EditorState, pos: number, node: PmNode): Transaction | null {
+  const a = node.attrs
+  const { docParagraph, docInlineImage } = state.schema.nodes
+  if (node.type.name !== 'docProtected' || a.blockType !== 'image' || !a.imageWrap) return null
+  if (!docParagraph || !docInlineImage || a.blockRevision || a.textboxes) return null
+  if (!Number(a.imageWidthPx) || !Number(a.imageHeightPx)) return null
+  const run = pictureCanEnterLine(node) ? pictureRunAttrs(a) : newPictureRun(node)
+  if (!run) return null
+  const paragraph = docParagraph.create(
+    {
+      docxIndex: a.docxIndex ?? null,
+      docxEpoch: a.docxIndex != null ? (a.docxEpoch ?? null) : null,
+      styleId: a.styleId ?? null,
+      ...pictureParagraphAttrs(a, !!a.pageBreakBefore),
+    },
+    docInlineImage.create(run),
+  )
+  const tr = state.tr.replaceWith(pos, pos + node.nodeSize, paragraph)
+  return tr.setSelection(NodeSelection.create(tr.doc, pos + 1))
+}
+
 /** Wrap Text on the selection: the shape's box model for a shape, the anchor attrs for an image. */
 export function setFloatingWrap(editor: Editor, wrap: string | null): void {
   const { state, view } = editor
@@ -147,6 +200,14 @@ export function setFloatingWrap(editor: Editor, wrap: string | null): void {
       imageWrap: mode ?? SHAPE_INLINE_WRAP,
     })
     return
+  }
+  if (wrap === null && sel instanceof NodeSelection) {
+    const inLine = blockPictureInLine(state, sel.from, sel.node)
+    if (inLine) {
+      view.dispatch(inLine)
+      view.focus()
+      return
+    }
   }
   // an inline image drops its floating-position attrs (the existing image behaviour)
   const cleared =

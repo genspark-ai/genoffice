@@ -34,6 +34,24 @@ export function narrationSpids(slide: Slide): number[] {
   return spids
 }
 
+/** The bytes of the slide's narration clip, when it has one embedded. */
+export function narrationAudio(
+  opened: OpenedPptx,
+  slideIndex: number,
+): { bytes: Uint8Array; ext: string } | null {
+  const slide = opened.deck.slides[slideIndex]
+  if (!slide) return null
+  const spids = new Set(narrationSpids(slide))
+  for (const el of slide.elements) {
+    if (!spids.has(elementSpid(el) ?? -1) || el.type !== 'picture') continue
+    const media = el.media
+    if (!media?.target || media.external) continue
+    const bytes = opened.archive.readBytes(media.target)
+    if (bytes) return { bytes, ext: media.target.split('.').pop()?.toLowerCase() ?? '' }
+  }
+  return null
+}
+
 /** Removes the slide's narration: its pictures, their timing and their media parts. */
 export function clearNarration(opened: OpenedPptx, slideIndex: number): number {
   const slide = opened.deck.slides[slideIndex]

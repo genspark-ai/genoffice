@@ -13,6 +13,7 @@ import './merge-ops'
 import './connector-ops'
 import './action-ops'
 import './properties-ops'
+import './narration-ops'
 export {
   patchAppContentsXml,
   readDeckContents,
@@ -21,6 +22,16 @@ export {
   type DeckProperties,
 } from './properties-ops'
 export { listSlideAnimations, type AnimationEntry } from './animation-ops'
+export {
+  narrationRefs,
+  narrationScriptOp,
+  readNarrationScript,
+  slideNarrationScript,
+  unvoiceNarrationScript,
+  NARRATION_TAIL_MS,
+  type NarrationScriptRef,
+  type NarrationSentenceRef,
+} from './narration-ops'
 export { equationLatex, equationRun } from '../equation-run'
 export { runTxn, type TxnRequest, type TxnResult, type OpFailure } from './executor'
 export { normalizeLengthUnits, parseLength } from './units'

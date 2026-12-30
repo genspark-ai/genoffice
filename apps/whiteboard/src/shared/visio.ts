@@ -7,6 +7,6 @@ export type VisioNoteKind = 'rotated' | 'pictures' | 'boxes' | 'truncated' | 'pa
 
 /** Something an import left out or drew differently, and how many times. */
 export interface VisioNote {
-  kind: VisioNoteKind
+  kind: VisioNoteKind | 'mindMap'
   count: number
 }

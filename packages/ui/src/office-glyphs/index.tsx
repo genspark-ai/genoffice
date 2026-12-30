@@ -2,6 +2,7 @@ import { WordGlyph, type Glyph } from '../word-glyph'
 import { BORDER_GLYPHS } from './borders'
 import { DESIGN_GLYPHS } from './design'
 import { LAYOUT_GLYPHS } from './layout'
+import { MENU_GLYPHS } from './menu'
 import { REVIEW_VIEW_DRAW_GLYPHS } from './review'
 import { SUITE_GLYPHS } from './suite'
 
@@ -24,6 +25,7 @@ const GLYPHS = {
   ...LAYOUT_GLYPHS,
   ...REVIEW_VIEW_DRAW_GLYPHS,
   ...SUITE_GLYPHS,
+  ...MENU_GLYPHS,
   ...BORDER_GLYPHS,
   // Convert: the dog-eared page with two blue arrows chasing each other round
   // its lower-right corner; the page stops short of them
@@ -210,15 +212,12 @@ const GLYPHS = {
       <>
         <path d="M4.5 5.5V3a2 2 0 0 1 4 0v2.5" />
         <path className="wd-f-paper" d="M6 3 10.5 7.5 6.5 11.5 2 7z" />
-        <path
-          className="wd-f-blue wd-s-blue"
-          d="M10.5 7.5c1.5.5 3 1.75 3 3a1.25 1.25 0 0 1-2.5 0z"
-        />
+        <path className="wd-f-blue wd-s-blue" d="M10.5 7c1.5.5 3 1.75 3 3a1.25 1.25 0 0 1-2.5 0z" />
         <rect
-          x="0"
-          y="12"
-          width="16"
-          height="4"
+          x="1"
+          y="13"
+          width="14"
+          height="3"
           style={
             accent
               ? { fill: accent, stroke: 'none' }
@@ -864,7 +863,8 @@ const GLYPHS = {
   },
 } satisfies Record<string, Glyph>
 
-export { BORDER_GLYPHS }
+export { BORDER_GLYPHS, MENU_GLYPHS }
+export type { MenuGlyphName } from './menu'
 
 export type OfficeGlyphName = keyof typeof GLYPHS
 

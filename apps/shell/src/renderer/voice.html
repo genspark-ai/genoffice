@@ -227,9 +227,15 @@
         background: var(--hover);
         color: var(--text);
       }
+      #settings {
+        flex: none;
+        margin-inline-start: auto;
+        padding: 6px 8px;
+      }
       #attach {
         padding: 6px 8px;
       }
+      #settings svg,
       #attach svg {
         display: block;
         stroke: currentColor;
@@ -280,6 +286,14 @@
         <div id="state"></div>
         <div id="doc"></div>
       </div>
+      <button class="plain" type="button" id="settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.4-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"
+          />
+        </svg>
+      </button>
     </header>
     <select id="device" hidden></select>
     <div id="meter"><div id="level"></div></div>

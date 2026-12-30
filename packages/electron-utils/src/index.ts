@@ -15,6 +15,7 @@ export {
   suggestImageFileName,
   type SaveImageResult,
 } from './save-image'
+export { reportUsage, setUsageReporter } from './usage-events'
 export {
   aboutMenuItem,
   appMenuLabels,
@@ -23,7 +24,9 @@ export {
   editMenuTemplate,
   helpMenuTemplate,
   hasSettingsInvoker,
+  openSettings,
   setSettingsInvoker,
+  type SettingsSection,
   setUpdateCheckInvoker,
   settingsMenuItem,
   toggleDevToolsItem,
@@ -174,6 +177,7 @@ export {
   type RendererHost,
 } from './renderer-scheme'
 export { installRendererProtocol, registerRendererScheme } from './renderer-protocol'
+export { paintThemeSurfaceWhileLoading, themeSurface } from './view-background'
 export {
   atomicCopyFile,
   atomicWriteFile,

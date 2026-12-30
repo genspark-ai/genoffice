@@ -4,6 +4,7 @@ import { compareDocuments, parseDocx, saveDocx } from '../src/index'
 import { dropDoctype } from '../src/parse-package'
 import { MAX_BODY_ELEMENTS } from '../src/scan'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 /** overwrite the declared uncompressed size of every central-directory record */
 function patchCentralSizes(bytes: Uint8Array, size: number): Uint8Array {
@@ -110,8 +111,7 @@ describe('DOCTYPE prologue in a relationships part', () => {
     expect(poisoned).toContain('<!DOCTYPE')
     zip.file('word/_rels/document.xml.rels', poisoned)
     const doc = await parseDocx(await zip.generateAsync({ type: 'uint8array' }))
-    expect(doc.blocks[0].type).toBe('image')
-    expect(doc.blocks[0].imageDataUrl).toMatch(/^data:image\/png;base64,/)
+    expect(lonePictureOf(doc.blocks[0])?.dataUrl).toMatch(/^data:image\/png;base64,/)
     expect(doc.blocks[1].runs?.[0]?.text).toBe('hello')
   })
 })

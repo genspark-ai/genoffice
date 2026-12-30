@@ -150,4 +150,18 @@ describe('genoffice capabilities', () => {
       fallback: 'keyless',
     })
   })
+
+  it('reports selected Gen Search as web search with no image search fallback', async () => {
+    const settings = settingsFile(tempDir(), {
+      search: {
+        provider: 'gensearch',
+        providers: { gensearch: { apiKey: '', baseUrl: 'http://127.0.0.1:8199' } },
+      },
+    })
+    const r = await run(['capabilities', '--json'], {
+      env: { ...process.env, GENOFFICE_AI_SETTINGS: settings },
+    })
+    expect(r.json().detail.search).toEqual({ available: true, via: 'gensearch' })
+    expect(r.json().detail.image_search).toEqual({ available: false, via: null })
+  })
 })

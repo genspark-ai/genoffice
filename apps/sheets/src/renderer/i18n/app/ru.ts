@@ -715,8 +715,6 @@ export const ru = {
   appVisualHintEdit:
     'Перетаскивайте для перемещения · маркеры для изменения размера · двойной щелчок для редактирования',
   appVisualHint: 'Перетаскивайте для перемещения · маркеры для изменения размера',
-  appVisualHintImage:
-    'Перетаскивайте для перемещения · маркеры для изменения размера · двойной щелчок для просмотра',
   appDeleteVisualTitle: 'Удалить этот объект',
   appDrawingObject: 'Графический объект',
   appImageLoadFailed: 'Не удаётся загрузить изображение.',
@@ -1445,7 +1443,7 @@ export const ru = {
   appTableStyleLight1: 'Светлый 1 (серый)',
   appTableStyleLight9: 'Светлый 9 (синий)',
   appTableStyleMedium2: 'Средний 2 (синий)',
-  appTableStyleMedium4: 'Средний 4 (оранжевый)',
+  appTableStyleMedium3: 'Средний 3 (оранжевый)',
   appTableStyleMedium7: 'Средний 7 (зелёный)',
   appTableStyleDark2: 'Тёмный 2 (тёмно-синий)',
   appCellStyles: 'Стили ячеек',

@@ -564,12 +564,8 @@ export function DesignTab({
               data-tip={t('ribbonPageColorTip')}
               onClick={() => toggleDropdown(setDropdown, 'pagecolor')}
             >
-              <span className="rb-big-icon rb-big-icon-colored">
-                <WordIcon name="designPageColor" />
-                <span
-                  className="rb-color-bar"
-                  style={{ background: pageColor ? `#${pageColor}` : '#fff' }}
-                />
+              <span className="rb-big-icon">
+                <WordIcon name="designPageColor" accent={pageColor ? `#${pageColor}` : undefined} />
                 <IconCaret />
               </span>
               <span>{t('ribbonPageColor')}</span>

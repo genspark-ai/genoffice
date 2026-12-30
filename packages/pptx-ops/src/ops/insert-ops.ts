@@ -41,6 +41,7 @@ import {
   setModel3dView,
   setDiagramItems,
   setShowNarration,
+  setSlideAdvanceTime,
   smartArtItemsFromParagraphs,
   type NewChartKind,
   type NewChartOptions,
@@ -65,6 +66,7 @@ import {
   type OpContext,
   type OpRecord,
 } from './registry'
+import { unvoiceNarrationScript } from './narration-ops'
 
 function reqRect(op: Op): { x: number; y: number; cx: number; cy: number } {
   const b = op.offset as { x?: unknown; y?: unknown; cx?: unknown; cy?: unknown } | undefined
@@ -737,7 +739,9 @@ register({
     requireFinite(op.durationMs, 'addNarration', 'durationMs')
   },
   apply(op, ctx): OpRecord {
-    const { index } = resolveSlide(ctx, op)
+    const { index, slide } = resolveSlide(ctx, op)
+    // the advance time a voiced script set was the length of the audio this one replaces
+    if (unvoiceNarrationScript(ctx.opened, index)) setSlideAdvanceTime(slide, null)
     const added = addNarration(ctx.opened, index, {
       bytes: reqBytes(op),
       ext: String(op.ext),
@@ -755,7 +759,10 @@ register({
     resolveSlide(ctx, op)
   },
   apply(op, ctx): OpRecord {
-    clearNarration(ctx.opened, resolveSlide(ctx, op).index)
+    const { index, slide } = resolveSlide(ctx, op)
+    // the advance time a voiced script set goes with its audio
+    if (unvoiceNarrationScript(ctx.opened, index)) setSlideAdvanceTime(slide, null)
+    clearNarration(ctx.opened, index)
     return { op }
   },
 })

@@ -222,7 +222,7 @@ export interface PictureInput {
   label?: string
 }
 
-/** The protected image block for a new picture: inline, or anchored when `float` is given. */
+/** A new picture: a paragraph holding it in the line, or a floating block when `float` is given. */
 export function pictureNode(
   input: PictureInput,
 ): { node: JSONContent; widthPx: number; heightPx: number } | { error: string } {
@@ -249,6 +249,26 @@ export function pictureNode(
   }
   widthPx = Math.max(1, widthPx)
   heightPx = Math.max(1, heightPx)
+  // in the line of text a picture is a character of a paragraph of its own
+  if (!input.float)
+    return {
+      node: {
+        type: 'docParagraph',
+        content: [
+          {
+            type: 'docInlineImage',
+            attrs: {
+              dataUrl: `data:${input.mime};base64,${input.base64}`,
+              widthPx,
+              heightPx,
+              ...(input.altText ? { altText: input.altText } : {}),
+            },
+          },
+        ],
+      },
+      widthPx,
+      heightPx,
+    }
   const genImage: NewImage = {
     base64: input.base64,
     mime: input.mime,
@@ -264,19 +284,17 @@ export function pictureNode(
     imageWidthPx: widthPx,
     imageHeightPx: heightPx,
   }
-  if (input.float) {
-    const { anchor, xEmu, yEmu, wrap } = input.float
-    genImage.wrap = WRAP_TO_IMAGE[wrap]
-    genImage.posOffsetEmu = {
-      x: xEmu,
-      y: yEmu,
-      ...(anchor === 'paragraph' ? {} : { relativeTo: anchor }),
-    }
-    attrs.imageWrap = genImage.wrap
-    attrs.imageOffsetXEmu = xEmu
-    attrs.imageOffsetYEmu = yEmu
-    if (anchor !== 'paragraph') attrs.imageRelV = anchor
+  const { anchor, xEmu, yEmu, wrap } = input.float
+  genImage.wrap = WRAP_TO_IMAGE[wrap]
+  genImage.posOffsetEmu = {
+    x: xEmu,
+    y: yEmu,
+    ...(anchor === 'paragraph' ? {} : { relativeTo: anchor }),
   }
+  attrs.imageWrap = genImage.wrap
+  attrs.imageOffsetXEmu = xEmu
+  attrs.imageOffsetYEmu = yEmu
+  if (anchor !== 'paragraph') attrs.imageRelV = anchor
   attrs.genImage = genImage
   return { node: { type: 'docProtected', attrs }, widthPx, heightPx }
 }

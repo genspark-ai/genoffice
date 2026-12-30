@@ -197,7 +197,12 @@ import type { SaveAsExportFormat } from '../shared/save-as-format'
 import { showToast } from './components/toast-bus'
 import { buildStandaloneHtml } from './html-export'
 import { canvasColumnMode, readModeColumnFlow } from './pagination-sections'
-import { aiPanelInitiallyOpen, shortFileError } from '@genoffice/ui'
+import {
+  aiPanelInitiallyOpen,
+  isWriteRefused,
+  SAVE_REFUSED_LABELS,
+  shortFileError,
+} from '@genoffice/ui'
 
 /** An export waiting for the pagination preview to mount; resolve settles the caller's exportPdf promise. */
 export type PendingPdfExport = {
@@ -1742,6 +1747,24 @@ export function dialogNameFor(
   return proposed ?? derived ?? current
 }
 
+let refusedSave = false
+
+/** Whether the last save to fail since the last call was refused by the file or its folder. */
+export function takeRefusedSave(): boolean {
+  const refused = refusedSave
+  refusedSave = false
+  return refused
+}
+
+/** A refused write says what to do next; any other failure keeps its code. */
+const saveFailedText = (error: unknown): string => {
+  // the last failure decides: one that was not a refusal clears an earlier one
+  refusedSave = isWriteRefused(error)
+  return refusedSave
+    ? SAVE_REFUSED_LABELS[getLang()]
+    : t('appSaveFailed', { error: shortFileError(error) })
+}
+
 export function save(
   ctx: FileActionContext,
   saveAs: boolean,
@@ -1917,9 +1940,9 @@ async function saveOnce(
       )
       if (!result.ok) {
         console.error('[docs] save failed', result.error)
-        const detail = shortFileError(result.error ?? '')
-        ctx.setStatus(t('appSaveFailed', { error: detail }))
-        showToast(t('appSaveFailed', { error: detail }), 'error')
+        const failed = saveFailedText(result.error ?? '')
+        ctx.setStatus(failed)
+        showToast(failed, 'error')
         explicitTarget.onError?.(result.error ?? '')
         return false
       }
@@ -1961,9 +1984,9 @@ async function saveOnce(
           exportRequest.target = { format: exportAs, path: result.path }
         } else if (result.error) {
           console.error('[docs] save failed', result.error)
-          const detail = shortFileError(result.error)
-          ctx.setStatus(t('appSaveFailed', { error: detail }))
-          if (!auto) showToast(t('appSaveFailed', { error: detail }), 'error')
+          const failed = saveFailedText(result.error)
+          ctx.setStatus(failed)
+          if (!auto) showToast(failed, 'error')
         }
         return false
       }
@@ -1977,9 +2000,9 @@ async function saveOnce(
         // deferred to a manual save) — stay dirty, no second dialog/error banner
         if (result.reason !== 'external-modified') {
           console.error('[docs] save failed', result.error)
-          const detail = shortFileError(result.error ?? '')
-          ctx.setStatus(t('appSaveFailed', { error: detail }))
-          if (!auto) showToast(t('appSaveFailed', { error: detail }), 'error')
+          const failed = saveFailedText(result.error ?? '')
+          ctx.setStatus(failed)
+          if (!auto) showToast(failed, 'error')
         }
         return false
       }
@@ -2226,9 +2249,9 @@ async function saveOnce(
       else ctx.setDoc((prev) => (prev ? { ...prev, parsed: to } : prev))
     }
     console.error('[docs] save failed', err)
-    const detail = shortFileError(err)
-    ctx.setStatus(t('appSaveFailed', { error: detail }))
-    if (!auto) showToast(t('appSaveFailed', { error: detail }), 'error')
+    const failed = saveFailedText(err)
+    ctx.setStatus(failed)
+    if (!auto) showToast(failed, 'error')
     return false
   } finally {
     ctx.saveInFlightRef.current = false

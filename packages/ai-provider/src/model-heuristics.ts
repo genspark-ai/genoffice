@@ -70,3 +70,10 @@ export function modelLacksVision(model: string): boolean {
 export function modelEchoesReasoning(model: string): boolean {
   return /(^|\/)(minimax-m|deep-?seek-(v4|flash)|hy-?[34]([^\w]|$))/i.test(model)
 }
+
+/** An endpoint's error that says it takes no images, whatever its metadata promised. */
+export function isUnsupportedImageInputError(error: string): boolean {
+  return /(?:does not support|doesn't support|unsupported).{0,40}(?:image|vision)|(?:image|vision).{0,40}(?:not supported|unsupported)/i.test(
+    error,
+  )
+}

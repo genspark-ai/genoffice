@@ -700,8 +700,6 @@ export const hi = {
   appVisualHintEdit:
     'स्थानांतरित करने के लिए खींचें · आकार बदलने के लिए हैंडल · संपादित करने के लिए दो बार क्लिक करें',
   appVisualHint: 'स्थानांतरित करने के लिए खींचें · आकार बदलने के लिए हैंडल',
-  appVisualHintImage:
-    'स्थानांतरित करने के लिए खींचें · आकार बदलने के लिए हैंडल · देखने के लिए दो बार क्लिक करें',
   appDeleteVisualTitle: 'यह ऑब्जेक्ट हटाएँ',
   appDrawingObject: 'आरेखण ऑब्जेक्ट',
   appImageLoadFailed: 'छवि लोड नहीं की जा सकी।',
@@ -1429,7 +1427,7 @@ export const hi = {
   appTableStyleLight1: 'हल्का 1 (धूसर)',
   appTableStyleLight9: 'हल्का 9 (नीला)',
   appTableStyleMedium2: 'मध्यम 2 (नीला)',
-  appTableStyleMedium4: 'मध्यम 4 (नारंगी)',
+  appTableStyleMedium3: 'मध्यम 3 (नारंगी)',
   appTableStyleMedium7: 'मध्यम 7 (हरा)',
   appTableStyleDark2: 'गहरा 2 (गहरा नीला)',
   appCellStyles: 'सेल शैलियाँ',

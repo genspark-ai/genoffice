@@ -73,7 +73,7 @@ describe('pictureFilterCss', () => {
         '<a:blip r:embed="rId10"><a:lum bright="40000" contrast="40000"/></a:blip>',
       ),
     )
-    const img = editor.view.dom.querySelector('img.doc-protected-img') as HTMLElement
+    const img = editor.view.dom.querySelector('img.doc-inline-img') as HTMLElement
     expect(img.style.filter).toMatch(/^contrast\([\d.]+\) brightness\([\d.]+\)$/)
     editor.destroy()
   })

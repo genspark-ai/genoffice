@@ -699,8 +699,6 @@ export const id = {
   appVisualHintEdit:
     'Seret untuk memindahkan · pegangan untuk mengubah ukuran · klik dua kali untuk mengedit',
   appVisualHint: 'Seret untuk memindahkan · pegangan untuk mengubah ukuran',
-  appVisualHintImage:
-    'Seret untuk memindahkan · pegangan untuk mengubah ukuran · klik dua kali untuk melihat',
   appDeleteVisualTitle: 'Hapus objek ini',
   appDrawingObject: 'Objek gambar',
   appImageLoadFailed: 'Tidak dapat memuat gambar.',
@@ -1429,7 +1427,7 @@ export const id = {
   appTableStyleLight1: 'Terang 1 (abu-abu)',
   appTableStyleLight9: 'Terang 9 (biru)',
   appTableStyleMedium2: 'Sedang 2 (biru)',
-  appTableStyleMedium4: 'Sedang 4 (oranye)',
+  appTableStyleMedium3: 'Sedang 3 (oranye)',
   appTableStyleMedium7: 'Sedang 7 (hijau)',
   appTableStyleDark2: 'Gelap 2 (biru dongker)',
   appCellStyles: 'Gaya Sel',

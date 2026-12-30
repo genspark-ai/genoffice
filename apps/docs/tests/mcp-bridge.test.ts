@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import {
-  insertPictureAtSelection,
-  settleCaretAfterPicture,
-} from '../src/renderer/editor/insert-picture'
+import { insertPictureAtSelection } from '../src/renderer/editor/insert-picture'
 import { installMcpBridge, type McpBridgeDeps } from '../src/renderer/mcp-bridge'
 import type { FileActionContext } from '../src/renderer/file-actions'
 import type { McpCommandMessage, McpCommandResult } from '../src/shared/ipc'
@@ -172,7 +169,6 @@ describe('MCP bridge insert_picture_at_selection', () => {
       heightPx: 200,
       label: 'Picture',
     })
-    settleCaretAfterPicture(editor)
     return true
   }
   const blockTypes = (editor: Editor): string[] => {
@@ -188,11 +184,18 @@ describe('MCP bridge insert_picture_at_selection', () => {
     try {
       const result = await send('insert_picture_at_selection', { dataUrl })
       expect(result.ok).toBe(true)
-      expect(blockTypes(editor)).toEqual(['docParagraph', 'docProtected', 'docParagraph'])
-      expect(editor.state.doc.child(1).attrs.imageDataUrl).toBe(dataUrl)
+      expect(blockTypes(editor)).toEqual(['docParagraph', 'docParagraph'])
+      const first = editor.state.doc.child(0)
+      expect(first.textContent).toBe('Before')
+      expect(first.lastChild?.type.name).toBe('docInlineImage')
+      expect(first.lastChild?.attrs.dataUrl).toBe(dataUrl)
+      const { selection } = editor.state
+      expect(selection.empty).toBe(true)
+      expect(selection.from).toBe(first.nodeSize - 1)
 
       editor.commands.undo()
       expect(blockTypes(editor)).toEqual(['docParagraph', 'docParagraph'])
+      expect(editor.state.doc.child(0).childCount).toBe(1)
       expect(editor.state.doc.textContent).toBe('BeforeAfter')
     } finally {
       uninstall()

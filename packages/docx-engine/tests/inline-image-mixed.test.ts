@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { generateParagraphXml, parseDocx, saveDocx, type GenerateContext } from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const INLINE_IMAGE_RUN =
   '<w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/>' +
@@ -30,42 +31,67 @@ describe('text + inline image mixed paragraphs', () => {
     expect(imageRun?.image?.widthPx).toBe(96)
   })
 
-  it('a leading page-break run on a picture-only paragraph becomes pageBreakBefore', async () => {
+  it('a leading page-break run on a picture-only paragraph stays the break ahead of the picture', async () => {
     const bodyXml = `<w:p><w:r><w:br w:type="page"/></w:r>${INLINE_IMAGE_RUN}</w:p>`
     const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
-    expect(doc.blocks[0].type).toBe('image')
-    expect(doc.blocks[0].format?.pageBreakBefore).toBe(true)
+    expect(doc.blocks[0].type).toBe('paragraph')
+    expect(doc.blocks[0].runs!.map((r) => r.text)).toEqual(['\f', ''])
+    expect(lonePictureOf(doc.blocks[0])?.widthPx).toBe(96)
   })
 
-  it('preserves a single-quoted leading page break on a protected image through save', async () => {
+  it('preserves a single-quoted leading page break ahead of a picture through save', async () => {
     const bodyXml = `<w:p><w:r><w:br w:type='page'/></w:r>${INLINE_IMAGE_RUN}</w:p>`
     const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
     const block = doc.blocks[0]
-    expect(block.type).toBe('image')
-    expect(block.format?.pageBreakBefore).toBe(true)
+    expect(block.runs!.map((r) => r.text)).toEqual(['\f', ''])
+    expect(lonePictureOf(block)).toBeDefined()
 
     const saved = await saveDocx(doc, [{ kind: 'original', docxIndex: block.docxIndex! }])
     const reopened = await parseDocx(saved)
-    expect(reopened.blocks[0].format?.pageBreakBefore).toBe(true)
+    expect(reopened.blocks[0].runs!.map((r) => r.text)).toEqual(['\f', ''])
+    expect(lonePictureOf(reopened.blocks[0])).toBeDefined()
   })
 
   it('matches breaks with extra attributes or another attribute order', async () => {
     const bodyXml = `<w:p><w:r><w:br w:clear="none" w:type="page"/></w:r>${INLINE_IMAGE_RUN}</w:p>`
     const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
-    expect(doc.blocks[0].format?.pageBreakBefore).toBe(true)
+    expect(doc.blocks[0].runs!.map((r) => r.text)).toEqual(['\f', ''])
+    expect(lonePictureOf(doc.blocks[0])).toBeDefined()
   })
 
-  it('a page-break run after the picture does not set pageBreakBefore', async () => {
+  it('a page-break run after the picture stays after it', async () => {
     const bodyXml = `<w:p>${INLINE_IMAGE_RUN}<w:r><w:br w:type="page"/></w:r></w:p>`
     const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
-    expect(doc.blocks[0].type).toBe('image')
+    expect(doc.blocks[0].type).toBe('paragraph')
+    expect(doc.blocks[0].runs!.map((r) => r.text)).toEqual(['', '\f'])
     expect(doc.blocks[0].format?.pageBreakBefore).toBeUndefined()
   })
 
-  it('a picture-only paragraph is still an image block', async () => {
+  it('a picture alone in its line is the one run of its paragraph', async () => {
     const doc = await parseDocx(await buildDocx({ bodyXml: IMAGE_PARAGRAPH_XML, withImage: true }))
+    expect(doc.blocks[0].type).toBe('paragraph')
+    expect(doc.blocks[0].runs).toHaveLength(1)
+    expect(doc.blocks[0].runs![0].image?.dataUrl).toMatch(/^data:image\/png;base64,/)
+  })
+
+  it('a lone picture no run of the paragraph carries is not dropped', async () => {
+    // runs wrapped at paragraph level are not read as runs: the picture stays a picture block
+    const wrapped =
+      '<w:p><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+      `<mc:Choice Requires="wps">${INLINE_IMAGE_RUN}</mc:Choice>` +
+      '<mc:Fallback><w:r><w:t></w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: wrapped, withImage: true }))
     expect(doc.blocks[0].type).toBe('image')
     expect(doc.blocks[0].imageDataUrl).toMatch(/^data:image\/png;base64,/)
+    // a VML picture whose part is missing keeps its placeholder instead of an empty line
+    const vml = (rId: string) =>
+      '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:96pt;height:48pt">' +
+      `<v:imagedata r:id="${rId}"/></v:shape></w:pict></w:r></w:p>`
+    const read = await parseDocx(
+      await buildDocx({ bodyXml: vml('rId10') + vml('rId404'), withImage: true }),
+    )
+    expect(lonePictureOf(read.blocks[0])).toMatchObject({ widthPx: 128, heightPx: 64 })
+    expect(read.blocks[1].type).toBe('passthrough')
   })
 
   it('an anchored picture sharing the paragraph with text keeps the text', async () => {
@@ -164,11 +190,14 @@ describe('rotated run pictures', () => {
 })
 
 describe('picture-only paragraph with a trailing page break', () => {
-  it('keeps the break as a pageBreak display under the image', async () => {
+  it('keeps the break as the run after the picture', async () => {
     const bodyXml = `<w:p>${INLINE_IMAGE_RUN}<w:r><w:br w:type="page"/></w:r></w:p>`
     const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
-    expect(doc.blocks[0].type).toBe('image')
+    expect(doc.blocks[0].type).toBe('paragraph')
     expect(doc.blocks[0].format?.pageBreakBefore).toBeUndefined()
-    expect(doc.blocks[0].fieldDisplay).toEqual({ kind: 'pageBreak' })
+    expect(doc.blocks[0].runs!.map((r) => (r.image ? 'picture' : r.text))).toEqual([
+      'picture',
+      '\f',
+    ])
   })
 })

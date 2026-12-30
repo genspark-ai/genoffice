@@ -1,0 +1,5 @@
+- The picture should change as the talk moves: on a slide with several things to talk about, link most sentences, so that something comes in or is pointed at every sentence or two rather than the slide standing still.
+- Talk about a list point by point, each point linked by its `paragraph` with `appear`, in the order the points are said; do not bring the whole list in with one sentence and then talk over it.
+- Follow the order a viewer reads the slide in: what appears first is what is said first.
+- A chart, a picture or a table gets a sentence of its own, linked to it, saying what to see in it.
+- A cover, a section title or a closing slide has nothing to bring in: one or two unlinked sentences, or its title with `highlight`.

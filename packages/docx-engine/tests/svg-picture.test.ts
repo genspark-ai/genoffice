@@ -15,6 +15,7 @@ import {
   type NewImage,
 } from '../src/index'
 import { buildDocx, TINY_PNG_BASE64 } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>'
@@ -89,8 +90,9 @@ describe('a picture with an SVG original', () => {
   it('reads back as the picture, shown from its bitmap, and saves again unchanged', async () => {
     const first = await saveImages([icon()])
     const parsed = await parseDocx(first)
-    const picture = parsed.blocks.find((b) => b.type === 'image')
-    expect(picture?.imageDataUrl).toBe(`data:image/png;base64,${TINY_PNG_BASE64}`)
+    const picture = lonePictureOf(parsed.blocks[1])
+    expect(picture?.dataUrl).toBe(`data:image/png;base64,${TINY_PNG_BASE64}`)
+    expect(picture?.vectorUrl).toBe(`data:image/svg+xml;base64,${SVG_BASE64}`)
     const again = await open(
       await saveDocx(
         parsed,

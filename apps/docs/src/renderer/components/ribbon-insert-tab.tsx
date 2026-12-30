@@ -16,12 +16,21 @@ import { COVER_PRESETS, coverPageRange, type CoverPreset } from '../editor/cover
 import { useI18n, type StringKey } from '../i18n/locale'
 import { isPlanned, type ActionCommandId } from '../../shared/commands'
 import { NONE } from '../commands/menu-commands'
-import { RbCommand, useCommandGreyed, useRibbonCommand, useRunCommand } from './ribbon-command'
+import {
+  RbCommand,
+  RbMenuCommand,
+  useCommandGreyed,
+  useRibbonCommand,
+  useRunCommand,
+} from './ribbon-command'
 import { useModalKeys } from './modal-keys'
 export { LinkInsertModal } from './LinkDialog'
 import { IconCaret } from './icons'
+import { HfDesignGallery } from './hf-design-gallery'
 import { WordIcon, type WordIconName } from './word-icons'
+import { PageNumberMenu, type PageNumberAction } from './ribbon-page-number-menu'
 import { ChartThumb } from './chart-thumbs'
+import { dropCapValueOf, type DropCapPosition } from './DropCapDialog'
 
 /** icon size for the big icon-over-label ribbon buttons (slides ribbon parity) */
 import {
@@ -49,6 +58,28 @@ const CHART_FAMILIES: Array<{ icon: WordIconName; label: StringKey; types: Chart
     icon: 'chartWaterfall',
     label: 'ribbonChartWaterfall',
     types: ['waterfall', 'funnel', 'stock', 'surface', 'radar'],
+  },
+]
+
+/** The Drop Cap menu, in its order */
+const DROP_CAPS: ReadonlyArray<{
+  position: DropCapPosition
+  icon: WordIconName
+  label: StringKey
+  tip: StringKey
+}> = [
+  { position: 'none', icon: 'dropCapNone', label: 'ribbonNone', tip: 'ribbonDropCapNoneDesc' },
+  {
+    position: 'drop',
+    icon: 'dropCapDropped',
+    label: 'ribbonDropCapDropped',
+    tip: 'ribbonDropCapDroppedDesc',
+  },
+  {
+    position: 'margin',
+    icon: 'dropCapMargin',
+    label: 'ribbonDropCapMargin',
+    tip: 'ribbonDropCapMarginDesc',
   },
 ]
 
@@ -228,6 +259,12 @@ export function InsertTab({
     runCommand(id, payload)
     setDropdown(() => null)
   }
+  const pickPageNumber = (action: PageNumberAction) => {
+    if (action.type === 'pageNumber') pick('page-number', `${action.kind},${action.align}`)
+    else if (action.type === 'pageNumberHere') pick('insert-field', 'PAGE')
+    else if (action.type === 'pageNumberFormat') pick('page-number-format')
+    else if (action.type === 'removePageNumbers') pick('page-number-remove')
+  }
 
   return (
     <>
@@ -327,6 +364,7 @@ export function InsertTab({
                     runCommand('insert-table')
                   }}
                 >
+                  <WordIcon name="table" size={16} />
                   {t('ribbonTableInsertDialog')}
                 </button>
                 <button
@@ -337,6 +375,7 @@ export function InsertTab({
                     convertText.run()
                   }}
                 >
+                  <WordIcon name="textToTable" />
                   {t('ribbonConvertTextToTableTitle')}…
                 </button>
               </div>
@@ -503,11 +542,17 @@ export function InsertTab({
               <span>{t('ribbonHeader')}</span>
             </button>
             {dropdown === 'header' && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
+                <HfDesignGallery
+                  kind="header"
+                  onPick={(id) => pick('header-footer-design', `header,${id}`)}
+                />
                 <button onClick={() => pick('edit-header-footer', 'header')}>
+                  <WordIcon name="headerEdit" />
                   {t('ribbonHfEditHeader')}
                 </button>
                 <button onClick={() => pick('remove-header-footer', 'header')}>
+                  <WordIcon name="headerRemove" />
                   {t('ribbonHfRemoveHeader')}
                 </button>
               </div>
@@ -527,11 +572,17 @@ export function InsertTab({
               <span>{t('ribbonFooter')}</span>
             </button>
             {dropdown === 'footer' && (
-              <div data-rb-panel="" className="layout-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu">
+                <HfDesignGallery
+                  kind="footer"
+                  onPick={(id) => pick('header-footer-design', `footer,${id}`)}
+                />
                 <button onClick={() => pick('edit-header-footer', 'footer')}>
+                  <WordIcon name="footerEdit" />
                   {t('ribbonHfEditFooter')}
                 </button>
                 <button onClick={() => pick('remove-header-footer', 'footer')}>
+                  <WordIcon name="footerRemove" />
                   {t('ribbonHfRemoveFooter')}
                 </button>
               </div>
@@ -550,26 +601,7 @@ export function InsertTab({
               </span>
               <span>{t('ribbonPageNumber')}</span>
             </button>
-            {dropdown === 'pagenum' && (
-              <div data-rb-panel="" className="layout-menu">
-                {(
-                  [
-                    [t('ribbonPnTopLeft'), 'header', 'left'],
-                    [t('ribbonPnTopCenter'), 'header', 'center'],
-                    [t('ribbonPnTopRight'), 'header', 'right'],
-                    [t('ribbonPnBottomLeft'), 'footer', 'left'],
-                    [t('ribbonPnBottomCenter'), 'footer', 'center'],
-                    [t('ribbonPnBottomRight'), 'footer', 'right'],
-                  ] as Array<[string, 'header' | 'footer', 'left' | 'center' | 'right']>
-                ).map(([label, kind, align]) => (
-                  <button key={label} onClick={() => pick('page-number', `${kind},${align}`)}>
-                    {label}
-                  </button>
-                ))}
-                <button onClick={() => pick('page-number-format')}>{t('ribbonPnFormat')}</button>
-                <button onClick={() => pick('page-number-remove')}>{t('ribbonPnRemove')}</button>
-              </div>
-            )}
+            {dropdown === 'pagenum' && <PageNumberMenu pick={pickPageNumber} />}
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHeaderFooter')}</div>
@@ -594,14 +626,17 @@ export function InsertTab({
               <span>{t('ribbonTextBox')}</span>
             </button>
             {dropdown === 'textBox' && (
-              <div data-rb-panel="" className="layout-menu rb-textbox-menu">
+              <div data-rb-panel="" className="layout-menu rb-icon-menu rb-textbox-menu">
                 <button onClick={() => pick('insert-text-box', 'draw')}>
+                  <WordIcon name="textBoxDraw" />
                   {t('ribbonTextBoxDraw')}
                 </button>
                 <button onClick={() => pick('insert-vertical-text-box')}>
+                  <WordIcon name="textBoxVertical" />
                   {t('ribbonTextBoxDrawVertical')}
                 </button>
                 <button onClick={() => pick('insert-text-box', 'simple')}>
+                  <WordIcon name="textBoxSimple" />
                   {t('ribbonTextBoxSimple')}
                 </button>
               </div>
@@ -657,32 +692,28 @@ export function InsertTab({
               <span>{t('ribbonDropCap')}</span>
             </button>
             {dropdown === 'dropCap' && (
-              <div data-rb-panel="" className="dropcap-menu">
-                {(
-                  [
-                    { val: null, label: t('ribbonNone'), desc: t('ribbonDropCapNoneDesc') },
-                    {
-                      val: 'drop',
-                      label: t('ribbonDropCapDropped'),
-                      desc: t('ribbonDropCapDroppedDesc'),
-                    },
-                    {
-                      val: 'margin',
-                      label: t('ribbonDropCapMargin'),
-                      desc: t('ribbonDropCapMarginDesc'),
-                    },
-                  ] as const
-                ).map((opt) => (
+              <div data-rb-panel="" className="layout-menu rb-icon-menu dropcap-menu">
+                {DROP_CAPS.map(({ position, icon, label, tip }) => (
                   <button
-                    key={opt.label}
-                    className="dropcap-option"
-                    data-tip={opt.desc}
-                    onClick={() => pick('drop-cap', opt.val ?? NONE)}
+                    key={position}
+                    className={
+                      dropCapValueOf(editor.getAttributes('docParagraph').dropCap).position ===
+                      position
+                        ? 'active'
+                        : ''
+                    }
+                    data-tip={t(tip)}
+                    onClick={() => pick('drop-cap', position === 'none' ? NONE : position)}
                   >
-                    <span className="dropcap-preview">{opt.val ? 'A' : '—'}</span>
-                    <span>{opt.label}</span>
+                    <WordIcon name={icon} />
+                    {t(label)}
                   </button>
                 ))}
+                <div className="rb-menu-sep" />
+                <RbMenuCommand cmd="format-drop-cap" onRun={() => setDropdown(() => null)}>
+                  <WordIcon name="dropCap" size={16} />
+                  {t('ribbonDropCapOptions')}
+                </RbMenuCommand>
               </div>
             )}
           </div>
@@ -731,13 +762,15 @@ export function InsertTab({
                 <IconCaret />
               </button>
               {dropdown === 'object' && (
-                <div data-rb-panel="" className="layout-menu">
+                <div data-rb-panel="" className="layout-menu rb-icon-menu">
                   {!isPlanned('insert-object') && (
                     <button onClick={() => pick('insert-object' as ActionCommandId)}>
+                      <WordIcon name="object" />
                       {t('ribbonObject')}…
                     </button>
                   )}
                   <button disabled={textFromFile.disabled} onClick={() => pick('insert-file')}>
+                    <WordIcon name="textFromFile" />
                     {t('ribbonTextFromFile')}…
                   </button>
                 </div>
@@ -796,6 +829,9 @@ export function InsertTab({
                     {s}
                   </button>
                 ))}
+                <button className="symbol-more" onClick={() => pick('insert-advanced-symbol')}>
+                  {t('ribbonMoreSymbols')}
+                </button>
               </div>
             )}
           </div>

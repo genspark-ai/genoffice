@@ -1,4 +1,4 @@
-/* Composer model chip + its upward popover (AiModelPicker). Chrome tokens only;
+/* Composer model chip + its upward popover (AiModelPicker): one pill, one menu. Chrome tokens only;
  * each app imports this next to its other @genoffice/ui sheets. */
 
 .ai-model-picker {

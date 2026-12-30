@@ -10,6 +10,64 @@ import {
 } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { setFloatingWrap } from '../src/renderer/editor/floating-z-order'
+import { replaceSelectedPictureBytes } from '../src/renderer/editor/picture-bytes'
+import { commandRunner } from './helpers/ribbon-props'
+
+/** the drawing floating over the text: its paragraph is a picture block, where one in line is a character of its paragraph */
+const floating = (paragraphXml: string, wrapXml = '<wp:wrapNone/>') =>
+  paragraphXml
+    .replace(
+      '<wp:inline>',
+      '<wp:anchor behindDoc="0" simplePos="0" relativeHeight="251658240"><wp:simplePos x="0" y="0"/>' +
+        '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+        '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>',
+    )
+    .replace('<a:graphic ', `${wrapXml}<a:graphic `)
+    .replace('</wp:inline>', '</wp:anchor>')
+
+const FLOATING_PICTURE_XML = floating(IMAGE_PARAGRAPH_XML)
+
+/** selects the first picture in a line of text and returns where it is */
+function selectRunPicture(editor: Editor): number {
+  let pos = -1
+  editor.state.doc.descendants((node, at) => {
+    if (pos === -1 && node.type.name === 'docInlineImage') pos = at
+  })
+  editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)))
+  return pos
+}
+
+type Parsed = Awaited<ReturnType<typeof parseDocx>>
+
+/** the save of the editor's document, with the bytes of pictures that got new ones */
+async function saveOf(editor: Editor, parsed: Parsed) {
+  const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+  const bytes = await saveDocx(parsed, plan.saveBlocks, { newPictures: plan.newPictures })
+  return { plan, bytes }
+}
+
+/** the first picture that is a character of a line of text */
+const runPictureOf = (parsed: Parsed) =>
+  parsed.blocks.flatMap((block) => block.runs ?? []).find((run) => run.image)?.image
+
+/** Change Picture on the selected picture; jsdom decodes nothing, so the new bytes read as 1 x 1 */
+async function changePicture(editor: Editor, dataUrl: string): Promise<void> {
+  const kept = globalThis.Image
+  globalThis.Image = class {
+    onload: (() => void) | null = null
+    naturalWidth = 1
+    naturalHeight = 1
+    set src(_url: string) {
+      queueMicrotask(() => this.onload?.())
+    }
+  } as unknown as typeof Image
+  try {
+    await replaceSelectedPictureBytes(editor, dataUrl)
+  } finally {
+    globalThis.Image = kept
+  }
+}
 
 async function openImageDoc(bodyXml = IMAGE_PARAGRAPH_XML, extraRels?: string) {
   const source = await buildDocx({ bodyXml, withImage: true, extraRels })
@@ -24,17 +82,23 @@ async function openImageDoc(bodyXml = IMAGE_PARAGRAPH_XML, extraRels?: string) {
 
 describe('image wrap in the editor', () => {
   it('renders eight resize handles plus a floating-image position marker', async () => {
-    const { editor } = await openImageDoc()
     const directions = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
-    const imageBox = editor.view.dom.querySelector<HTMLElement>('.doc-img-wrap')!
-
-    expect(
-      [...imageBox.querySelectorAll<HTMLElement>('.img-resize-handle')].map(
+    const handlesOf = (box: HTMLElement) =>
+      [...box.querySelectorAll<HTMLElement>('.img-resize-handle')].map(
         (handle) => handle.dataset.resizeHandle,
-      ),
+      )
+    // in line with text: the handles, and no anchor to mark
+    const inLine = await openImageDoc()
+    expect(
+      handlesOf(inLine.editor.view.dom.querySelector<HTMLElement>('.doc-inline-pic')!),
     ).toEqual(directions)
-    expect(editor.view.dom.querySelector('.doc-image-anchor-marker')).toBeNull()
+    expect(inLine.editor.view.dom.querySelector('.doc-image-anchor-marker')).toBeNull()
+    inLine.editor.destroy()
 
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
+    expect(handlesOf(editor.view.dom.querySelector<HTMLElement>('.doc-img-wrap')!)).toEqual(
+      directions,
+    )
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
       imageWrap: 'front',
@@ -52,7 +116,16 @@ describe('image wrap in the editor', () => {
       '</pic:blipFill>',
       '<a:srcRect l="10000" t="5000" r="10000" b="5000"/></pic:blipFill>',
     )
-    const { editor } = await openImageDoc(croppedXml)
+    // in line with text the crop is the picture's own view box, the handles beside it
+    const inLine = await openImageDoc(croppedXml)
+    const run = inLine.editor.view.dom.querySelector<HTMLElement>('.doc-inline-pic')!
+    expect(run.querySelector<HTMLElement>('img.doc-inline-img')!.getAttribute('style')).toContain(
+      'object-view-box: inset(5% 10% 5% 10%)',
+    )
+    expect(run.querySelectorAll(':scope > .img-resize-handle')).toHaveLength(8)
+    inLine.editor.destroy()
+
+    const { editor } = await openImageDoc(floating(croppedXml))
     const imageBox = editor.view.dom.querySelector<HTMLElement>('.doc-img-crop')!
     const viewport = imageBox.querySelector<HTMLElement>('.doc-img-crop-viewport')!
 
@@ -66,7 +139,7 @@ describe('image wrap in the editor', () => {
   it('moves the anchor to the nearest paragraph and rebases the picture offset', async () => {
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
     const { editor, parsed } = await openImageDoc(
-      paragraph('Anchor A') + IMAGE_PARAGRAPH_XML + paragraph('Anchor B') + paragraph('Anchor C'),
+      paragraph('Anchor A') + FLOATING_PICTURE_XML + paragraph('Anchor B') + paragraph('Anchor C'),
     )
     let imagePos = -1
     const paragraphPositions: number[] = []
@@ -139,15 +212,16 @@ describe('image wrap in the editor', () => {
     const { editor } = await openImageDoc(
       paragraph('A') + IMAGE_PARAGRAPH_XML + paragraph('Hello world'),
     )
-    let imagePos = -1
     let textPos = -1
     editor.state.doc.forEach((node, pos) => {
-      if (node.type.name === 'docProtected') imagePos = pos
       if (node.textContent === 'Hello world') textPos = pos + 1 + 6
     })
-    const wrapper = editor.view.nodeDOM(imagePos) as HTMLElement
-    const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
+    expect(editor.state.doc.child(1).type.name).toBe('docParagraph')
+    const imageBox = editor.view.dom.querySelector<HTMLElement>('img.doc-inline-img')!
     imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 200)
+    // jsdom has no hit testing (the behind-text picture probe asks for it)
+    ;(document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint ??= () => null
+    ;(document as { elementsFromPoint?: unknown }).elementsFromPoint ??= () => []
     // jsdom has no hit testing: the nearest text position is between "Hello " and "world"
     editor.view.posAtCoords = () => ({ pos: textPos, inside: -1 })
     editor.view.coordsAtPos = () => ({ left: 260, right: 260, top: 380, bottom: 396 })
@@ -223,43 +297,54 @@ describe('image wrap in the editor', () => {
     editor.destroy()
   })
 
-  it('moves a picture block to the block boundary when no line of text is nearest', async () => {
+  it('snaps a dragged in-line picture to the nearest paragraph when the pointer is off every line', async () => {
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
     const { editor } = await openImageDoc(
       paragraph('A') + IMAGE_PARAGRAPH_XML + paragraph('B') + paragraph('C') + paragraph('D'),
     )
-    let imagePos = -1
     const paragraphPositions: number[] = []
     editor.state.doc.forEach((node, pos) => {
-      if (node.type.name === 'docProtected') imagePos = pos
-      else if (node.type.name === 'docParagraph') paragraphPositions.push(pos)
+      if (node.textContent) paragraphPositions.push(pos)
     })
-    const before = editor.state.doc.nodeAt(imagePos)!
-    const wrapper = editor.view.nodeDOM(imagePos) as HTMLElement
     const tops = [40, 300, 360, 460]
     paragraphPositions.forEach((pos, index) => {
       const dom = editor.view.nodeDOM(pos) as HTMLElement
       dom.getBoundingClientRect = () => new DOMRect(100, tops[index], 500, 60)
     })
-    wrapper.getBoundingClientRect = () => new DOMRect(100, 100, 500, 200)
-    const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
+    const imageBox = editor.view.dom.querySelector<HTMLElement>('img.doc-inline-img')!
     imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 200)
-    editor.view.posAtCoords = () => null
+    // jsdom has no hit testing (the behind-text picture probe asks for it)
+    ;(document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint ??= () => null
+    ;(document as { elementsFromPoint?: unknown }).elementsFromPoint ??= () => []
+    // the right margin holds no text: only a point inside C's box gives a position, the end of C
+    const endOfC = paragraphPositions[2] + 2
+    const asked: { left: number; top: number }[] = []
+    editor.view.posAtCoords = (at) => {
+      asked.push(at)
+      return at.left < 600 ? { pos: endOfC, inside: -1 } : null
+    }
+    editor.view.coordsAtPos = () => ({ left: 110, right: 110, top: 380, bottom: 396 })
 
     imageBox.dispatchEvent(
       new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 250, clientY: 150 }),
     )
-    // the lower half of C: the picture goes after C
-    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 250, clientY: 400 }))
-    expect(document.querySelector('.doc-inline-move-bar')).not.toBeNull()
-    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 250, clientY: 400 }))
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 700, clientY: 400 }))
+    expect(asked.at(-1)).toEqual({ left: 599, top: 400 })
+    // a text position, never a bar between blocks
+    const mark = document.querySelector<HTMLElement>('.doc-inline-move-bar')!
+    expect(mark.className).toContain('doc-inline-move-caret')
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 700, clientY: 400 }))
 
     expect(
       editor.state.doc.content.content.map((node) => node.textContent || node.type.name),
-    ).toEqual(['A', 'B', 'C', 'docProtected', 'D'])
+    ).toEqual(['A', 'docParagraph', 'B', 'C', 'D'])
+    const line = editor.state.doc.child(3)
+    expect(line.content.content.map((n) => n.text ?? n.type.name)).toEqual(['C', 'docInlineImage'])
+    expect(line.child(1).attrs.wrap).toBeNull()
+    // its own paragraph stays behind, empty
+    expect(editor.state.doc.child(1).content.size).toBe(0)
     const moved = editor.state.selection instanceof NodeSelection && editor.state.selection.node
-    expect(moved && moved.attrs.imageWrap).toBeNull()
-    expect(moved && moved.attrs.docxIndex).toBe(before.attrs.docxIndex)
+    expect(moved && moved.type.name).toBe('docInlineImage')
     editor.destroy()
   })
 
@@ -268,13 +353,12 @@ describe('image wrap in the editor', () => {
     const { editor } = await openImageDoc(paragraph('A') + IMAGE_PARAGRAPH_XML + paragraph('B'))
     const order = () =>
       editor.state.doc.content.content.map((node) => node.textContent || node.type.name)
-    let imagePos = -1
-    editor.state.doc.forEach((node, pos) => {
-      if (node.type.name === 'docProtected') imagePos = pos
-    })
-    const wrapper = editor.view.nodeDOM(imagePos) as HTMLElement
-    const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
+    const before = editor.state.doc
+    const imageBox = editor.view.dom.querySelector<HTMLElement>('img.doc-inline-img')!
     imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 200)
+    // jsdom has no hit testing (the behind-text picture probe asks for it)
+    ;(document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint ??= () => null
+    ;(document as { elementsFromPoint?: unknown }).elementsFromPoint ??= () => []
     editor.view.posAtCoords = () => ({ pos: 1, inside: -1 })
     editor.view.coordsAtPos = () => ({ left: 100, right: 100, top: 40, bottom: 56 })
     // a click with a 2px wobble
@@ -284,13 +368,17 @@ describe('image wrap in the editor', () => {
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 252, clientY: 152 }))
     expect(document.querySelector('.doc-inline-move-ghost')).toBeNull()
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 252, clientY: 152 }))
-    expect(order()).toEqual(['A', 'docProtected', 'B'])
-    expect(editor.state.doc.child(1).attrs.imageWrap).toBeNull()
+    expect(order()).toEqual(['A', 'docParagraph', 'B'])
+    expect(editor.state.doc.eq(before)).toBe(true)
+    expect(editor.state.doc.child(1).child(0).attrs.wrap).toBeNull()
+    // the press selected it
+    const sel = editor.state.selection
+    expect(sel instanceof NodeSelection && sel.node.type.name).toBe('docInlineImage')
     editor.destroy()
   })
 
   it('resizes from a northwest handle and keeps the opposite corner fixed', async () => {
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     const emu = 9525
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
@@ -317,7 +405,7 @@ describe('image wrap in the editor', () => {
   })
 
   it('keeps the opposite edge fixed while previewing in-flow west and north resizes', async () => {
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     const emu = 9525
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
@@ -364,18 +452,19 @@ describe('image wrap in the editor', () => {
 
   it('position preset (margin align) round-trips and stays clean on reopen', async () => {
     const { editor, parsed } = await openImageDoc()
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    // Layout tab position gallery: bottom center + square wrap
-    editor.commands.updateAttributes('docProtected', {
+    selectRunPicture(editor)
+    // Layout tab position gallery: bottom center takes the picture out of its line, with square wrap
+    commandRunner(editor)('picture-position', 'center,bottom')
+    expect(editor.state.doc.child(0).attrs).toMatchObject({
+      blockType: 'image',
       imageWrap: 'square-left',
       imagePosH: 'center',
       imagePosV: 'bottom',
       imageOffsetXEmu: null,
       imageOffsetYEmu: null,
     })
-    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const { plan, bytes: saved } = await saveOf(editor, parsed)
     expect(plan.changedCount).toBe(1)
-    const saved = await saveDocx(parsed, plan.saveBlocks)
     const reparsed = await parseDocx(saved)
     expect(reparsed.blocks[0].imagePosH).toBe('center')
     expect(reparsed.blocks[0].imagePosV).toBe('bottom')
@@ -394,16 +483,16 @@ describe('image wrap in the editor', () => {
     editor2.destroy()
   })
 
-  it('setting imageWrap floats the image and round-trips through save', async () => {
+  it('setting a wrap floats the picture and round-trips through save, and so does In Line with Text', async () => {
     const { editor, parsed } = await openImageDoc()
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', { imageWrap: 'square-right' })
-    expect(editor.view.dom.querySelector('.doc-protected.img-wrap-square-right')).toBeTruthy()
+    selectRunPicture(editor)
+    setFloatingWrap(editor, 'square-right')
+    expect(editor.view.dom.querySelector('img.doc-inline-img--wrap-square-right')).toBeTruthy()
 
-    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const { plan, bytes: saved } = await saveOf(editor, parsed)
     expect(plan.changedCount).toBe(1)
-    const saved = await saveDocx(parsed, plan.saveBlocks)
     const reparsed = await parseDocx(saved)
+    expect(reparsed.blocks[0].type).toBe('image')
     expect(reparsed.blocks[0].imageWrap).toBe('square-right')
 
     // back to inline from the reparsed doc
@@ -413,13 +502,58 @@ describe('image wrap in the editor', () => {
       content: blocksToPmDoc(reparsed.blocks) as never,
     })
     editor2.view.dispatch(editor2.state.tr.setSelection(NodeSelection.create(editor2.state.doc, 0)))
-    editor2.commands.updateAttributes('docProtected', { imageWrap: null })
-    const plan2 = pmDocToSavePlan(editor2.getJSON() as PmNode, reparsed.blocks)
+    expect(editor2.view.dom.querySelector('.doc-protected.img-wrap-square-right')).toBeTruthy()
+    setFloatingWrap(editor2, null)
+    expect(editor2.state.doc.child(0).type.name).toBe('docParagraph')
+    const { plan: plan2, bytes: saved2 } = await saveOf(editor2, reparsed)
     expect(plan2.changedCount).toBe(1)
-    const p3 = await parseDocx(await saveDocx(reparsed, plan2.saveBlocks))
-    expect(p3.blocks[0].imageWrap).toBeUndefined()
+    const p3 = await parseDocx(saved2)
+    expect(p3.blocks[0].type).toBe('paragraph')
+    expect(runPictureOf(p3)).toMatchObject({ widthPx: 96, heightPx: 96 })
+    expect(runPictureOf(p3)!.wrap).toBeUndefined()
+    expect(runPictureOf(p3)!.xml).toContain('<wp:inline')
     editor.destroy()
     editor2.destroy()
+  })
+
+  it('a floating picture set In Line with Text keeps its paragraph and what its drawing holds', async () => {
+    const floating = IMAGE_PARAGRAPH_XML.replace(
+      '<w:p>',
+      '<w:p><w:pPr><w:jc w:val="center"/></w:pPr>',
+    )
+      .replace(
+        '<wp:inline>',
+        '<wp:anchor behindDoc="0" simplePos="0" relativeHeight="251658240"><wp:simplePos x="0" y="0"/>' +
+          '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+          '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>',
+      )
+      .replace('<a:graphic ', '<wp:wrapSquare wrapText="bothSides"/><a:graphic ')
+      .replace('</wp:inline>', '</wp:anchor>')
+      .replace(
+        '</pic:blipFill></pic:pic>',
+        '</pic:blipFill><pic:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:effectLst>' +
+          '<a:softEdge rad="63500"/></a:effectLst></pic:spPr></pic:pic>',
+      )
+    const source = await buildDocx({ bodyXml: floating, withImage: true })
+    const parsed = await parseDocx(source)
+    expect(parsed.blocks[0]).toMatchObject({ type: 'image', imageAlign: 'center' })
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
+    setFloatingWrap(editor, null)
+    expect(editor.state.doc.child(0)).toMatchObject({ type: { name: 'docParagraph' } })
+    expect(editor.state.doc.child(0).attrs.align).toBe('center')
+    const { bytes } = await saveOf(editor, parsed)
+    const reparsed = await parseDocx(bytes)
+    expect(reparsed.blocks[0]).toMatchObject({ type: 'paragraph' })
+    expect(reparsed.blocks[0].format?.align).toBe('center')
+    const xml = runPictureOf(reparsed)!.xml!
+    expect(xml).toContain('<wp:inline')
+    expect(xml).toContain('<a:softEdge rad="63500"/>')
+    editor.destroy()
   })
 
   it('rotation + flip round-trip through a:xfrm and clear cleanly', async () => {
@@ -436,16 +570,16 @@ describe('image wrap in the editor', () => {
       extensions: editorExtensions,
       content: blocksToPmDoc(parsed.blocks) as never,
     })
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', { imageRotDeg: 90, imageFlipH: true })
+    selectRunPicture(editor)
+    editor.commands.updateAttributes('docInlineImage', { rotDeg: 90, flipH: true })
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
     const saved = await saveDocx(parsed, plan.saveBlocks)
 
     const reparsed = await parseDocx(saved)
-    expect(reparsed.blocks[0].imageRotDeg).toBe(90)
-    expect(reparsed.blocks[0].imageFlipH).toBe(true)
-    expect(reparsed.blocks[0].imageFlipV).toBeUndefined()
+    expect(runPictureOf(reparsed)!.rotDeg).toBe(90)
+    expect(runPictureOf(reparsed)!.flipH).toBe(true)
+    expect(runPictureOf(reparsed)!.flipV).toBeUndefined()
 
     // untouched re-save stays byte-identical; clearing removes the attributes
     const editor2 = new Editor({
@@ -457,35 +591,35 @@ describe('image wrap in the editor', () => {
     expect(plan2.changedCount).toBe(0)
     expect(await saveDocx(reparsed, plan2.saveBlocks)).toEqual(saved)
 
-    editor2.view.dispatch(editor2.state.tr.setSelection(NodeSelection.create(editor2.state.doc, 0)))
-    editor2.commands.updateAttributes('docProtected', { imageRotDeg: null, imageFlipH: false })
+    selectRunPicture(editor2)
+    editor2.commands.updateAttributes('docInlineImage', { rotDeg: null, flipH: false })
     const plan3 = pmDocToSavePlan(editor2.getJSON() as PmNode, reparsed.blocks)
     expect(plan3.changedCount).toBe(1)
     const cleared = await saveDocx(reparsed, plan3.saveBlocks)
     const p3 = await parseDocx(cleared)
-    expect(p3.blocks[0].imageRotDeg).toBeUndefined()
-    expect(p3.blocks[0].imageFlipH).toBeUndefined()
+    expect(runPictureOf(p3)).toBeDefined()
+    expect(runPictureOf(p3)!.rotDeg).toBeUndefined()
+    expect(runPictureOf(p3)!.flipH).toBeUndefined()
     expect(cleared.length).toBeGreaterThan(0)
     editor.destroy()
     editor2.destroy()
   })
 
-  it('imageReplace swaps bytes in place, keeping the drawing XML and wrap', async () => {
+  it('Change Picture swaps bytes in place, keeping the drawing XML and wrap', async () => {
     // 1x1 transparent GIF
     const GIF_B64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
     const { editor, parsed } = await openImageDoc()
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', {
-      imageWrap: 'square-right',
-      imageReplace: { base64: GIF_B64, mime: 'image/gif' },
-    })
-    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    selectRunPicture(editor)
+    setFloatingWrap(editor, 'square-right')
+    await changePicture(editor, `data:image/gif;base64,${GIF_B64}`)
+    const { plan, bytes: saved } = await saveOf(editor, parsed)
     expect(plan.changedCount).toBe(1)
-    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const docXml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(docXml).not.toContain('aidocs-new-pic-')
 
     const reparsed = await parseDocx(saved)
     const blk = reparsed.blocks[0]
-    // still an original image block (docxIndex-anchored), wrap applied, new bytes served
+    // the drawing it had, now floating: wrap applied, new bytes served
     expect(blk.type).toBe('image')
     expect(blk.imageWrap).toBe('square-right')
     expect(blk.imageDataUrl?.startsWith('data:image/gif;base64,')).toBe(true)
@@ -522,8 +656,8 @@ describe('image wrap in the editor', () => {
       extensions: editorExtensions,
       content: blocksToPmDoc(parsed.blocks) as never,
     })
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', { imageFlipH: true })
+    selectRunPicture(editor)
+    editor.commands.updateAttributes('docInlineImage', { flipH: true })
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
     const saved = await saveDocx(parsed, plan.saveBlocks)
@@ -552,8 +686,8 @@ describe('image wrap in the editor', () => {
       extensions: editorExtensions,
       content: blocksToPmDoc(parsed.blocks) as never,
     })
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', { imageRotDeg: 60 })
+    selectRunPicture(editor)
+    editor.commands.updateAttributes('docInlineImage', { rotDeg: 60 })
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
     const saved = await saveDocx(parsed, plan.saveBlocks)
@@ -570,8 +704,8 @@ describe('image wrap in the editor', () => {
       extensions: editorExtensions,
       content: blocksToPmDoc(reparsed.blocks) as never,
     })
-    editor2.view.dispatch(editor2.state.tr.setSelection(NodeSelection.create(editor2.state.doc, 0)))
-    editor2.commands.updateAttributes('docProtected', { imageRotDeg: null })
+    selectRunPicture(editor2)
+    editor2.commands.updateAttributes('docInlineImage', { rotDeg: null })
     const cleared = await saveDocx(
       reparsed,
       pmDocToSavePlan(editor2.getJSON() as PmNode, reparsed.blocks).saveBlocks,
@@ -586,7 +720,7 @@ describe('image wrap in the editor', () => {
     editor2.destroy()
   })
 
-  it('imageReplace strips a stale external r:link and svgBlip extension', async () => {
+  it('Change Picture strips a stale external r:link and svgBlip extension', async () => {
     const GIF_B64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
     // Word "insert and link" SVG picture: the blip carries the raster fallback
     // (r:embed), an external link (r:link), and the Office-2016 svgBlip extension
@@ -600,13 +734,10 @@ describe('image wrap in the editor', () => {
     const linkRel =
       '<Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="file:///C:/old.png" TargetMode="External"/>'
     const { editor, parsed } = await openImageDoc(linkedBody, linkRel)
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', {
-      imageReplace: { base64: GIF_B64, mime: 'image/gif' },
-    })
-    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    selectRunPicture(editor)
+    await changePicture(editor, `data:image/gif;base64,${GIF_B64}`)
+    const { plan, bytes: saved } = await saveOf(editor, parsed)
     expect(plan.changedCount).toBe(1)
-    const saved = await saveDocx(parsed, plan.saveBlocks)
 
     // Word would refresh a surviving r:link from the old file, and prefers a
     // surviving svgBlip over the retargeted embed — both must be gone
@@ -615,11 +746,13 @@ describe('image wrap in the editor', () => {
     expect(docXml).not.toContain('r:link')
     expect(docXml).not.toContain('svgBlip')
     const reparsed2 = await parseDocx(saved)
-    expect(reparsed2.blocks[0].imageDataUrl?.startsWith('data:image/gif;base64,')).toBe(true)
+    expect(runPictureOf(reparsed2)!.dataUrl.startsWith('data:image/gif;base64,')).toBe(true)
+    expect(runPictureOf(reparsed2)!.vectorUrl).toBeUndefined()
+    expect(runPictureOf(reparsed2)!.linkTarget).toBeUndefined()
     editor.destroy()
   })
 
-  it('imageReplace resets a non-default a:fillRect fill window', async () => {
+  it('Change Picture resets a non-default a:fillRect fill window', async () => {
     const GIF_B64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
     // A Word-authored fill window clips like a crop: it must not survive onto
     // the swapped bytes (the editor clears its imageFillRect attr in step)
@@ -628,18 +761,23 @@ describe('image wrap in the editor', () => {
       '<a:stretch><a:fillRect l="10000" t="10000" r="20000" b="5000"/></a:stretch></pic:blipFill>',
     )
     const { editor, parsed } = await openImageDoc(withFill)
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', {
-      imageReplace: { base64: GIF_B64, mime: 'image/gif' },
+    const pos = selectRunPicture(editor)
+    expect(editor.state.doc.nodeAt(pos)!.attrs.fillRect).toEqual({
+      l: 0.1,
+      t: 0.1,
+      r: 0.2,
+      b: 0.05,
     })
-    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    await changePicture(editor, `data:image/gif;base64,${GIF_B64}`)
+    expect(editor.state.doc.nodeAt(pos)!.attrs.fillRect).toBeNull()
+    const { plan, bytes: saved } = await saveOf(editor, parsed)
     expect(plan.changedCount).toBe(1)
-    const saved = await saveDocx(parsed, plan.saveBlocks)
     const docXml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
     expect(docXml).toContain('<a:fillRect/>')
     expect(docXml).not.toContain('<a:fillRect l=')
     const reparsed2 = await parseDocx(saved)
-    expect(reparsed2.blocks[0].imageFillRect).toBeUndefined()
+    expect(runPictureOf(reparsed2)!.dataUrl.startsWith('data:image/gif;base64,')).toBe(true)
+    expect(runPictureOf(reparsed2)!.fillRect).toBeUndefined()
     editor.destroy()
   })
 
@@ -718,8 +856,7 @@ describe('image wrap in the editor', () => {
   })
 
   it('a wrap-only change keeps an existing stacking rank', async () => {
-    const xml = IMAGE_PARAGRAPH_XML // inline image, then float it with a rank
-    const { editor, parsed } = await openImageDoc(xml)
+    const { editor, parsed } = await openImageDoc(FLOATING_PICTURE_XML)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', { imageWrap: 'front', imageZOrder: 3 })
     const saved = await saveDocx(
@@ -746,6 +883,18 @@ describe('image wrap in the editor', () => {
     expect(reparsed2.blocks[0].imageZOrder).toBe(3)
     editor.destroy()
     editor2.destroy()
+  })
+
+  it('a picture taken out of its line and given a rank before one save keeps the rank', async () => {
+    const { editor, parsed } = await openImageDoc()
+    selectRunPicture(editor)
+    setFloatingWrap(editor, 'front')
+    editor.commands.updateAttributes('docInlineImage', { zOrder: 3 })
+    const { bytes } = await saveOf(editor, parsed)
+    const reparsed = await parseDocx(bytes)
+    expect(reparsed.blocks[0].imageWrap).toBe('front')
+    expect(reparsed.blocks[0].imageZOrder).toBe(3)
+    editor.destroy()
   })
 
   it('harmonizes a geometry-only edited sibling carrying a wild relativeHeight', async () => {
@@ -798,7 +947,7 @@ describe('image wrap in the editor', () => {
   })
 
   it('square wrap renders numeric posOffset as position margins (drop WYSIWYG)', async () => {
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     // 120px right, 40px down of the anchor (EMU_PER_PX = 9525)
     editor.commands.updateAttributes('docProtected', {
@@ -829,7 +978,7 @@ describe('image wrap in the editor', () => {
   it('margin-top aligned square wrap pins the turned bounding box on the landing page', async () => {
     // prod corpus 20261020 sample 043: quarter-turned photo, positionH margin
     // offset + positionV margin align=top (no vertical offset)
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
       imageWrap: 'square-left',
@@ -893,22 +1042,29 @@ describe('image wrap in the editor', () => {
         '<w:r><w:t xml:space="preserve">    </w:t></w:r>',
     )
     const { editor } = await openImageDoc(bodyXml)
-    const imageBlock = editor.view.dom.firstElementChild as HTMLElement
-    expect(editor.getJSON().content?.[0]?.type).toBe('docProtected')
-    expect(imageBlock.style.textIndent).toBe('')
-    expect(imageBlock.querySelector('.doc-image-leading-space')).toBeNull()
-    expect(imageBlock.querySelector<HTMLElement>('.doc-img-wrap')?.style.marginLeft).toBe(
-      'calc(2em + 28px)',
-    )
-    expect(imageBlock.querySelector('.doc-protected-img')).toBeTruthy()
+    // the picture is a character of its line: the spaces and the indent stand before it as text does
+    const line = editor.state.doc.child(0)
+    expect(line.type.name).toBe('docParagraph')
+    expect(line.content.content.map((n) => n.text ?? n.type.name)).toEqual([
+      '    ',
+      'docInlineImage',
+    ])
+    const dom = editor.view.dom.firstElementChild as HTMLElement
+    expect(dom.style.textIndent).toBe('21pt')
+    expect(dom.firstChild?.textContent).toBe('    ')
+    const img = dom.querySelector<HTMLElement>('img.doc-inline-img')!
+    expect(img.previousSibling).toBeNull()
+    expect(img.parentElement!.previousSibling).toBe(dom.firstChild)
+    expect(img.style.marginLeft).toBe('')
     editor.destroy()
   })
 
   it('wrap distances must not clobber the vertical posOffset (Bugbot)', async () => {
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
       imageWrap: 'square-left',
+      imageOffsetXEmu: null,
       imageOffsetYEmu: 40 * 9525,
       imageWrapDistTopEmu: 0,
       imageWrapDistBottomEmu: 0,
@@ -924,7 +1080,7 @@ describe('image wrap in the editor', () => {
   })
 
   it('front/behind anchors ignore wrap distances (zero-height wrapper keeps no margins)', async () => {
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
       imageWrap: 'front',
@@ -944,14 +1100,15 @@ describe('image wrap in the editor', () => {
     )
     const { editor } = await openImageDoc(bodyXml)
     const imageBlock = editor.view.dom.firstElementChild as HTMLElement
-    expect(editor.getJSON().content?.[0]?.type).toBe('docProtected')
+    expect(editor.getJSON().content?.[0]?.type).toBe('docParagraph')
+    expect(imageBlock.querySelector('img.doc-inline-img')).toBeTruthy()
     expect(imageBlock.style.marginInlineStart).toBe('36pt')
     expect(imageBlock.style.textIndent).toBe('21pt')
     editor.destroy()
   })
 
   it('topBottom wrap with an explicit X leaves the centered slot', async () => {
-    const { editor } = await openImageDoc()
+    const { editor } = await openImageDoc(FLOATING_PICTURE_XML)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     editor.commands.updateAttributes('docProtected', {
       imageWrap: 'topBottom',
@@ -967,11 +1124,11 @@ describe('image wrap in the editor', () => {
 
   it('negative posOffset (above/left of the anchor) round-trips like Word', async () => {
     const { editor, parsed } = await openImageDoc()
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', {
-      imageWrap: 'behind',
-      imageOffsetXEmu: -190500,
-      imageOffsetYEmu: -95250,
+    selectRunPicture(editor)
+    editor.commands.updateAttributes('docInlineImage', {
+      wrap: 'behind',
+      offsetXEmu: -190500,
+      offsetYEmu: -95250,
     })
     const saved = await saveDocx(
       parsed,

@@ -30,14 +30,17 @@ test('plan and flowchart templates, topic levels and a two-finger pinch', async 
     const board = await waitForPageWithUrl(launched.app, '://whiteboard/')
     const ai = board.locator('button[aria-label="Genspark"]')
     if ((await ai.getAttribute('aria-pressed')) !== 'true') await ai.click()
-    await expect(board.getByRole('button', { name: 'Extract action items' })).toBeVisible()
+    // an empty board has nothing to extract from: the prompt comes with the first objects
+    const extract = board.getByRole('button', { name: 'Extract action items' })
+    await expect(board.locator('.ai-panel')).toBeVisible()
+    await expect(extract).toHaveCount(0)
     const shot = async (name: string) => {
       if (process.env.SHOTS) await board.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
     }
-    await shot('1-action-items-prompt')
     await ai.click()
 
     const shapes = board.locator('[data-shape]')
+    const templates = board.locator('.popup-templates')
     const named = (text: string) => board.locator('[data-shape]', { hasText: text }).first()
     const clear = async () => {
       await board.locator('svg.canvas').focus()
@@ -47,21 +50,40 @@ test('plan and flowchart templates, topic levels and a two-finger pinch', async 
     }
     await board.locator('button[aria-label="Templates"]').click()
     await shot('2a-templates')
-    await board.getByRole('button', { name: 'Project plan', exact: true }).click()
+    await templates.getByRole('button', { name: 'Project plan', exact: true }).click()
     // four columns, a note in each
     await expect(shapes).toHaveCount(8)
     for (const title of ['Goals', 'Milestones', 'Tasks', 'Risks'])
       await expect(named(title)).toBeVisible()
     await shot('2-project-plan')
+    await ai.click()
+    await expect(extract).toBeVisible()
+    await shot('1-action-items-prompt')
+    await ai.click()
     await clear()
 
     await board.locator('button[aria-label="Templates"]').click()
-    await board.getByRole('button', { name: 'Flowchart', exact: true }).click()
+    await templates.getByRole('button', { name: 'Flowchart', exact: true }).click()
     // six steps and the six lines between them
     await expect(shapes).toHaveCount(12)
     for (const text of ['Start', 'Done right?', 'Go on', 'Fix it', 'End', 'Yes', 'No'])
       await expect(named(text)).toBeVisible()
     await shot('3-flowchart')
+    // a second template lands beside the first, not on it
+    const flowchart = 12
+    await board.locator('button[aria-label="Templates"]').click()
+    await templates.getByRole('button', { name: 'Kanban', exact: true }).click()
+    await expect(shapes).toHaveCount(flowchart + 6)
+    const boxes = await shapes.evaluateAll((all) =>
+      all.map((one) => {
+        const { left, right } = one.getBoundingClientRect()
+        return { left, right }
+      }),
+    )
+    const right = Math.max(...boxes.slice(0, flowchart).map((one) => one.right))
+    const left = Math.min(...boxes.slice(flowchart).map((one) => one.left))
+    expect(left).toBeGreaterThan(right)
+    await shot('3a-kanban-beside')
     await clear()
 
     await board.getByRole('button', { name: 'More', exact: true }).click()

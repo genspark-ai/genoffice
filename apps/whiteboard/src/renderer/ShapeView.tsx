@@ -4,11 +4,25 @@ import { lineEnds, turnOf, type Gradient, type Shape } from '../shared/board'
 import { midpoint } from './connectors'
 import { endMark, trimmedHops, trimmedLine } from './line-ends'
 import { jumpedPath, jumpSize, type Hops } from './line-jumps'
-import { LINE, SECTION_SIDE, layoutOf, rulesPath, sectionsHeight, sectionsOf } from './shape-layout'
+import { MARK, MARK_GAP } from '../shared/mind-markers'
+import { MarkerGlyph } from './markers'
+import {
+  LABELS,
+  labelRows,
+  LINE,
+  bracePath,
+  SECTION_SIDE,
+  layoutOf,
+  rulesPath,
+  sectionsHeight,
+  sectionsOf,
+} from './shape-layout'
 import { glyphBox } from './shape-library'
 import { LANE_HEADER } from './swimlanes'
 
 export const fontFamily = 'Noto Sans, system-ui, sans-serif'
+/** The families text is set in: the one the object names, then the board's own. */
+export const fontOf = (font?: string) => (font ? `"${font}", ${fontFamily}` : fontFamily)
 const INK = '#253247'
 let measure: CanvasRenderingContext2D | null | undefined
 
@@ -26,9 +40,15 @@ function dk(fill?: string, stroke?: string) {
   }
 }
 
-function linesFor(text: string, width: number, size: number, bold = false): string[] {
+function linesFor(
+  text: string,
+  width: number,
+  size: number,
+  bold = false,
+  font?: string,
+): string[] {
   if (measure === undefined) measure = document.createElement('canvas').getContext('2d')
-  if (measure) measure.font = `${bold ? `${BOLD} ` : ''}${size}px ${fontFamily}`
+  if (measure) measure.font = `${bold ? `${BOLD} ` : ''}${size}px ${fontOf(font)}`
   const fits = (line: string) => (measure?.measureText(line).width ?? line.length * size) <= width
   return text.split('\n').flatMap((paragraph) => {
     const lines: string[] = []
@@ -57,10 +77,16 @@ function linesFor(text: string, width: number, size: number, bold = false): stri
   })
 }
 
-function lineWidth(line: string, size: number, bold = false, italic = false): number {
+function lineWidth(
+  line: string,
+  size: number,
+  bold = false,
+  italic = false,
+  font?: string,
+): number {
   if (measure === undefined) measure = document.createElement('canvas').getContext('2d')
   if (measure)
-    measure.font = `${italic ? 'italic ' : ''}${bold ? `${BOLD} ` : ''}${size}px ${fontFamily}`
+    measure.font = `${italic ? 'italic ' : ''}${bold ? `${BOLD} ` : ''}${size}px ${fontOf(font)}`
   return measure?.measureText(line).width ?? line.length * size
 }
 
@@ -70,7 +96,7 @@ export function fitSections(shape: Shape): Shape {
   if (!split) return shape
   const widest = Math.max(
     ...split.rows.map((row) =>
-      lineWidth(row.text, split.size, row.title || shape.bold, shape.italic),
+      lineWidth(row.text, split.size, row.title || shape.bold, shape.italic, shape.font),
     ),
   )
   const width = Math.max(shape.width, Math.ceil(widest + SECTION_SIDE * 2))
@@ -154,6 +180,7 @@ function TextLines({
   bold,
   italic,
   underline,
+  font,
   color,
   halo,
   align,
@@ -169,11 +196,12 @@ function TextLines({
   bold?: boolean
   italic?: boolean
   underline?: boolean
+  font?: string
   color?: string
   halo?: string
   align?: 'left' | 'center' | 'right'
 }) {
-  const lines = linesFor(text, Math.max(1, width), size, bold)
+  const lines = linesFor(text, Math.max(1, width), size, bold, font)
   const lineHeight = size * LINE
   const free = (height - lines.length * lineHeight) / 2
   const top = (spill ? free : Math.max(0, free)) * VERTICAL_SHARE[vertical]
@@ -184,7 +212,7 @@ function TextLines({
       x={x}
       y={top + size}
       textAnchor={side === 'center' ? 'middle' : side === 'right' ? 'end' : undefined}
-      fontFamily={fontFamily}
+      fontFamily={fontOf(font)}
       fontSize={size}
       fontWeight={bold ? BOLD : undefined}
       fontStyle={italic ? 'italic' : undefined}
@@ -226,7 +254,7 @@ function SectionRows({ shape }: { shape: Extract<Shape, { type: 'rectangle' }> }
               key={index}
               {...at(row.title ? 'center' : side)}
               y={row.y + size}
-              fontFamily={fontFamily}
+              fontFamily={fontOf(shape.font)}
               fontSize={size}
               fontWeight={row.title || shape.bold ? BOLD : undefined}
               fontStyle={shape.italic ? 'italic' : undefined}
@@ -245,16 +273,28 @@ function SectionRows({ shape }: { shape: Extract<Shape, { type: 'rectangle' }> }
 // the width an arrow label wraps at, unless it keeps its own lines
 const LABEL_WIDTH = 160
 
-export function arrowLabelLines(label: string, size: number, bold = false, nowrap = false): number {
-  return linesFor(label, nowrap ? Infinity : LABEL_WIDTH, size, bold).length
+export function arrowLabelLines(
+  label: string,
+  size: number,
+  bold = false,
+  nowrap = false,
+  font?: string,
+): number {
+  return linesFor(label, nowrap ? Infinity : LABEL_WIDTH, size, bold, font).length
 }
 
 function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
   const size = shape.fontSize ?? 14
-  const lines = linesFor(shape.label ?? '', shape.nowrap ? Infinity : LABEL_WIDTH, size, shape.bold)
+  const lines = linesFor(
+    shape.label ?? '',
+    shape.nowrap ? Infinity : LABEL_WIDTH,
+    size,
+    shape.bold,
+    shape.font,
+  )
   const at = midpoint(shape.points, shape.labelAt)
   if (measure)
-    measure.font = `${shape.italic ? 'italic ' : ''}${shape.bold ? `${BOLD} ` : ''}${size}px ${fontFamily}`
+    measure.font = `${shape.italic ? 'italic ' : ''}${shape.bold ? `${BOLD} ` : ''}${size}px ${fontOf(shape.font)}`
   const width =
     Math.max(...lines.map((line) => measure?.measureText(line).width ?? line.length * size)) + 12
   const height = lines.length * size * 1.35 + 6
@@ -271,7 +311,7 @@ function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
       />
       <text
         textAnchor="middle"
-        fontFamily={fontFamily}
+        fontFamily={fontOf(shape.font)}
         fontSize={size}
         fontWeight={shape.bold ? BOLD : undefined}
         fontStyle={shape.italic ? 'italic' : undefined}
@@ -337,6 +377,7 @@ export interface EditorBox {
   bold: boolean
   italic: boolean
   underline: boolean
+  font?: string
   // each line stays one row, as a parted shape draws it
   nowrap?: boolean
 }
@@ -344,7 +385,8 @@ export interface EditorBox {
 /** Where the text sits while it is edited, in board units: the same block the shape draws it in. */
 export function editorBox(shape: Shape, text: string): EditorBox {
   const { type, width, height } = shape
-  const { area, size, centered, inset, def, lane, glyph, sized, vertical } = layoutOf(shape)
+  const { area, size, centered, inset, def, lane, glyph, sized, vertical, nameSide } =
+    layoutOf(shape)
   const split = sectionsOf(shape, text)
   if (split) {
     const bottom = text.split('\n').length * split.size * LINE
@@ -352,7 +394,9 @@ export function editorBox(shape: Shape, text: string): EditorBox {
     // a line wider than the box is typed past its edge, so no line is scrolled out of place;
     // the box grows away from the side its lines are set from, so the others stay put
     const widest = Math.max(
-      ...text.split('\n').map((line) => lineWidth(line, split.size, shape.bold, shape.italic)),
+      ...text
+        .split('\n')
+        .map((line) => lineWidth(line, split.size, shape.bold, shape.italic, shape.font)),
     )
     const align = shape.align ?? 'left'
     const more = Math.max(0, widest + SECTION_SIDE * 2 + split.size / 2 - width)
@@ -370,18 +414,26 @@ export function editorBox(shape: Shape, text: string): EditorBox {
       bold: shape.bold === true,
       italic: shape.italic === true,
       underline: shape.underline === true,
+      ...(shape.font ? { font: shape.font } : {}),
       nowrap: true,
     }
   }
   const side = centered && !def && !lane ? inset : 0
   const bold = lane || type === 'pool' || shape.bold === true
-  const lines = linesFor(text, Math.max(1, area.width - side * 2), size, bold).length * size * LINE
+  // a lane and a pool title are set in the board's own heading
+  const font = lane || type === 'pool' ? undefined : shape.font
+  const lines =
+    linesFor(text, Math.max(1, area.width - side * 2), size, bold, font).length * size * LINE
   const room = (area.height - lines) / 2
-  const free = glyph ? 0 : (sized ? room : Math.max(0, room)) * VERTICAL_SHARE[vertical]
-  const within = area.height > 0 && area.y >= 0 && area.y + area.height <= height
-  const block = within
-    ? { x: 0, y: 0, width, height }
-    : { ...area, height: Math.max(area.height, lines) }
+  const free = glyph ? 0 : (sized || nameSide ? room : Math.max(0, room)) * VERTICAL_SHARE[vertical]
+  const within =
+    area.height > 0 &&
+    area.y >= 0 &&
+    area.y + area.height <= height &&
+    area.x >= 0 &&
+    area.x + area.width <= width
+  // text past its place makes the box taller below, only as far as its lines reach
+  const block = within ? { x: 0, y: 0, width, height } : area
   // a line box sets its baseline a little lower than the drawn text does
   const start = area.y - block.y + free - size * 0.06
   // text that starts above its shape takes the box up with it
@@ -395,12 +447,96 @@ export function editorBox(shape: Shape, text: string): EditorBox {
     right: at.x + at.width - area.x - area.width + side,
     top,
     size,
-    align: ('align' in shape && shape.align) || (centered ? 'center' : 'left'),
+    align: ('align' in shape && shape.align) || nameSide || (centered ? 'center' : 'left'),
     color: ('textColor' in shape && shape.textColor) || INK,
     bold,
     italic: shape.italic === true,
     underline: shape.underline === true,
+    ...(font ? { font } : {}),
   }
+}
+
+// The markers of a topic, right before its words where they are set, level with their first line.
+function TopicMarks({
+  shape,
+  area,
+  room,
+  size,
+  centered,
+  vertical,
+  inset,
+}: {
+  shape: Shape & { text: string }
+  area: { x: number; y: number; width: number; height: number }
+  room: number
+  size: number
+  centered: boolean
+  vertical: 'top' | 'middle' | 'bottom'
+  inset: number
+}) {
+  const width = Math.max(1, area.width - inset * 2)
+  const lines = shape.text ? linesFor(shape.text, width, size, shape.bold, shape.font) : []
+  const widest = Math.max(
+    0,
+    ...lines.map((line) => lineWidth(line, size, shape.bold, shape.italic, shape.font)),
+  )
+  const side = shape.align ?? (centered ? 'center' : 'left')
+  const from =
+    side === 'center'
+      ? area.x + (area.width - widest) / 2
+      : side === 'right'
+        ? area.x + area.width - widest
+        : area.x
+  const row = size * LINE
+  const free = Math.max(0, (area.height - Math.max(1, lines.length) * row) / 2)
+  const top = area.y + free * VERTICAL_SHARE[vertical] + (row - MARK) / 2
+  return (
+    <g pointerEvents="none">
+      {shape.marks!.map((name, index) => (
+        <MarkerGlyph
+          key={index}
+          name={name}
+          x={Math.max(area.x - room, from - room) + index * (MARK + MARK_GAP)}
+          y={top}
+        />
+      ))}
+    </g>
+  )
+}
+
+// The labels of a topic, in a row under it.
+function TopicLabels({ shape }: { shape: Shape }) {
+  return (
+    <g pointerEvents="none" data-labels="">
+      {labelRows(shape).map(({ text, x, y, width }, index) => {
+        const room = width - LABELS.pad * 2
+        return (
+          <g key={index} transform={`translate(${x} ${y})`}>
+            <rect
+              width={width}
+              height={LABELS.height}
+              rx={LABELS.height / 2}
+              fill="#e2e8f0"
+              {...dk('#e2e8f0')}
+            />
+            <text
+              x={LABELS.pad}
+              y={LABELS.height / 2 + LABELS.size * 0.36}
+              fontFamily={fontFamily}
+              fontSize={LABELS.size}
+              fill={INK}
+              {...dk(INK)}
+              {...(lineWidth(text, LABELS.size) > room
+                ? { textLength: room, lengthAdjust: 'spacingAndGlyphs' }
+                : {})}
+            >
+              {text}
+            </text>
+          </g>
+        )
+      })}
+    </g>
+  )
 }
 
 // an object is drawn again only when it changes: the board keeps an unchanged object as the
@@ -443,6 +579,10 @@ export const ShapeView = memo(function ShapeView({
     vertical,
     inset,
     area,
+    marks: marksRoom,
+    picture,
+    summary,
+    nameSide,
   } = layoutOf(shape)
   const lane = type === 'lane'
   const split = sectionsOf(shape)
@@ -700,10 +840,30 @@ export const ShapeView = memo(function ShapeView({
           />
         </>
       )}
+      {summary && (
+        <>
+          <path
+            d={bracePath(summary, width, height)}
+            fill="none"
+            stroke="transparent"
+            strokeWidth={14}
+            strokeLinejoin="round"
+          />
+          <path
+            d={bracePath(summary, width, height)}
+            fill="none"
+            stroke={stroke}
+            {...dk(undefined, stroke)}
+            strokeWidth={strokeWidth ?? 2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
       {(filled ||
         (type === 'rectangle' && !def && !drawn) ||
         type === 'pool' ||
-        frame ||
+        (frame && !summary) ||
         textOnly) && (
         <rect
           {...box}
@@ -720,6 +880,17 @@ export const ShapeView = memo(function ShapeView({
           pointerEvents={frame ? 'stroke' : undefined}
         />
       )}
+      {/* the edge is easier to grab than its thin line, at any zoom */}
+      {frame && !summary && (
+        <rect
+          {...box}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={14}
+          vectorEffect="non-scaling-stroke"
+          pointerEvents="stroke"
+        />
+      )}
       {container?.heading && (
         <rect
           width={width}
@@ -734,14 +905,36 @@ export const ShapeView = memo(function ShapeView({
         <LaneLabel text={shape.text} height={height} color={shape.textColor} />
       )}
       {split && !editing && type === 'rectangle' && <SectionRows shape={shape} />}
+      {marksRoom > 0 && 'text' in shape && (
+        <TopicMarks
+          shape={shape}
+          area={area}
+          room={marksRoom}
+          size={size}
+          centered={centered}
+          vertical={vertical}
+          inset={centered && !def ? inset : 0}
+        />
+      )}
+      {picture && (
+        <image
+          data-topic-picture=""
+          href={shape.picture!.src}
+          {...picture}
+          preserveAspectRatio="none"
+          pointerEvents="none"
+        />
+      )}
+      {shape.labels?.length ? <TopicLabels shape={shape} /> : null}
       {'text' in shape && !editing && shape.text && !split && !(lane && !shape.vertical) && (
         <svg
           x={area.x}
           y={area.y}
           width={Math.max(1, area.width)}
           height={Math.max(1, area.height)}
-          overflow={glyph || sized ? 'visible' : undefined}
-          pointerEvents="none"
+          overflow={glyph || sized || summary ? 'visible' : undefined}
+          // a frame is picked, dragged and renamed by its name
+          pointerEvents={frame && !summary ? undefined : 'none'}
         >
           <TextLines
             text={shape.text}
@@ -750,13 +943,14 @@ export const ShapeView = memo(function ShapeView({
             size={glyph || lane ? 14 : size}
             centered={centered}
             vertical={vertical}
-            spill={sized && !glyph}
+            spill={(sized && !glyph) || Boolean(summary)}
             bold={lane || type === 'pool' || shape.bold}
             italic={shape.italic}
             underline={shape.underline}
+            font={lane || type === 'pool' ? undefined : shape.font}
             color={shape.textColor}
             halo={shape.halo}
-            align={shape.align}
+            align={shape.align ?? nameSide}
           />
         </svg>
       )}

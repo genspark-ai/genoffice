@@ -736,8 +736,6 @@ export const it = {
   appVisualHintEdit:
     'Trascina per spostare · maniglie per ridimensionare · doppio clic per modificare',
   appVisualHint: 'Trascina per spostare · maniglie per ridimensionare',
-  appVisualHintImage:
-    'Trascina per spostare · maniglie per ridimensionare · doppio clic per visualizzare',
   appDeleteVisualTitle: 'Elimina questo oggetto',
   appDrawingObject: 'Oggetto di disegno',
   appImageLoadFailed: "Impossibile caricare l'immagine.",
@@ -1470,7 +1468,7 @@ export const it = {
   appTableStyleLight1: 'Chiaro 1 (grigio)',
   appTableStyleLight9: 'Chiaro 9 (blu)',
   appTableStyleMedium2: 'Medio 2 (blu)',
-  appTableStyleMedium4: 'Medio 4 (arancione)',
+  appTableStyleMedium3: 'Medio 3 (arancione)',
   appTableStyleMedium7: 'Medio 7 (verde)',
   appTableStyleDark2: 'Scuro 2 (blu scuro)',
   appCellStyles: 'Stili cella',

@@ -124,6 +124,23 @@ describe('Object look', () => {
     ])
   })
 
+  it("sets the family text is set in, drops it for the board's own, and copies it with a look", () => {
+    const plain = shape('rectangle')
+    expect(styleOf(plain).font).toBe('')
+    const set = withStyle(plain, { font: 'Georgia' })!
+    expect(set.font).toBe('Georgia')
+    expect(styleOf(set).font).toBe('Georgia')
+    expect(lookOf(set).patch.font).toBe('Georgia')
+    expect(withStyle(set, { font: '' })).not.toHaveProperty('font')
+    expect(withStyle({ ...arrow, label: 'calls' } as Shape, { font: 'Georgia' })!.font).toBe(
+      'Georgia',
+    )
+    // a picture has no text to set
+    expect(withStyle(shape('image', { text: undefined, src: 'x' }), { font: 'Georgia' })).toBe(
+      undefined,
+    )
+  })
+
   it('skips locked objects and returns the same list when nothing takes the look', () => {
     const shapes = [shape('rectangle', { locked: true }), shape('note', { id: 'n' })]
     expect(restyle(shapes, new Set(['rectangle', 'n']), { stroke: '#ef4444' })).toBe(shapes)

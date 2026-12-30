@@ -65,8 +65,9 @@ let bulkConstantFillSequence = 0
 export function ooxmlTextRotationToUniver(value: number): { a: number; v?: number } | null {
   if (value === 255) return { a: 0, v: 1 }
   if (value > 180) return null
-  if (value > 90) return { a: 90 - value }
-  return value > 0 ? { a: value } : null
+  // Univer draws a positive angle clockwise; OOXML 1-90 is counterclockwise
+  if (value > 90) return { a: value - 90 }
+  return value > 0 ? { a: -value } : null
 }
 
 export type StructuralJournalOp =
@@ -2903,14 +2904,14 @@ export function toNeutralStyle(s: Record<string, unknown>): WorkbookStyleEdit | 
   }
   if ('tb' in s && typeof s.tb === 'number') style.wrapText = s.tb === 3
   if ('tr' in s) {
-    // Univer angles are counterclockwise-positive; OOXML stores 0-90 up,
-    // 91-180 down (value-90), 255 stacked.
+    // Univer angles are clockwise-positive; OOXML stores 0-90 up
+    // (counterclockwise), 91-180 down (value-90), 255 stacked.
     const tr = s.tr as { a?: unknown; v?: unknown } | null
     if (tr === null) style.textRotation = 0
     else if (tr.v === 1) style.textRotation = 255
     else if (typeof tr.a === 'number' && Number.isFinite(tr.a)) {
       const angle = Math.max(-90, Math.min(90, Math.round(tr.a)))
-      style.textRotation = angle >= 0 ? angle : 90 - angle
+      style.textRotation = angle > 0 ? 90 + angle : Math.abs(angle)
     }
   }
   if ('pd' in s) {

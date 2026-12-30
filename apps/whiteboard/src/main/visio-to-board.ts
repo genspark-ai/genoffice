@@ -26,6 +26,7 @@ import {
   type Point,
   type Page,
   type Shape,
+  fontName,
 } from '../shared/board'
 import type { VisioNote, VisioNoteKind } from '../shared/visio'
 import {
@@ -208,7 +209,9 @@ const clamp = (value: number, low: number, high: number): number =>
 function lettering(style: VisioTextStyle, behind: string | null) {
   const color = hex(style.color)
   const readable = color !== null && contrast(color, behind ?? '#ffffff') >= 1.6
+  const font = fontName.safeParse(style.font)
   return {
+    ...(font.success ? { font: font.data } : {}),
     fontSize: clamp(Math.round(style.size * 2) / 2, 4, 200),
     ...(readable && color !== INK ? { textColor: color } : {}),
     ...(style.bold ? { bold: true } : {}),

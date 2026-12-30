@@ -44,15 +44,15 @@ test('the whiteboard inserts a picture of the board into a new document and a ne
     // with a file opened at launch the first window is not always the shell
     const shell = await waitForPageWithUrl(launched.app, 'shell/out')
     await expect(board.locator('[data-shape="a"]')).toBeVisible()
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     await board.locator('.panel-row', { hasText: 'Insert into Docs' }).click()
     const docs = await waitForPageWithUrl(launched.app, '://docs/')
-    await expect(docs.locator('.doc-protected-image img')).toHaveCount(1, { timeout: 60_000 })
-    await expect(docs.locator('.doc-protected-image img')).toBeVisible()
+    await expect(docs.locator('.doc-page img.doc-inline-img')).toHaveCount(1, { timeout: 60_000 })
+    await expect(docs.locator('.doc-page img.doc-inline-img')).toBeVisible()
     await expect(board.locator('.error-banner')).toHaveCount(0)
 
     await shell.locator('.tab-bar .tab-item', { hasText: 'plan' }).click()
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     await board.locator('.panel-row', { hasText: 'Insert into Slides' }).click()
     const slides = await waitForPageWithUrl(launched.app, '://slides/')
     const pictures = () =>
@@ -84,13 +84,13 @@ test('the whiteboard inserts a picture of the board into a new document and a ne
     // with both already open, the picture goes into them instead of new ones
     const boardTab = shell.locator('.tab-bar .tab-item', { hasText: 'plan' })
     await boardTab.click()
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     await board.locator('.panel-row', { hasText: 'Insert into Slides' }).click()
     await expect.poll(pictures, { timeout: 60_000 }).toEqual([{ inside: true, centered: true }])
     await boardTab.click()
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     await board.locator('.panel-row', { hasText: 'Insert into Docs' }).click()
-    await expect(docs.locator('.doc-protected-image img')).toHaveCount(2, { timeout: 60_000 })
+    await expect(docs.locator('.doc-page img.doc-inline-img')).toHaveCount(2, { timeout: 60_000 })
     await expect(shell.locator('.tab-bar .tab-item')).toHaveCount(TABS)
     await expect(board.locator('.error-banner')).toHaveCount(0)
   } finally {

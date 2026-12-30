@@ -222,8 +222,9 @@ function browserFontBox(
 /**
  * Bullet preview while editing: the canvas hides this node's text (bullets included), so the
  * paragraph div draws its bullet as a ::before (see .slide-text-editor in styles.css) that
- * fills the hanging indent the layout reserved. Not part of the DOM, so extraction and the
- * caret never see it.
+ * fills the hanging indent the layout reserved, on the side the paragraph starts from: the
+ * left, or the right of a right-to-left paragraph. Not part of the DOM, so extraction and
+ * the caret never see it.
  */
 function setEditorBullet(
   p: HTMLElement,
@@ -235,9 +236,9 @@ function setEditorBullet(
     color: string
     bold?: boolean
     widthPx: number
-    /** marL − bullet x: how far the ::before hangs into the left margin (widthPx − hangPx = push past marL) */
+    /** marL − bullet x: how far the ::before hangs into the start margin (widthPx − hangPx = push past marL) */
     hangPx: number
-    /** Picture bullet box relative to the paragraph div (px); the ::before only reserves widthPx */
+    /** Picture bullet box from the paragraph div's start edge and top (px); the ::before only reserves widthPx */
     imageBox?: { x: number; y: number; w: number; h: number }
   },
 ): void {
@@ -283,7 +284,7 @@ function refreshEditorBullet(b: HTMLElement, root: HTMLElement): void {
   if (!widthPx) {
     // Fresh bullet: the engine will write PowerPoint's 0.3125" hanging indent
     widthPx = 22.5 * (parseFloat(root.dataset.norm ?? '') || 1)
-    b.style.marginLeft = `${widthPx}px`
+    b.style.marginInlineStart = `${widthPx}px`
   }
   const hangPx = parseFloat(b.style.getPropertyValue('--bullet-hang')) || widthPx
   let text = '•'
@@ -399,9 +400,10 @@ export function populateEditorDom(
     const align = paraLines[0]?.align
     if (align) p.style.textAlign = align
     // Body text starts at marL, exactly like the canvas (lists/indent used to snap to the
-    // inset edge on entering edit); first-line indent applies only without a bullet
+    // inset edge on entering edit); first-line indent applies only without a bullet.
+    // The canvas measures marL from the right edge of a right-to-left paragraph
     const marL = (!vertical && first.marLPx) || 0
-    if (marL) p.style.marginLeft = `${marL}px`
+    if (marL) p.style.marginInlineStart = `${marL}px`
     const indentPx = (!vertical && first.indentPx) || 0
     if (indentPx && !first.runs.some((r) => r.isBullet)) p.style.textIndent = `${indentPx}px`
     // ── Glyph-position fidelity vs the canvas renderer ──
@@ -471,7 +473,7 @@ export function populateEditorDom(
     if (level) {
       p.dataset.level = String(level)
       // Visual indent hint only when the real marL isn't known (the canvas lays out by marL)
-      if (!marL && !vertical) p.style.marginLeft = `${level * 24}px`
+      if (!marL && !vertical) p.style.marginInlineStart = `${level * 24}px`
     }
     // Original bullet kind, for the ribbon's toggle-off semantics while editing
     const bulletRun = first.runs.find((r) => r.isBullet)
@@ -479,29 +481,39 @@ export function populateEditorDom(
       p.dataset.hadBullet = bulletRun.numType ? 'number' : bulletRun.image ? 'blip' : 'char'
       if (bulletRun.numType) p.dataset.hadNumType = bulletRun.numType
       if (bulletRun.startAt != null) p.dataset.hadStartAt = String(bulletRun.startAt)
+      const style = {
+        text: bulletRun.text,
+        image: bulletRun.image,
+        font: bulletRun.fontFamily,
+        sizePx: bulletRun.fontSizePx,
+        color: normalizeCss(bulletRun.color),
+        bold: bulletRun.bold,
+      }
+      const imageBox = (x: number) => ({
+        x,
+        y: bulletRun.baselineY - first.top - (bulletRun.ascentPx ?? bulletRun.fontSizePx),
+        w: bulletRun.widthPx,
+        h: bulletRun.ascentPx ?? bulletRun.fontSizePx,
+      })
       const textRun = first.runs.find((r) => !r.isBullet)
       const textX = textRun ? textRun.x : bulletRun.x + bulletRun.widthPx
-      // Mirrored (RTL) bullets sit right of the text and get no preview
-      if (!vertical && textX > bulletRun.x) {
+      if (!vertical && effRtl) {
+        // the layout mirrors the paragraph: the glyph hangs the same way from the right
+        const hangPx = marL - Math.max(marL + indentPx, 0)
+        const fromStart =
+          innerW != null && innerW > 0 ? innerW - marL - (bulletRun.x + bulletRun.widthPx) : -hangPx
         setEditorBullet(p, {
-          text: bulletRun.text,
-          image: bulletRun.image,
-          font: bulletRun.fontFamily,
-          sizePx: bulletRun.fontSizePx,
-          color: normalizeCss(bulletRun.color),
-          bold: bulletRun.bold,
+          ...style,
+          widthPx: Math.max(hangPx, bulletRun.widthPx),
+          hangPx,
+          ...(bulletRun.image ? { imageBox: imageBox(fromStart) } : {}),
+        })
+      } else if (!vertical && textX > bulletRun.x) {
+        setEditorBullet(p, {
+          ...style,
           widthPx: textX - bulletRun.x,
           hangPx: marL - bulletRun.x,
-          ...(bulletRun.image
-            ? {
-                imageBox: {
-                  x: bulletRun.x - marL,
-                  y: bulletRun.baselineY - first.top - (bulletRun.ascentPx ?? bulletRun.fontSizePx),
-                  w: bulletRun.widthPx,
-                  h: bulletRun.ascentPx ?? bulletRun.fontSizePx,
-                },
-              }
-            : {}),
+          ...(bulletRun.image ? { imageBox: imageBox(bulletRun.x - marL) } : {}),
         })
       }
     }
@@ -2392,7 +2404,7 @@ export function applySelectionParagraphFormat(patch: {
   }
   // Numbers count from earlier siblings, so a kind/scheme/start change re-numbers the
   // numbered paragraphs below the selection too — only those that already preview a
-  // ::before (mirrored RTL / vertical paragraphs never got one and must not gain a margin)
+  // ::before (vertical paragraphs never got one and must not gain a margin)
   if (bullet || patch.numType != null || patch.startAt != null) {
     for (const el of Array.from(root.children)) {
       if (!(el instanceof HTMLElement) || el.tagName !== 'DIV' || touched.has(el)) continue

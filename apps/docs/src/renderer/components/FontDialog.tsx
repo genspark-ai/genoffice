@@ -58,6 +58,8 @@ const UNDERLINE_NAMES: Record<(typeof UNDERLINE_STYLES)[number], StringKey> = {
   thick: 'appFontULThick',
   dotted: 'appFontULDotted',
   dash: 'appFontULDashed',
+  dotDash: 'ribbonPenDotDash',
+  dotDotDash: 'ribbonPenDotDotDash',
   wave: 'appFontULWavy',
 }
 

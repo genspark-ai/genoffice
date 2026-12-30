@@ -106,12 +106,12 @@ export const OP_DOCS: Record<string, OpDoc> = {
     aiCallable: false,
   },
   bakeImageEdit: {
-    sig: '{id,image,rect,opacityBase?} — PNG payload',
+    sig: '{id,image,rect,opacityBase?,opacityPct?} — PNG payload',
     group: 'image',
     aiCallable: false,
   },
   patchImageEdit: {
-    sig: '{id,input?:{rect?,layer?,quarterTurns?,image?},opacityBase?:string|null} — change fields of a pending image edit (ids are not exposed to the model)',
+    sig: '{id,input?:{rect?,layer?,quarterTurns?,image?},opacityBase?:string|null,opacityPct?} — change fields of a pending image edit (ids are not exposed to the model)',
     group: 'image',
     aiCallable: false,
   },

@@ -39,6 +39,7 @@ import {
   type SeriesRefField,
 } from './chart-series-fields'
 import { ErrorLine, useErrorLines } from './error-slot'
+import { SPARKLINE_COLOR, SPARKLINE_NEGATIVE_COLOR } from './app-constants'
 import { ColorDropdown } from './ColorDropdown'
 import { pickedRangeRef } from './function-arguments'
 import { observeGridRangePick } from './grid-range-pick'
@@ -235,6 +236,20 @@ const installedFrames = new Map<string, InstalledVisualFrame[]>()
 
 export function installedVisualFrames(sheetId: string): readonly InstalledVisualFrame[] {
   return installedFrames.get(sheetId) ?? []
+}
+
+let framesEpoch = 0
+const framesSubscribers = new Set<() => void>()
+
+/// Frames are measured when the visuals are installed, a moment after the edit
+/// that moved them: whoever shows a frame's size reads it again then.
+export function subscribeVisualFrames(notify: () => void): () => void {
+  framesSubscribers.add(notify)
+  return () => framesSubscribers.delete(notify)
+}
+
+export function visualFramesEpoch(): number {
+  return framesEpoch
 }
 
 // Hidden rows and columns retain their stored sizes, but occupy no space
@@ -455,7 +470,7 @@ export function installWorkbookVisuals(
               data-print-visual={visual.id}
               onDoubleClick={
                 visual.kind === 'image'
-                  ? () => visualCommandListener?.('visual:view', visual.id)
+                  ? () => visualCommandListener?.('visual:format-picture', visual.id)
                   : visual.kind === 'ole'
                     ? () => visualCommandListener?.('visual:open-object', visual.id)
                     : undefined
@@ -477,6 +492,8 @@ export function installWorkbookVisuals(
     )
     if (floating) disposables.push(floating)
   }
+  framesEpoch += 1
+  for (const notify of framesSubscribers) notify()
   return disposables
 }
 
@@ -655,8 +672,8 @@ function Sparkline({
   readonly color?: string | undefined
   readonly negativeColor?: string | undefined
 }): React.JSX.Element {
-  const stroke = color ?? '#376092'
-  const negative = negativeColor ?? '#d00000'
+  const stroke = color ?? SPARKLINE_COLOR
+  const negative = negativeColor ?? SPARKLINE_NEGATIVE_COLOR
   const width = 100
   const height = 26
   if (type === 'line') {
@@ -1408,7 +1425,7 @@ function EditableShapeVisual({
             : visual.kind === 'image'
               ? (event) => {
                   if ((event.target as HTMLElement).dataset['corner']) return
-                  visualCommandListener?.('visual:view', visual.id)
+                  visualCommandListener?.('visual:format-picture', visual.id)
                 }
               : undefined
       }
@@ -1417,11 +1434,9 @@ function EditableShapeVisual({
           ? undefined
           : allowText
             ? t('appVisualHintText')
-            : isChart
+            : isChart || visual.kind === 'image'
               ? t('appVisualHintEdit')
-              : visual.kind === 'image'
-                ? t('appVisualHintImage')
-                : t('appVisualHint')
+              : t('appVisualHint')
       }
     >
       {visual.kind === 'chart' && visual.chart ? (

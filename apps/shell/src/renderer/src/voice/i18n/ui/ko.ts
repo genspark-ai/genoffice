@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const ko = {
-  windowTitle: '음성 제어(실험적)',
+  windowTitle: '음성 제어',
   takeoverBadge: '음성 제어가 조작 중 · Esc로 중지',
   takeoverPaused: '사용자가 조작하는 동안 대기 중 · Esc로 중지',
   micTurnOn: '마이크 켜기',
@@ -15,11 +15,11 @@ export const ko = {
   micOffState: '마이크 꺼짐 — 클릭하여 시작',
   noDocument: '열려 있는 문서 없음',
   fastNotReady:
-    '빠른 모델이 설정되지 않았습니다. Genspark에 로그인하거나 설정 \u203a 일반 \u203a 음성 제어 모델에서 입력하세요.',
+    '빠른 모델이 설정되지 않았습니다. Genspark에 로그인하거나 설정 \u203a 음성 \u203a 음성 제어 모델에서 입력하세요.',
   asrNotReady:
-    '음성 인식이 설정되지 않아 입력한 명령만 사용할 수 있습니다. Genspark에 로그인하거나 설정 \u203a 일반 \u203a 음성 제어 모델에서 입력하세요.',
+    '음성 인식이 설정되지 않아 입력한 명령만 사용할 수 있습니다. Genspark에 로그인하거나 설정 \u203a 음성 \u203a 음성 제어 모델에서 입력하세요.',
   ttsNotReady:
-    '음성 응답이 설정되지 않아 응답이 텍스트로만 표시됩니다. Genspark에 로그인하거나 설정 \u203a 일반 \u203a 음성 제어 모델에서 입력하세요.',
+    '음성 응답이 설정되지 않아 응답이 텍스트로만 표시됩니다. Genspark에 로그인하거나 설정 \u203a 음성 \u203a 음성 제어 모델에서 입력하세요.',
   micDenied: '마이크 접근이 거부되었습니다.',
   micMissing: '마이크를 찾을 수 없습니다. 마이크를 연결한 후 다시 시도하세요.',
   micBusy: '마이크를 열 수 없습니다. 다른 앱에서 사용 중일 수 있습니다.',
@@ -37,6 +37,7 @@ export const ko = {
   send: '보내기',
   stop: '현재 작업 중지',
   clear: '대화 지우기',
+  openSettings: '음성 제어 설정',
   stopped: '중지했습니다.',
   done: '완료했습니다.',
   nothingDone: '변경된 내용이 없습니다. 다른 표현으로 다시 말해 보세요.',
@@ -89,4 +90,34 @@ export const ko = {
   notes: '기억할 내용',
   notesHint:
     '모든 명령에서 따릅니다: 호칭, 답변 언어, 즐겨 쓰는 앱 등. “기억해 줘…”라고 말해서 추가할 수도 있습니다.',
+  ownVoice: '내 목소리',
+  ownVoiceDesc:
+    '아래 글을 읽어 녹음하면 Genspark가 그 녹음으로 내 목소리를 만듭니다. 음성 답변과 슬라이드 내레이션에 쓸 수 있습니다.',
+  ownVoiceReady: '내 목소리가 준비되었습니다. 음성 답변과 슬라이드 내레이션에 쓸 수 있습니다.',
+  ownVoiceLost:
+    '내 목소리를 더 이상 쓸 수 없어 당분간 기본 목소리를 사용합니다. 다시 녹음해 주세요.',
+  ownVoiceSignIn: 'Genspark에 로그인하면 내 목소리를 녹음할 수 있습니다.',
+  ownVoiceUse: '답변을 내 목소리로 듣기',
+  ownVoiceCurrent: '현재 목소리',
+  ownVoiceListen: '들어보기',
+  ownVoiceStopListening: '중지',
+  ownVoiceReplace: '다시 녹음',
+  ownVoiceDelete: '삭제',
+  ownVoiceReadThis: '조용한 곳에서 평소 속도로 읽어 주세요:',
+  ownVoiceScript:
+    '여러분, 안녕하세요. 만나서 정말 반갑습니다. 저는 평소에 책을 읽고 산책하는 것을 좋아하고, 친구들과 커피를 마시며 이야기하는 것도 즐깁니다. 오늘은 날씨가 좋고 햇살이 따뜻해서 거리에 어제보다 사람이 많습니다. 오후 세 시에 회의가 있고, 끝난 뒤에는 마트에서 과일과 우유를 살 생각입니다. 오늘도 즐거운 하루 보내세요. 다음에 또 만나요.',
+  ownVoiceNew: '새 목소리 녹음',
+  ownVoiceCost: '본인의 목소리만 사용하세요. 목소리를 만들면 Genspark 크레딧이 사용됩니다.',
+  ownVoiceRecord: '녹음 시작',
+  ownVoiceLanguage: '읽을 언어',
+  ownVoiceRecording: '녹음 중 {seconds}초',
+  ownVoiceStop: '녹음 중지',
+  ownVoiceSample: '녹음 준비 완료',
+  ownVoiceMaking: '목소리를 만드는 중…',
+  ownVoiceAgain: '처음부터 다시',
+  ownVoiceMake: '내 목소리 만들기',
+  ownVoiceTooShort: '녹음이 너무 짧습니다. 10초 이상이어야 합니다.',
+  ownVoiceBadFile: '이 오디오를 읽을 수 없습니다.',
+  ownVoiceNoPreview: '지금은 들어볼 수 없습니다. 잠시 후 다시 시도해 주세요.',
+  ownVoicePreviewText: '안녕하세요, 제 목소리입니다. 저처럼 들리나요?',
 } satisfies Record<keyof typeof zh, string>

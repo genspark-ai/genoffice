@@ -59,6 +59,7 @@ function applyLanguage(lang: Lang): void {
   }
   el('stop').textContent = strings.stop
   el('clear').textContent = strings.clear
+  el('settings').title = el('settings').ariaLabel = strings.openSettings
   el('confirm-yes').textContent = strings.confirmYes
   el('confirm-no').textContent = strings.confirmNo
   if (asking) confirmText.textContent = confirmQuestion(asking)
@@ -784,6 +785,7 @@ document.addEventListener('drop', (event) => {
 el('confirm-yes').addEventListener('click', () => answerConfirm(true))
 el('confirm-no').addEventListener('click', () => answerConfirm(false))
 el('stop').addEventListener('click', () => api.stop())
+el('settings').addEventListener('click', () => api.openSettings())
 el('clear').addEventListener('click', () => {
   api.clear()
   log.replaceChildren()

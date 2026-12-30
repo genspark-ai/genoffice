@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const vi = {
-  windowTitle: 'Điều khiển bằng giọng nói (thử nghiệm)',
+  windowTitle: 'Điều khiển bằng giọng nói',
   takeoverBadge: 'Điều khiển bằng giọng nói đang thao tác · Nhấn Esc để dừng',
   takeoverPaused: 'Đang chờ trong khi bạn dùng chuột hoặc bàn phím · Nhấn Esc để dừng',
   micTurnOn: 'Bật micrô',
@@ -15,11 +15,11 @@ export const vi = {
   micOffState: 'Micrô đang tắt — nhấp để bắt đầu',
   noDocument: 'Không có tài liệu nào đang mở',
   fastNotReady:
-    'Mô hình nhanh chưa được thiết lập. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Chung \u203a Mô hình điều khiển bằng giọng nói.',
+    'Mô hình nhanh chưa được thiết lập. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Giọng nói \u203a Mô hình điều khiển bằng giọng nói.',
   asrNotReady:
-    'Nhận dạng giọng nói chưa được thiết lập nên chỉ dùng được lệnh nhập bằng bàn phím. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Chung \u203a Mô hình điều khiển bằng giọng nói.',
+    'Nhận dạng giọng nói chưa được thiết lập nên chỉ dùng được lệnh nhập bằng bàn phím. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Giọng nói \u203a Mô hình điều khiển bằng giọng nói.',
   ttsNotReady:
-    'Trả lời bằng giọng nói chưa được thiết lập nên câu trả lời chỉ hiện dưới dạng văn bản. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Chung \u203a Mô hình điều khiển bằng giọng nói.',
+    'Trả lời bằng giọng nói chưa được thiết lập nên câu trả lời chỉ hiện dưới dạng văn bản. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Giọng nói \u203a Mô hình điều khiển bằng giọng nói.',
   micDenied: 'Quyền truy cập micrô đã bị từ chối.',
   micMissing: 'Không tìm thấy micrô. Hãy kết nối micrô rồi thử lại.',
   micBusy: 'Không mở được micrô. Có thể ứng dụng khác đang dùng micrô.',
@@ -37,6 +37,7 @@ export const vi = {
   send: 'Gửi',
   stop: 'Dừng tác vụ hiện tại',
   clear: 'Xóa cuộc trò chuyện',
+  openSettings: 'Cài đặt điều khiển bằng giọng nói',
   stopped: 'Đã dừng.',
   done: 'Đã xong.',
   nothingDone: 'Không có gì thay đổi. Hãy thử nói theo cách khác.',
@@ -90,4 +91,35 @@ export const vi = {
   notes: 'Cần ghi nhớ',
   notesHint:
     'Được áp dụng cho mọi lệnh: cách xưng hô với bạn, ngôn ngữ trả lời, ứng dụng bạn ưa dùng. Nói “hãy nhớ…” để thêm một dòng bằng giọng nói.',
+  ownVoice: 'Giọng của tôi',
+  ownVoiceDesc:
+    'Hãy ghi âm khi đọc đoạn văn bên dưới, Genspark sẽ tạo giọng nói của riêng bạn từ bản ghi đó, dùng cho câu trả lời bằng giọng nói và lời thuyết minh trang chiếu.',
+  ownVoiceReady:
+    'Giọng của bạn đã sẵn sàng cho câu trả lời bằng giọng nói và lời thuyết minh trang chiếu.',
+  ownVoiceLost:
+    'Giọng của bạn không còn dùng được nên tạm thời dùng giọng mặc định. Vui lòng ghi âm lại.',
+  ownVoiceSignIn: 'Đăng nhập Genspark để ghi âm giọng của riêng bạn.',
+  ownVoiceUse: 'Đọc câu trả lời bằng giọng của tôi',
+  ownVoiceCurrent: 'Giọng hiện tại',
+  ownVoiceListen: 'Nghe thử',
+  ownVoiceStopListening: 'Dừng',
+  ownVoiceReplace: 'Ghi âm lại',
+  ownVoiceDelete: 'Xóa',
+  ownVoiceReadThis: 'Ở nơi yên tĩnh, hãy đọc to đoạn này với tốc độ bình thường:',
+  ownVoiceScript:
+    'Xin chào mọi người, tôi rất vui được làm quen với các bạn. Tôi thích đọc sách và đi dạo, và cũng thích uống cà phê, trò chuyện cùng bạn bè. Hôm nay thời tiết rất đẹp, trời nắng và trên phố đông người hơn hôm qua. Ba giờ chiều tôi có một cuộc họp, sau đó tôi định ghé siêu thị mua ít trái cây và sữa. Chúc các bạn một ngày thật vui. Hẹn gặp lại lần sau.',
+  ownVoiceNew: 'Ghi âm giọng mới',
+  ownVoiceCost: 'Chỉ dùng giọng của chính bạn. Việc tạo giọng nói sẽ dùng tín dụng Genspark.',
+  ownVoiceRecord: 'Bắt đầu ghi âm',
+  ownVoiceLanguage: 'Ngôn ngữ đọc',
+  ownVoiceRecording: 'Đang ghi âm, {seconds} giây',
+  ownVoiceStop: 'Dừng ghi âm',
+  ownVoiceSample: 'Bản ghi đã sẵn sàng',
+  ownVoiceMaking: 'Đang tạo giọng của bạn…',
+  ownVoiceAgain: 'Làm lại từ đầu',
+  ownVoiceMake: 'Tạo giọng của tôi',
+  ownVoiceTooShort: 'Bản ghi quá ngắn. Cần ít nhất 10 giây.',
+  ownVoiceBadFile: 'Không đọc được âm thanh này.',
+  ownVoiceNoPreview: 'Hiện không phát được giọng nói. Vui lòng thử lại sau.',
+  ownVoicePreviewText: 'Xin chào, đây là giọng của tôi. Nghe có giống tôi không?',
 } satisfies Record<keyof typeof zh, string>

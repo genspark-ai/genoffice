@@ -8,6 +8,7 @@ import {
   parseBoardOps,
   runBoardOps,
   saveBoard,
+  withOpFiles,
 } from '../formats/whiteboard'
 import { readInput, resolveInput, resolveOutput, writeOutput } from '../fs'
 import { readOpsInput } from '../ops-input'
@@ -100,7 +101,9 @@ async function apply(
   const path = resolveInput(file, ctx)
   const mode = batchMode(args)
   const { text, source } = readOpsInput(args, ctx)
-  const ops = parseBoardOps(text, source)
+  const ops = withOpFiles(parseBoardOps(text, source), (given) =>
+    readInput(resolveInput(given, ctx)),
+  )
   const board = openBoard(readInput(path), path)
   const batch = runBoardOps(board, ops, mode, pageNumber(args))
   // an op refused on some of its objects counts as failed, also when it changed the others

@@ -44,6 +44,7 @@ import {
   shapeBackgroundCss,
   shapePaths,
   shapeTextInsetsPx,
+  shapeBackgroundImage,
 } from './shape-svg'
 import {
   pictureFilterCss,
@@ -83,6 +84,7 @@ import {
   positionDecl,
   textEffectDecls,
   textFillDecls,
+  textFillGradientCss,
 } from './text-effects'
 import { t } from '../i18n/locale'
 import {
@@ -2484,6 +2486,13 @@ export function textboxBoxStyle(
   const flipped = (box.flipH || box.flipV) && !isStraightLineKind(box.prst)
   const flipsWhole = flipped && !!box.fillImageDataUrl && box.paras.length === 0
   const mirror = flipped && !flipsWhole ? { h: box.flipH, v: box.flipV } : undefined
+  const dash = box.borderDashStyle ?? box.borderDash
+  // CSS borders have no lengths of dashes: a dashed rectangle is drawn like the other shapes
+  const drawnPrst =
+    box.prst ??
+    (box.borderColor && box.borderDashStyle && box.heightPx && !box.fillImageDataUrl
+      ? 'rect'
+      : undefined)
   const geomCss = picClip
     ? null
     : box.pathData
@@ -2495,11 +2504,12 @@ export function textboxBoxStyle(
           box.borderColor,
           box.borderWidthPx,
           mirror,
-          box.borderDash,
+          dash,
+          box.fillGradient,
         )
-      : box.prst
+      : drawnPrst
         ? shapeBackgroundCss(
-            box.prst,
+            drawnPrst,
             boxW,
             boxH,
             fill,
@@ -2509,7 +2519,8 @@ export function textboxBoxStyle(
               vert: box.lineVert,
               flipH: box.flipH,
               flipV: box.flipV,
-              dash: box.borderDash,
+              dash,
+              gradient: box.fillGradient,
               hatch: box.borderPattern,
               adjust: box.prstAdjust,
               ends: box.lineEnds,
@@ -2526,12 +2537,31 @@ export function textboxBoxStyle(
   const waStyle = box.wordArtId ? WORDART_CSS[box.wordArtId] : undefined
   // picture fill (photo boxes / a:blipFill): tiles repeat at natural size,
   // stretch fills cover the whole box. Document data, hence inline.
+  // a shape's outline lies over its picture; a photo box keeps to the photo
+  const pictureOutline =
+    picClip && box.borderColor && !box.picture
+      ? shapeBackgroundImage(
+          box.prst!,
+          boxW,
+          boxH,
+          undefined,
+          box.borderColor,
+          { dash, adjust: box.prstAdjust },
+          box.borderWidthPx,
+        )
+      : null
+  const over = pictureOutline
+    ? { image: `${pictureOutline},`, size: '100% 100%,', repeat: 'no-repeat,' }
+    : { image: '', size: '', repeat: '' }
   const fillImage = box.fillImageDataUrl
-    ? `background-image:url("${box.fillImageDataUrl}");` +
+    ? `background-image:${over.image}url("${box.fillImageDataUrl}");` +
       (box.fillTile
-        ? 'background-repeat:repeat'
-        : 'background-repeat:no-repeat;background-size:100% 100%')
-    : ''
+        ? `background-repeat:${over.repeat}repeat` +
+          (pictureOutline ? `;background-size:${over.size}auto` : '')
+        : `background-repeat:${over.repeat}no-repeat;background-size:${over.size}100% 100%`)
+    : !geomCss && box.fillGradient
+      ? `background-image:${textFillGradientCss(box.fillGradient)}`
+      : ''
   // a filter recolours the whole box, so only a bare picture takes one
   const fillRecolor =
     box.picture && box.fillImageDuotone && !box.borderColor && box.paras.length === 0
@@ -2553,9 +2583,13 @@ export function textboxBoxStyle(
     geomCss ?? '',
     headsOver ? `overflow:visible${floatPos ? '' : ';position:relative'}` : '',
     !geomCss && fill ? `background-color:#${fill}` : '',
-    !geomCss && box.borderColor ? `border-color:#${box.borderColor}` : '',
-    !geomCss && box.borderColor ? `border-width:${box.borderWidthPx ?? 1}px` : '',
-    !geomCss && box.borderColor && box.borderDash ? `border-style:${box.borderDash}` : '',
+    !geomCss && !pictureOutline && box.borderColor ? `border-color:#${box.borderColor}` : '',
+    !geomCss && !pictureOutline && box.borderColor
+      ? `border-width:${box.borderWidthPx ?? 1}px`
+      : '',
+    !geomCss && !pictureOutline && box.borderColor && box.borderDash
+      ? `border-style:${box.borderDash}`
+      : '',
     fillImage,
     fillRecolor,
     picClip ? `clip-path:path("${picClip}")` : '',
@@ -2817,12 +2851,21 @@ function runSegments(
 
 /** segments of runs rendered one at a time: each stays its own paragraph and sees the
  *  run on either side, where a date separator can sit on the run boundary */
-export function loneRunSegments(runs: Run[]): (InlineSegments | undefined)[] {
-  if (!runs.some(runIsRtl)) return runs.map(() => undefined)
+export const staticAsciiFamily = (styleId?: string | null): string | null =>
+  staticAsciiOf(styleId ?? undefined)
+
+export function loneRunSegments(
+  runs: Run[],
+  styleId?: string | null,
+): (InlineSegments | undefined)[] {
+  const para = styleId ? { styleId } : undefined
+  // without a style a run is segmented where it is drawn, by the document's own face
+  if (!runs.some(runIsRtl))
+    return runs.map((run) => (para ? runSegments([run], undefined, para)[0] : undefined))
   const inked = (r: Run) => r.text !== '' || !!r.image
   return runs.map(
     (run, k) =>
-      runSegments([run], undefined, undefined, {
+      runSegments([run], undefined, para, {
         before: runs.slice(0, k).filter(inked).slice(-1),
         after: runs
           .slice(k + 1)

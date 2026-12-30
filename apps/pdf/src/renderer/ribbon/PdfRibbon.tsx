@@ -24,7 +24,7 @@ export function PdfRibbon({ h }: { h: PdfRibbonHost }) {
     redo,
     redoStack,
     ribbonTab,
-    save,
+    saveByUser,
     saveError,
     saveState,
     setAiCollapsed,
@@ -49,7 +49,7 @@ export function PdfRibbon({ h }: { h: PdfRibbonHost }) {
           data-tip={`${t('save')} (${platformShortcuts('⌘S')})`}
           aria-label={t('save')}
           disabled={!dirty || saveState === 'saving'}
-          onClick={() => void save()}
+          onClick={saveByUser}
         >
           <IconSave />
         </button>

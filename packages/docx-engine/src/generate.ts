@@ -1323,11 +1323,18 @@ function patchTxbxContent(
  * w:txbxContent among all non-fallback segments, empty ones included, so the
  * mapping survives paragraphs that mix text-bearing boxes with ink-only
  * shapes. `inject` carries the first text of shapes that have no
- * w:txbxContent at all, addressed by their wps:cNvPr id.
+ * w:txbxContent at all, addressed by their wps:cNvPr id, or by the ordinal of
+ * their drawing (TextboxDisplay.drawingIndex) when they have none.
  */
+export interface ShapeTextInject {
+  shapeId?: string
+  drawingIndex?: number
+  paras: TextboxParaPatch[]
+}
+
 export interface TextboxParasPatchSet {
   byIndex?: ReadonlyArray<ReadonlyArray<TextboxParaPatch | null | undefined> | null | undefined>
-  inject?: ReadonlyArray<{ shapeId: string; paras: TextboxParaPatch[] }>
+  inject?: ReadonlyArray<ShapeTextInject>
 }
 
 /**
@@ -1451,14 +1458,24 @@ export function textboxParaTexts(paragraphXml: string): string[][] {
  * rewritten instead. The VML fallback twin is left alone: only pre-2010 Word
  * builds read it, and pairing it up is not worth corrupting on a miss.
  */
-function injectShapeText(
-  paragraphXml: string,
-  entry: { shapeId: string; paras: TextboxParaPatch[] },
-): string {
-  for (const seg of xmlSegments(paragraphXml, 'wps:wsp', 0, paragraphXml.length)) {
+function injectShapeText(paragraphXml: string, entry: ShapeTextInject): string {
+  const own =
+    entry.shapeId === undefined && entry.drawingIndex !== undefined
+      ? xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)[entry.drawingIndex]
+      : undefined
+  if (entry.shapeId === undefined && !own) return paragraphXml
+  const shapes = xmlSegments(
+    paragraphXml,
+    'wps:wsp',
+    own?.start ?? 0,
+    own?.end ?? paragraphXml.length,
+  )
+  // a drawing of several shapes does not say which one is meant
+  if (own && shapes.length !== 1) return paragraphXml
+  for (const seg of shapes) {
     let shapeXml = paragraphXml.slice(seg.start, seg.end)
     const id = /<wps:cNvPr\b[^>]*\bid="([^"]+)"/.exec(shapeXml)?.[1]
-    if (id !== entry.shapeId) continue
+    if (!own && id !== entry.shapeId) continue
     if (shapeXml.includes('<wps:txbx')) {
       const content = xmlSegments(shapeXml, 'w:txbxContent', 0, shapeXml.length)[0]
       if (!content) return paragraphXml
@@ -1695,6 +1712,14 @@ export interface ShapeStylePatch {
   fillHex?: string | null
   /** outline color hex without '#'; null = no outline; undefined = keep */
   borderHex?: string | null
+  /** a gradient in the fill's place; wins over fillHex */
+  fillGradient?: Extract<TextFill, { kind: 'gradient' }>
+  /** a stretched picture in the fill's place, by its relationship id (or placeholder); wins over fillHex */
+  fillPicture?: string
+  /** a:prstDash value of the outline ('solid' for an unbroken one); undefined = keep */
+  dash?: string
+  /** which ends of the outline carry an arrow; an arrow that is there keeps its form; undefined = keep */
+  arrows?: { head: boolean; tail: boolean }
   /** rotation in degrees clockwise; null or 0 clears a:xfrm@rot; undefined = keep */
   rotDeg?: number | null
   /** turn a:xfrm@flipH / @flipV over from what the drawing says now */
@@ -1706,6 +1731,8 @@ export interface ShapeStylePatch {
   vert?: TextboxVert | null
   /** the box's own drawing (TextboxDisplay.drawingIndex); without it the box is the nth box drawing */
   drawingIndex?: number
+  /** a shape inside a group, by its wps:cNvPr id: its fill and outline are written on it */
+  memberId?: string
 }
 
 function patchBodyVert(drawingXml: string, vert: TextboxVert | null): string {
@@ -1779,35 +1806,152 @@ function patchShapeLineWidth(spPr: string, borderWidthPx: number | null): string
   return spPr.replace(ln[0], tag)
 }
 
-/** Replace the first fill slot (a:solidFill/a:noFill) inside an XML slice. */
-function replaceFillSlot(xml: string, hex: string | null): string {
-  const markup = hex ? `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>` : '<a:noFill/>'
-  if (/<a:solidFill>[\s\S]*?<\/a:solidFill>/.test(xml)) {
-    return xml.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, markup)
+const FILL_TAGS = ['a:noFill', 'a:solidFill', 'a:gradFill', 'a:blipFill', 'a:pattFill', 'a:grpFill']
+/** what stands before the fill in a:CT_ShapeProperties, and the order inside a:ln */
+const BEFORE_FILL = ['a:xfrm', 'a:custGeom', 'a:prstGeom']
+const LN_ORDER = [
+  FILL_TAGS,
+  ['a:prstDash', 'a:custDash'],
+  ['a:round', 'a:bevel', 'a:miter'],
+  ['a:headEnd'],
+  ['a:tailEnd'],
+]
+
+const solidOrNone = (hex: string | null): string =>
+  hex ? `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>` : '<a:noFill/>'
+
+/** an element with the children `tags` replaced by `markup`, put after everything named in `before` */
+function withChild(
+  xml: string,
+  tags: readonly string[],
+  markup: string,
+  before: readonly string[],
+): string {
+  const open = /^<[^>]*>/.exec(xml)![0]
+  const name = /^<([\w:]+)/.exec(open)![1]
+  const empty = open.endsWith('/>')
+  const inner = empty ? '' : xml.slice(open.length, xml.lastIndexOf('</'))
+  const kept = splitXmlChildren(inner).filter((child) => !tags.includes(child.name))
+  let at = 0
+  kept.forEach((child, i) => {
+    if (before.includes(child.name)) at = i + 1
+  })
+  const children = kept.map((child) => child.xml)
+  children.splice(at, 0, markup)
+  return `${empty ? open.replace(/\s*\/>$/, '>') : open}${children.join('')}</${name}>`
+}
+
+function gradientXml(fill: Extract<TextFill, { kind: 'gradient' }>): string {
+  const stops = fill.stops
+    .map(({ pos, color, alpha }) => {
+      const see =
+        alpha !== undefined && alpha < 1 ? `<a:alpha val="${Math.round(alpha * 100000)}"/>` : ''
+      return `<a:gs pos="${Math.round(pos * 100000)}"><a:srgbClr val="${color}">${see}</a:srgbClr></a:gs>`
+    })
+    .join('')
+  const { l, t, r, b } = fill.fillToRect ?? { l: 50000, t: 50000, r: 50000, b: 50000 }
+  const spread = fill.path
+    ? `<a:path path="${fill.path}"><a:fillToRect l="${l}" t="${t}" r="${r}" b="${b}"/></a:path>`
+    : `<a:lin ang="${Math.round(fill.angleDeg * 60000)}" scaled="${fill.scaled ? 1 : 0}"/>`
+  return `<a:gradFill rotWithShape="1"><a:gsLst>${stops}</a:gsLst>${spread}</a:gradFill>`
+}
+
+const pictureFillXml = (rId: string): string =>
+  `<a:blipFill dpi="0" rotWithShape="1"><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${escapeXmlAttr(rId)}"/>` +
+  '<a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
+
+/** the shape's own fill, whatever it was: a gradient, a picture or a theme fill gives way too */
+function patchShapeFill(spPr: string, style: ShapeStylePatch): string {
+  const markup = style.fillGradient
+    ? gradientXml(style.fillGradient)
+    : style.fillPicture
+      ? pictureFillXml(style.fillPicture)
+      : style.fillHex !== undefined
+        ? solidOrNone(style.fillHex)
+        : null
+  return markup === null ? spPr : withChild(spPr, FILL_TAGS, markup, BEFORE_FILL)
+}
+
+/** colour, dashes and arrows of the outline; a shape without an a:ln of its own gets one */
+function patchShapeLine(spPr: string, style: ShapeStylePatch): string {
+  const { borderHex, dash, arrows } = style
+  if (borderHex === undefined && dash === undefined && !arrows) return spPr
+  const was = splitXmlChildren(spPr.slice(spPr.indexOf('>') + 1, spPr.lastIndexOf('</'))).find(
+    (child) => child.name === 'a:ln',
+  )?.xml
+  let ln = was ?? '<a:ln></a:ln>'
+  const put = (slot: number, tags: readonly string[], markup: string) => {
+    ln = withChild(ln, tags, markup, LN_ORDER.slice(0, slot).flat())
   }
-  if (xml.includes('<a:noFill/>')) return xml.replace('<a:noFill/>', markup)
-  return xml
+  if (borderHex !== undefined) put(0, FILL_TAGS, solidOrNone(borderHex))
+  if (dash !== undefined) put(1, LN_ORDER[1], `<a:prstDash val="${escapeXmlAttr(dash)}"/>`)
+  if (arrows)
+    for (const [slot, tag, on] of [
+      [3, 'a:headEnd', arrows.head],
+      [4, 'a:tailEnd', arrows.tail],
+    ] as const) {
+      const type = new RegExp(`<${tag}\\b[^>]*\\btype="([^"]*)"`).exec(ln)?.[1]
+      const has = !!type && type !== 'none'
+      if (has !== on) put(slot, [tag], `<${tag} type="${on ? 'triangle' : 'none'}"/>`)
+    }
+  if (was === ln || (was === undefined && ln === '<a:ln></a:ln>')) return spPr
+  return was === undefined
+    ? withChild(spPr, ['a:ln'], ln, [...BEFORE_FILL, ...FILL_TAGS])
+    : spPr.replace(was, () => ln)
+}
+
+const styleIdle = (s: ShapeStylePatch | null | undefined): boolean =>
+  s == null ||
+  (s.fillHex === undefined &&
+    s.borderHex === undefined &&
+    s.fillGradient === undefined &&
+    s.fillPicture === undefined &&
+    s.dash === undefined &&
+    s.arrows === undefined &&
+    s.rotDeg === undefined &&
+    !s.toggleFlipH &&
+    !s.toggleFlipV &&
+    s.borderWidthPx === undefined &&
+    s.vert === undefined)
+
+const WSP_SPPR = /<wps:spPr(?:\s[^>]*[^>/])?>[\s\S]*?<\/wps:spPr>/
+
+/** fill and outline of the group members among `styles`; what is left of each goes by its drawing */
+function patchGroupMembers(
+  paragraphXml: string,
+  styles: ReadonlyArray<ShapeStylePatch | null | undefined>,
+): { xml: string; rest: Array<ShapeStylePatch | null | undefined> } {
+  let xml = paragraphXml
+  const rest = styles.map((style) => {
+    if (!style?.memberId) return style
+    const { rotDeg, toggleFlipH, toggleFlipV, vert, drawingIndex } = style
+    const others = { rotDeg, toggleFlipH, toggleFlipV, vert, drawingIndex }
+    const named = new RegExp(`^<wps:wsp\\b[^>]*>\\s*<wps:cNvPr\\b[^>]*\\bid="${style.memberId}"`)
+    const found = xmlSegments(xml, 'wps:wsp', 0, xml.length).filter(({ start, end }) =>
+      named.test(xml.slice(start, end)),
+    )
+    // ids are not always unique: a shape that cannot be told apart is left alone
+    if (found.length !== 1) return others
+    const { start, end } = found[0]
+    const shape = xml.slice(start, end).replace(WSP_SPPR, (spPr) => {
+      const drawn = patchShapeLine(patchShapeFill(spPr, style), style)
+      return style.borderWidthPx === undefined
+        ? drawn
+        : patchShapeLineWidth(drawn, style.borderWidthPx)
+    })
+    xml = xml.slice(0, start) + shape + xml.slice(end)
+    return others
+  })
+  return { xml, rest }
 }
 
 /** Recolor floating shapes/textboxes/lines (same drawing set as extractTextboxes). */
 export function patchShapeStyles(
-  paragraphXml: string,
-  styles: ReadonlyArray<ShapeStylePatch | null | undefined>,
+  sourceXml: string,
+  sourceStyles: ReadonlyArray<ShapeStylePatch | null | undefined>,
 ): string {
-  if (
-    styles.every(
-      (s) =>
-        s == null ||
-        (s.fillHex === undefined &&
-          s.borderHex === undefined &&
-          s.rotDeg === undefined &&
-          !s.toggleFlipH &&
-          !s.toggleFlipV &&
-          s.borderWidthPx === undefined &&
-          s.vert === undefined),
-    )
-  )
-    return paragraphXml
+  if (sourceStyles.every(styleIdle)) return sourceXml
+  const { xml: paragraphXml, rest: styles } = patchGroupMembers(sourceXml, sourceStyles)
   const drawings = xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)
   let out = ''
   let cursor = 0
@@ -1815,43 +1959,17 @@ export function patchShapeStyles(
   for (const [index, drawing] of drawings.entries()) {
     let drawingXml = paragraphXml.slice(drawing.start, drawing.end)
     const style = targets[index]
-    if (
-      !style ||
-      (style.fillHex === undefined &&
-        style.borderHex === undefined &&
-        style.rotDeg === undefined &&
-        !style.toggleFlipH &&
-        !style.toggleFlipV &&
-        style.borderWidthPx === undefined &&
-        style.vert === undefined)
-    )
-      continue
+    if (!style || styleIdle(style)) continue
     const flips = !!style.toggleFlipH || !!style.toggleFlipV
-    const spPrMatch = /<wps:spPr>[\s\S]*?<\/wps:spPr>/.exec(drawingXml)
+    // Word writes attributes on it (bwMode) as often as not
+    const spPrMatch = WSP_SPPR.exec(drawingXml)
     if (spPrMatch) {
       let spPr = spPrMatch[0]
-      const lnStart = spPr.search(/<a:ln[\s>]/)
-      if (style.fillHex !== undefined) {
-        // the shape fill slot lives before a:ln; outline colors stay untouched
-        const head = lnStart === -1 ? spPr : spPr.slice(0, lnStart)
-        const tail = lnStart === -1 ? '' : spPr.slice(lnStart)
-        spPr = replaceFillSlot(head, style.fillHex) + tail
-      }
-      if (style.borderHex !== undefined) {
-        const lnMatch = /<a:ln[\s>][\s\S]*?<\/a:ln>/.exec(spPr)
-        if (lnMatch) {
-          spPr = spPr.replace(lnMatch[0], replaceFillSlot(lnMatch[0], style.borderHex))
-        } else if (style.borderHex) {
-          spPr = spPr.replace(
-            '</wps:spPr>',
-            `<a:ln><a:solidFill><a:srgbClr val="${style.borderHex}"/></a:solidFill></a:ln></wps:spPr>`,
-          )
-        }
-      }
+      spPr = patchShapeLine(patchShapeFill(spPr, style), style)
       if (style.rotDeg !== undefined) spPr = patchShapeRotation(spPr, style.rotDeg)
       if (flips) spPr = toggleShapeFlips(spPr, !!style.toggleFlipH, !!style.toggleFlipV)
       if (style.borderWidthPx !== undefined) spPr = patchShapeLineWidth(spPr, style.borderWidthPx)
-      drawingXml = drawingXml.replace(spPrMatch[0], spPr)
+      drawingXml = drawingXml.replace(spPrMatch[0], () => spPr)
     }
     // a picture drawn as a box of its paragraph turns on its own pic:spPr
     const picSpPr = spPrMatch ? null : /<pic:spPr\b[^>]*>[\s\S]*?<\/pic:spPr>/.exec(drawingXml)
@@ -2005,7 +2123,8 @@ interface PPrChild {
 /** w:spacing element for a ParaFormat ('' when nothing is set) — shared by body and table-cell paragraphs */
 function paraSpacingXml(format: ParaFormat): string {
   const attrs: string[] = []
-  if (format.spaceBefore && format.spaceBefore > 0) {
+  // explicit 0 overrides the style's space-before, as below for the space after
+  if (format.spaceBefore !== undefined && format.spaceBefore >= 0) {
     attrs.push(`w:before="${Math.round(format.spaceBefore)}"`)
   }
   // explicit "0" must be written back: a bare literal would not override a

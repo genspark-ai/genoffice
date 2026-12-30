@@ -133,6 +133,58 @@
   height: 16px;
 }
 
+/* on the full band they take the room their rows have: 18px in three rows,
+   20px in two. The line stays 1px. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-drop *)
+  .rb-small:not(.rb-drop *)
+  > :is(.fl-icon, .wd-icon) {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-drop *)
+  .rb-small:not(.rb-drop *)
+  > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.889 !important;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-drop *)
+  .rb-small:not(.rb-drop *)
+  > .wd-icon[data-fl-size='32'] {
+  stroke-width: 1.778 !important;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-drop *):has(> * + *):not(:has(> * + * + *))
+  .rb-small:not(.rb-drop *)
+  > :is(.fl-icon, .wd-icon) {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-drop *):has(> * + *):not(:has(> * + * + *))
+  .rb-small:not(.rb-drop *)
+  > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.8 !important;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-drop *):has(> * + *):not(:has(> * + * + *))
+  .rb-small:not(.rb-drop *)
+  > .wd-icon[data-fl-size='32'] {
+  stroke-width: 1.6 !important;
+}
+
 /* the old 24-unit line glyphs that remain (Save / Undo / Redo stay on the tab
    row; the transition and effect cells) keep their own stroke pinning */
 
@@ -195,7 +247,6 @@
 .rb-ai-menu .rb-menu-glyph.ai-feature-icon {
   width: 16px;
   height: 16px;
-  top: 0;
 }
 
 .rb-ai-menu .rb-menu-glyph.ai-feature-icon svg {
@@ -388,7 +439,6 @@
 
 .ribbon-body .rb-gallery-cards > .rb-big > span:not(.rb-big-icon) {
   min-height: 13px !important;
-  font-size: 10.5px;
   line-height: 13px !important;
 }
 
@@ -418,10 +468,9 @@
   box-shadow: none;
 }
 
-/* the full gallery under a frame: four cards a row, round corners */
+/* the full gallery under a frame: four cards a row */
 .ribbon .rb-gallery-menu {
   padding: 6px;
-  border-radius: 12px;
 }
 
 .ribbon .rb-gallery-menu-grid {
@@ -435,17 +484,16 @@
 }
 
 /* ---- Design ▸ Variants: the menu of the big Variants button ----
- * PowerPoint 16.118 opens one row of the variant previews; ours are the
- * deck's variant swatches, two to a row, as large previews */
+ * the deck's variant swatches in one row, as large previews */
 .ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery {
   display: grid;
-  grid-template-columns: repeat(2, 108px);
-  gap: 8px;
-  padding: 4px;
+  grid-template-columns: repeat(4, 97px);
+  gap: 4px;
+  padding: 8px;
 }
 
 .ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery > button.variant-card {
-  width: 108px;
+  width: 97px;
   height: 60px;
   padding: 0;
   border: 1px solid var(--border);
@@ -468,9 +516,9 @@
 }
 
 /* ---- the shape galleries: Word's filled silhouettes ----
- * a grey strip per group, twelve 42px plates a row, 30px silhouettes */
+ * a grey strip per group, twelve 44px plates a row, 30px silhouettes */
 .rb-shape-gallery.rb-shape-gallery-filled {
-  width: 560px;
+  width: 528px;
   /* never past the bottom of a short window: the last rows must scroll into view */
   max-height: min(620px, calc(100vh - 150px));
   padding: 0 0 6px;
@@ -494,21 +542,25 @@
 }
 
 .rb-shape-gallery-filled .rb-shape-grid {
+  /* 44px cells, each over its neighbour's edge */
   grid-template-columns: repeat(12, 42px);
-  gap: 2px;
+  gap: 0;
   margin-bottom: 6px;
-  padding: 0 8px;
+  padding: 0 2px;
 }
 
 .rb-shape-gallery-filled .rb-shape-cell {
-  width: 42px;
-  height: 42px;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin-bottom: -2px;
   padding: 0;
+  border: 1px solid transparent;
   border-radius: 3px;
   color: var(--text-secondary);
 }
 
-.rb-shape-gallery-filled .rb-shape-cell:hover {
+.rb-shape-gallery-filled .rb-shape-cell.rb-shape-cell:hover:not(:disabled) {
   border-color: var(--wd-ico-blue);
   background: var(--accent-soft);
 }
@@ -674,11 +726,6 @@
   height: 16px;
 }
 
-.rb-menu .rb-menu-glyph:has(> :is(.fl-icon, .wd-icon, .rb-menu-check)) {
-  width: 22px;
-  top: 0;
-}
-
 /* ---- the band never shows a transform-lifted stack ----
  * stacks that hold a dropdown are nudged with a relative offset, so the
  * dropdown's fixed position resolves against the viewport, above the page */
@@ -718,6 +765,11 @@
 
 .ribbon-body .rb-big:not(.rb-drop *) > span:not(.rb-big-icon) {
   font-size: 11px;
+}
+
+/* the names under a gallery's pictures are a step smaller than a button's caption */
+.ribbon-body .rb-gallery-cards > .rb-big:not(.rb-drop *) > span:not(.rb-big-icon) {
+  font-size: 9.5px;
 }
 
 /* ---- the Genspark entry holds still across editors ----
@@ -762,4 +814,219 @@
   width: 28px;
   height: 28px;
   margin: 2px 0;
+}
+
+/* ---- galleries of tiles: a picture per choice, its name on the tooltip ----
+ * a tile laps its neighbours by a pixel on each side, so the grid steps by the tile less 2px */
+.rb-tiles {
+  --tile-w: 52px;
+  --tile-h: 52px;
+  --tile-cols: 4;
+  display: grid;
+  grid-template-columns: repeat(var(--tile-cols), calc(var(--tile-w) - 2px));
+}
+
+.rb-menu.rb-tiles {
+  padding: 2px;
+}
+
+.rb-tiles-chart {
+  --tile-w: 108px;
+  --tile-h: 108px;
+  --tile-cols: 3;
+  scrollbar-gutter: stable;
+}
+
+.rb-tiles-smartart {
+  --tile-w: 94px;
+  --tile-h: 68px;
+  --tile-cols: 5;
+}
+
+/* a column per colour */
+.rb-tiles-style {
+  --tile-w: 60px;
+  --tile-h: 60px;
+  --tile-cols: 8;
+}
+
+.rb-tiles-shadow {
+  --tile-w: 68px;
+  --tile-h: 68px;
+  --tile-cols: 3;
+}
+
+.rb-tiles-gradient {
+  --tile-w: 48px;
+  --tile-h: 48px;
+}
+
+.rb-tiles > :is(.rb-menu-cat, .rb-menu-subhead) {
+  grid-column: 1 / -1;
+  font-weight: 400;
+}
+
+.rb-menu button.rb-tile,
+.rb-fill-menu.rb-fill-menu .rb-tile {
+  position: relative;
+  box-sizing: border-box;
+  justify-content: center;
+  width: var(--tile-w);
+  min-width: 0;
+  height: var(--tile-h);
+  margin: -1px;
+  padding: 0;
+}
+
+.rb-tile-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rb-tile-art svg {
+  display: block;
+}
+
+/* out of sight, still read out and found by its text */
+.rb-tile-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rb-style-sample {
+  box-sizing: border-box;
+  width: 42px;
+  height: 32px;
+  border: 1.5px solid;
+  border-radius: 4px;
+}
+
+/* the gradient tiles stand in the colour palette, not in a menu */
+.rb-fill-menu.rb-fill-menu .rbf-gradient-tile {
+  display: flex;
+  align-items: center;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.rb-fill-menu.rb-fill-menu .rbf-gradient-tile:hover {
+  background: var(--hover);
+}
+
+.rbf-gradient-sample {
+  box-sizing: border-box;
+  width: 38px;
+  height: 38px;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.rb-fill-menu .rbf-flyout .gcp-section-title {
+  font-weight: 400;
+}
+
+/* a wide gallery that fits on neither side of its button stands against the window's edge */
+.rb-drop:is(.rb-tiles, :has(> .rb-tiles), .rb-anim-gallery) {
+  position-try-fallbacks:
+    flip-inline,
+    flip-block,
+    flip-block flip-inline,
+    --rb-drop-window-end;
+}
+
+/* ---- the animation galleries: five 76 x 90 tiles a row, the name under the glyph ---- */
+.ribbon .rb-anim-gallery {
+  width: auto;
+  scrollbar-gutter: stable;
+}
+
+.ribbon .rb-anim-gallery .rb-drop-title {
+  font-weight: 400;
+}
+
+.ribbon .rb-anim-gallery .rb-trans-grid {
+  grid-template-columns: repeat(5, 74px);
+  gap: 0;
+}
+
+.ribbon .rb-anim-gallery .rb-big.rb-big {
+  box-sizing: border-box;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 76px;
+  min-width: 0;
+  height: 90px;
+  margin: -1px;
+  padding: 8px 3px 3px;
+}
+
+.ribbon .rb-anim-gallery .rb-big.rb-big:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ribbon .rb-anim-gallery .rb-big.rb-big.active {
+  background: var(--active-bg);
+}
+
+/* the tile is the plate, the glyph has none of its own */
+.ribbon .rb-anim-gallery .rb-big.rb-big > .rb-big-icon.rb-anim-glyph {
+  flex: none;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+
+/* the name shows at compact density too: this is a menu, not the band */
+.ribbon .rb-anim-gallery .rb-big.rb-big > span:not(.rb-big-icon) {
+  position: static;
+  display: -webkit-box;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  overflow: hidden;
+  clip-path: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Quick Layout: the parts of the chart, in small, before the name ---- */
+.rb-layout-chart {
+  flex: none;
+  outline: 1px solid var(--border);
+}
+
+/* twelve rows are taller than a small window */
+.rb-drop.rb-layout-menu {
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}
+
+.rb-menu button.rb-layout-row {
+  flex: none;
+  min-height: 44px;
+}
+
+/* Home > Clipboard: Cut, Copy and Format Painter are three 20px rows too, so
+   they take the 18px glyphs of the other three-row stacks */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-clip-col .rb-icon > :is(.fl-icon, .wd-icon) {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-clip-col .rb-icon > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.889 !important;
 }

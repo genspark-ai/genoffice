@@ -765,8 +765,6 @@ export const fr = {
   appVisualHintEdit:
     'Glisser pour déplacer · poignées pour redimensionner · double-clic pour modifier',
   appVisualHint: 'Glisser pour déplacer · poignées pour redimensionner',
-  appVisualHintImage:
-    'Glisser pour déplacer · poignées pour redimensionner · double-clic pour afficher',
   appDeleteVisualTitle: 'Supprimer cet objet',
   appDrawingObject: 'Objet de dessin',
   appImageLoadFailed: "Impossible de charger l'image.",
@@ -1499,7 +1497,7 @@ export const fr = {
   appTableStyleLight1: 'Clair 1 (gris)',
   appTableStyleLight9: 'Clair 9 (bleu)',
   appTableStyleMedium2: 'Moyen 2 (bleu)',
-  appTableStyleMedium4: 'Moyen 4 (orange)',
+  appTableStyleMedium3: 'Moyen 3 (orange)',
   appTableStyleMedium7: 'Moyen 7 (vert)',
   appTableStyleDark2: 'Foncé 2 (bleu marine)',
   appCellStyles: 'Styles de cellules',

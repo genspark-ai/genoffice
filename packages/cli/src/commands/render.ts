@@ -37,7 +37,7 @@ export const renderCommand: CommandDef = {
       name: 'el',
       value: 'ids',
       description:
-        'pptx: also crop the page to these element ids (comma-separated, from `slides read`) as <stem>-NN-<id>.png',
+        'pptx: also crop the page to these element ids (comma-separated, from `slides read`) as <stem>-NN-<id>.png; ids start over on every slide, so name the page with --page',
     },
     {
       name: 'pad',
@@ -74,19 +74,8 @@ export const renderCommand: CommandDef = {
       }
       const deck = describeDeck(await openDeck(readInput(path)))
       deckSize = deck.size
-      targets = elIds.map((id) => locate(deck.pages, id))
+      targets = elIds.map((id) => locate(deck.pages, id, only))
       const slides = new Set(targets.map((t) => t.slide))
-      if (only !== undefined && (slides.size > 1 || !slides.has(only))) {
-        throw new CliError(
-          EXIT.usage,
-          `--page ${only + 1} does not hold ${elIds.join(', ')}`,
-          undefined,
-          {
-            reason: 'invalid_argument',
-            suggestion: `the element(s) are on page ${[...slides].map((s) => s + 1).join(', ')}; drop --page or match it`,
-          },
-        )
-      }
       if (slides.size > 1) {
         throw new CliError(EXIT.usage, '--el ids must be on the same slide', undefined, {
           reason: 'invalid_argument',
@@ -191,47 +180,69 @@ function whole(raw: string | undefined, fallback: number, flag: string, min: num
   return n
 }
 
+/** Element ids are unique within a slide, not across the deck: `page` says which slide is meant. */
 function locate(
   pages: { index: number; elements: ElementSummary[] }[],
   id: string,
+  page: number | undefined,
 ): { id: string; slide: number; el: ElementSummary } {
   // Only top-level boxes are in slide coordinates; a group child's box is in its group's space.
-  const all: { slide: number; el: ElementSummary }[] = []
-  const inGroup = new Map<string, string>()
-  const walk = (parent: string, els: ElementSummary[]) => {
+  const hits: { slide: number; el: ElementSummary }[] = []
+  const groups: { slide: number; group: string }[] = []
+  const ids: string[] = []
+  const walk = (slide: number, parent: string, els: ElementSummary[]) => {
     for (const el of els) {
-      if (el.id) inGroup.set(el.id, parent)
-      if (el.children) walk(el.id ?? parent, el.children)
+      if (el.id === id) groups.push({ slide, group: parent })
+      if (el.children) walk(slide, el.id ?? parent, el.children)
     }
   }
   for (const p of pages) {
     for (const el of p.elements) {
-      all.push({ slide: p.index, el })
-      if (el.children) walk(el.id ?? '?', el.children)
+      if (el.id === id) hits.push({ slide: p.index, el })
+      if (el.id && (page === undefined || p.index === page)) ids.push(el.id)
+      if (el.children) walk(p.index, el.id ?? '?', el.children)
     }
   }
-  const hit = all.find((e) => e.el.id === id)
-  if (!hit) {
-    const group = inGroup.get(id)
-    if (group) {
-      throw new CliError(EXIT.usage, `${id} is a child of group ${group}`, undefined, {
-        reason: 'invalid_argument',
-        suggestion: `crop the group: --el ${group}`,
-      })
-    }
-    const ids = all.map((e) => e.el.id).filter((x): x is string => !!x)
-    const guess = didYouMean(id, ids)
-    throw new CliError(
-      EXIT.usage,
-      `no element ${id} in the deck`,
-      { available: ids.slice(0, 50) },
-      {
-        reason: 'target_not_found',
-        suggestion: guess
-          ? `did you mean ${guess}?`
-          : 'run `genoffice slides read <file>` for the ids',
-      },
-    )
+  const scoped = <T extends { slide: number }>(list: T[]) =>
+    page === undefined ? list : list.filter((h) => h.slide === page)
+  const pagesOf = (list: { slide: number }[]) => [...new Set(list.map((h) => h.slide + 1))]
+  const onPage = scoped(hits)
+  const inGroup = scoped(groups)
+  const spread = pagesOf([...onPage, ...inGroup])
+  if (spread.length > 1) {
+    throw new CliError(EXIT.usage, `${id} is on pages ${spread.join(', ')}`, undefined, {
+      reason: 'invalid_argument',
+      suggestion: 'element ids repeat from slide to slide; name the page with --page n',
+    })
   }
-  return { id, ...hit }
+  if (onPage.length) return { id, ...onPage[0]! }
+  if (inGroup.length) {
+    throw new CliError(EXIT.usage, `${id} is a child of group ${inGroup[0]!.group}`, undefined, {
+      reason: 'invalid_argument',
+      suggestion: `crop the group: --el ${inGroup[0]!.group}`,
+    })
+  }
+  const elsewhere = pagesOf([...hits, ...groups])
+  if (elsewhere.length) {
+    throw new CliError(EXIT.usage, `--page ${page! + 1} does not hold ${id}`, undefined, {
+      reason: 'invalid_argument',
+      suggestion:
+        elsewhere.length === 1
+          ? `${id} is on page ${elsewhere[0]}; drop --page or match it`
+          : `${id} is on pages ${elsewhere.join(', ')}; name one of them with --page`,
+    })
+  }
+  const unique = [...new Set(ids)]
+  const guess = didYouMean(id, unique)
+  throw new CliError(
+    EXIT.usage,
+    page === undefined ? `no element ${id} in the deck` : `no element ${id} on page ${page + 1}`,
+    { available: unique.slice(0, 50) },
+    {
+      reason: 'target_not_found',
+      suggestion: guess
+        ? `did you mean ${guess}?`
+        : 'run `genoffice slides read <file>` for the ids',
+    },
+  )
 }

@@ -31,6 +31,7 @@ export function sanitizeVoicePrefs(raw: unknown): VoicePrefs {
       .replace(/\r\n?/g, '\n')
       .slice(0, NOTES_MAX)
       .trim(),
+    ownVoice: value.ownVoice !== false,
   }
 }
 

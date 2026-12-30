@@ -156,6 +156,7 @@ test.describe('docs quick style gallery', () => {
       const menu = editorPage.locator('.ctx-menu[role="menu"]')
       await expect(menu).toBeVisible()
       await expect(menu.locator('.ctx-label', { hasText: 'Modify…' })).toBeVisible()
+      await expect(editorPage.locator('.styles-pane')).toHaveCount(0)
     } finally {
       await closeAndSaveVideo(launched, 'docs-style-gallery')
     }

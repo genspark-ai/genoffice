@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const tr = {
-  windowTitle: 'Sesle kontrol (deneysel)',
+  windowTitle: 'Sesle kontrol',
   takeoverBadge: 'Sesle kontrol çalışıyor · Durdurmak için Esc',
   takeoverPaused: 'Siz fareyi veya klavyeyi kullanırken bekliyor · Durdurmak için Esc',
   micTurnOn: 'Mikrofonu aç',
@@ -15,11 +15,11 @@ export const tr = {
   micOffState: 'Mikrofon kapalı — başlatmak için tıklayın',
   noDocument: 'Açık belge yok',
   fastNotReady:
-    'Hızlı model ayarlanmamış. Genspark\u2019a giriş yapın veya Ayarlar \u203a Genel \u203a Sesle kontrol modelleri bölümünde doldurun.',
+    'Hızlı model ayarlanmamış. Genspark\u2019a giriş yapın veya Ayarlar \u203a Ses \u203a Sesle kontrol modelleri bölümünde doldurun.',
   asrNotReady:
-    'Konuşma tanıma ayarlanmamış, bu yüzden yalnızca yazılan komutlar çalışır. Genspark\u2019a giriş yapın veya Ayarlar \u203a Genel \u203a Sesle kontrol modelleri bölümünde doldurun.',
+    'Konuşma tanıma ayarlanmamış, bu yüzden yalnızca yazılan komutlar çalışır. Genspark\u2019a giriş yapın veya Ayarlar \u203a Ses \u203a Sesle kontrol modelleri bölümünde doldurun.',
   ttsNotReady:
-    'Sesli yanıtlar ayarlanmamış, bu yüzden yanıtlar yalnızca metin olarak gösterilir. Genspark\u2019a giriş yapın veya Ayarlar \u203a Genel \u203a Sesle kontrol modelleri bölümünde doldurun.',
+    'Sesli yanıtlar ayarlanmamış, bu yüzden yanıtlar yalnızca metin olarak gösterilir. Genspark\u2019a giriş yapın veya Ayarlar \u203a Ses \u203a Sesle kontrol modelleri bölümünde doldurun.',
   micDenied: 'Mikrofon erişimi reddedildi.',
   micMissing: 'Mikrofon bulunamadı. Bir mikrofon bağlayıp yeniden deneyin.',
   micBusy: 'Mikrofon açılamadı. Başka bir uygulama kullanıyor olabilir.',
@@ -37,6 +37,7 @@ export const tr = {
   send: 'Gönder',
   stop: 'Geçerli görevi durdur',
   clear: 'Konuşmayı temizle',
+  openSettings: 'Sesle kontrol ayarları',
   stopped: 'Durduruldu.',
   done: 'Tamamlandı.',
   nothingDone: 'Hiçbir şey değiştirilmedi. Başka bir şekilde söylemeyi deneyin.',
@@ -92,4 +93,34 @@ export const tr = {
   notes: 'Akılda tutulacaklar',
   notesHint:
     'Her komutta uygulanır: size nasıl hitap edileceği, yanıt dili, tercih ettiğiniz uygulamalar. Sesle satır eklemek için “hatırla…” deyin.',
+  ownVoice: 'Kendi sesim',
+  ownVoiceDesc:
+    'Aşağıdaki metni okurken kendinizi kaydedin; Genspark bu kayıttan, sesli yanıtlar ve slayt anlatımı için kendi sesinizi oluşturur.',
+  ownVoiceReady: 'Sesiniz, sesli yanıtlar ve slayt anlatımı için hazır.',
+  ownVoiceLost:
+    'Sesiniz artık kullanılamıyor, bu yüzden şimdilik varsayılan ses kullanılıyor. Lütfen yeniden kaydedin.',
+  ownVoiceSignIn: "Kendi sesinizi kaydetmek için Genspark'ta oturum açın.",
+  ownVoiceUse: 'Yanıtları kendi sesimle oku',
+  ownVoiceCurrent: 'Geçerli ses',
+  ownVoiceListen: 'Dinle',
+  ownVoiceStopListening: 'Durdur',
+  ownVoiceReplace: 'Yeniden kaydet',
+  ownVoiceDelete: 'Sil',
+  ownVoiceReadThis: 'Sessiz bir yerde, her zamanki hızınızla yüksek sesle okuyun:',
+  ownVoiceScript:
+    'Herkese merhaba, sizinle tanıştığıma çok sevindim. Kitap okumayı ve yürüyüş yapmayı severim; arkadaşlarımla kahve içip sohbet etmekten de keyif alırım. Bugün hava çok güzel, güneş parlıyor ve sokakta dünden daha fazla insan var. Öğleden sonra saat üçte bir toplantım var, ardından marketten meyve ve süt almayı düşünüyorum. Umarım gününüz güzel geçer. Bir dahaki sefere görüşmek üzere.',
+  ownVoiceNew: 'Yeni bir ses kaydet',
+  ownVoiceCost: 'Yalnızca kendi sesinizi kullanın. Ses oluşturmak Genspark kredisi harcar.',
+  ownVoiceRecord: 'Kaydı başlat',
+  ownVoiceLanguage: 'Okuma dili',
+  ownVoiceRecording: 'Kaydediliyor, {seconds} sn',
+  ownVoiceStop: 'Kaydı durdur',
+  ownVoiceSample: 'Kayıt hazır',
+  ownVoiceMaking: 'Sesiniz oluşturuluyor…',
+  ownVoiceAgain: 'Baştan başla',
+  ownVoiceMake: 'Sesimi oluştur',
+  ownVoiceTooShort: 'Kayıt çok kısa. En az 10 saniye olmalı.',
+  ownVoiceBadFile: 'Bu ses okunamadı.',
+  ownVoiceNoPreview: 'Ses şu anda çalınamıyor. Lütfen daha sonra yeniden deneyin.',
+  ownVoicePreviewText: 'Merhaba, bu benim sesim. Bana benziyor mu?',
 } satisfies Record<keyof typeof zh, string>

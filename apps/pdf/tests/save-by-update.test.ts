@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync as readBuffer, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync as readBuffer, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, StandardFonts } from 'pdf-lib'
@@ -12,6 +12,8 @@ const PAGES = 6
 // 1x1 red PNG
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+
+const MARK: [number, number, number, number] = [300, 10, 380, 40]
 
 /** Six pages told apart by their width */
 async function makeDoc(useObjectStreams: boolean): Promise<Uint8Array> {
@@ -208,6 +210,31 @@ describe.each([
     }
   })
 })
+
+// Windows refuses to replace a file that carries the read-only attribute
+it.skipIf(process.platform === 'win32').each([
+  ['an object edit', { rotations: [{ pageIndex: 0, delta: 90 }] }],
+  ['a page content edit', { imageEdits: [{ kind: 'deleteImage', pageIndex: 0, oldRect: MARK }] }],
+] as [string, Partial<SavePdfRequest>][])(
+  '%s saves over a read-only file, as a full rewrite does',
+  async (_case, over) => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([400, 300])
+    page.drawImage(await doc.embedPng(PNG), {
+      x: MARK[0],
+      y: MARK[1],
+      width: MARK[2] - MARK[0],
+      height: MARK[3] - MARK[1],
+    })
+    const source = await doc.save({ useObjectStreams: false })
+    const path = write(source)
+    chmodSync(path, 0o444)
+    await savePdfToPath(path, path, request(path, over))
+    const written = readFileSync(path)
+    expect(startsWith(written, source)).toBe(true)
+    expect(written.length).toBeGreaterThan(source.length)
+  },
+)
 
 it('pages that do not exist yet still take the full rewrite', async () => {
   const source = await makeDoc(true)

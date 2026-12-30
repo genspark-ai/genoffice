@@ -235,11 +235,14 @@ function groupRows(
   return { keys, rows }
 }
 
-/** numbers by size, then text, whichever way the sort runs: a group whose
-    total is an error never comes out on top */
-function compareTotals(a: unknown, b: unknown, direction: number): number {
-  const numbers = Number(typeof b === 'number') - Number(typeof a === 'number')
-  return numbers || compareRawValues({ raw: a }, { raw: b }) * direction
+/** numbers by size, then text, then errors, whichever way the sort runs: a
+    group whose total is an error never comes out on top */
+function compareTotals(a: BaseValueObject, b: BaseValueObject, direction: number): number {
+  const rank = (total: BaseValueObject) =>
+    isError(total) ? 2 : typeof total.getValue() === 'number' ? 0 : 1
+  return (
+    rank(a) - rank(b) || compareRawValues({ raw: a.getValue() }, { raw: b.getValue() }) * direction
+  )
 }
 
 /**
@@ -267,9 +270,9 @@ function orderGroups(
     order.sort((a, b) => compareRawValues(raw[a]!, raw[b]!) * direction)
   } else if (Number.isInteger(column) && column < keyColumns + valueColumns) {
     // for each group, the outer groups it sits in and then itself
-    const levels: { rows: number[]; total?: unknown }[][] = keys.map(() => [])
+    const levels: { rows: number[]; total?: BaseValueObject }[][] = keys.map(() => [])
     for (let depth = 1; depth <= keyColumns; depth++) {
-      const at = new Map<string, { rows: number[]; total?: unknown }>()
+      const at = new Map<string, { rows: number[]; total?: BaseValueObject }>()
       keys.forEach((key, index) => {
         const text = key
           .slice(0, depth)
@@ -280,13 +283,15 @@ function orderGroups(
         levels[index]!.push(level)
       })
       for (const level of at.values()) {
-        level.total = totalOf(level.rows, column - keyColumns).getValue()
+        // back to sheet order: the aggregate may depend on it (CONCAT)
+        level.rows.sort((a, b) => a - b)
+        level.total = totalOf(level.rows, column - keyColumns)
       }
     }
     order.sort((a, b) => {
       const depth = levels[a]!.findIndex((level, at) => level !== levels[b]![at])
       const [x, y] = [levels[a]![depth]!, levels[b]![depth]!]
-      return compareTotals(x.total, y.total, direction) || x.rows[0]! - y.rows[0]!
+      return compareTotals(x.total!, y.total!, direction) || x.rows[0]! - y.rows[0]!
     })
   }
   return { keys: order.map((at) => keys[at]!), rows: order.map((at) => rows[at]!) }
@@ -533,16 +538,22 @@ class PivotByFunction extends BaseFunction {
     const sumOf = (rows: readonly number[]) =>
       wholeOf(values, rows, 0, fnName, this._functionService)
     const grandSum = sumOf(dataRows)
-    const totalOf = (rows: readonly number[]) => aggregate(rows, grandSum)
-    // each axis sorts by its own fields or, past them, by its totals. Shares
-    // sort as shares of the grand total: of its own total each one is 100%
+    // each axis sorts by its own fields or, past them, by its totals as they
+    // show: shares of the group's own total are all 100% and keep their order
+    const totalsOf = (ownAxis: number) => (rows: readonly number[]) =>
+      aggregate(rows, relativeTo.value === ownAxis ? sumOf(rows) : grandSum)
     const orderedRows = orderGroups(
       groupRows(rowFields, dataRows, keyColumns),
       rowSort.value,
       1,
-      totalOf,
+      totalsOf(1),
     )
-    const orderedColumns = orderGroups(groupRows(colFields, dataRows, 1), colSort.value, 1, totalOf)
+    const orderedColumns = orderGroups(
+      groupRows(colFields, dataRows, 1),
+      colSort.value,
+      1,
+      totalsOf(0),
+    )
     const columnSums = orderedColumns.rows.map(sumOf)
     // the whole of a cell; for a cell of the Total row or column, that row or
     // column holds every data row

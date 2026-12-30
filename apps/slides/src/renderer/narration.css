@@ -1,0 +1,707 @@
+/* Narrate: the script pane, the Generate dialog and the tab's own controls */
+
+.narr-pane {
+  width: 320px;
+}
+
+.narr-tools,
+.narr-add,
+.narr-sen-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.narr-tools {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+:is(.narr-tools, .narr-add, .narr-sen-tools, .narr-busy) button {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:is(.narr-tools, .narr-add, .narr-sen-tools, .narr-busy) button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+:is(.narr-tools, .narr-add, .narr-sen-tools) button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.narr-tools button.narr-due {
+  border-color: var(--slides-anim-emph);
+  color: var(--slides-anim-emph);
+}
+
+.narr-menu-wrap {
+  position: relative;
+}
+
+.narr-menu {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: grid;
+  min-width: 120px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.narr-tools .narr-menu button {
+  border: none;
+  text-align: start;
+}
+
+.narr-busy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.narr-pane .narr-list {
+  padding: 8px;
+}
+
+.narr-sen {
+  display: flex;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-8);
+  cursor: pointer;
+}
+
+.narr-sen:hover {
+  background: var(--hover);
+}
+
+.narr-sen.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.narr-sen.playing .narr-no {
+  background: var(--accent);
+  color: var(--color-btn-primary-text);
+}
+
+.narr-no {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--active-bg);
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.narr-sen.stale .narr-no {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--slides-anim-emph);
+  color: var(--slides-anim-emph);
+}
+
+.narr-sen-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.narr-text {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: none;
+  field-sizing: content;
+}
+
+.narr-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.narr-meta-gap {
+  flex: 1;
+}
+
+.narr-chip {
+  display: inline-flex;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--active-bg);
+}
+
+.narr-chip button {
+  min-width: 0;
+  padding: 2px 7px;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.narr-chip button + button {
+  flex: none;
+  padding-inline-start: 0;
+  color: var(--text-dim);
+}
+
+.narr-stale {
+  color: var(--slides-anim-emph);
+  white-space: nowrap;
+}
+
+.narr-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.narr-sen-tools {
+  margin-top: 6px;
+}
+
+.narr-sen-tools input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.narr-sen-tools button {
+  flex: none;
+  width: 26px;
+  padding: 0;
+}
+
+.narr-add {
+  padding: 8px;
+}
+
+.narr-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Generate dialog ---- */
+
+.modal.dlg.narr-dlg {
+  width: 460px;
+}
+
+.narr-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.modal.dlg.narr-dlg .dlg-label {
+  padding-inline-start: 0;
+}
+
+.narr-dlg .dlg-grid {
+  row-gap: 12px;
+}
+
+.narr-dlg-lead,
+.narr-dlg-note {
+  grid-column: 1 / -1;
+  margin: 0 0 14px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.narr-dlg-note {
+  margin: 14px 0 0;
+}
+
+.narr-dlg .dlg-check small {
+  display: block;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.narr-dlg textarea.dlg-input {
+  width: 100%;
+  resize: vertical;
+}
+
+/* ---- the tab ---- */
+
+.rb-video-ai .ai-feature-icon {
+  color: var(--accent);
+}
+
+.rb-video-summary {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  align-self: center;
+  min-width: 190px;
+  max-width: 280px;
+  margin-inline: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.rb-video-summary:hover:not(:disabled),
+.rb-video-summary.active {
+  border-color: var(--border-hover);
+  background: var(--hover);
+}
+
+.rb-video-summary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rb-video-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.rb-video-summary b,
+.rb-video-summary small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-video-summary b {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rb-video-summary small {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.rb-drop.rb-video-settings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 9px 12px;
+  width: 380px;
+  padding: 14px 16px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.rb-video-settings h4 {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.rb-video-settings h4:first-child {
+  margin-top: 0;
+}
+
+.rb-video-settings .gs-dd {
+  width: 100%;
+}
+
+/* the button for the chosen voice stands inside the control's frame, left of the caret */
+.narr-voice-picker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.narr-voice-picker .gs-dd {
+  flex: 1;
+  min-width: 0;
+}
+
+.narr-voice-picker .gs-dd-value {
+  padding-inline-end: 22px;
+}
+
+.narr-voice-picker > .narr-voice-listen {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 22px;
+}
+
+.narr-voice-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.narr-voice-opt > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.narr-voice-listen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.narr-voice-opt .narr-voice-listen {
+  /* the row keeps the height its text gives it */
+  margin: -3px 0;
+}
+
+/* the chosen voice is heard from the button beside the control */
+.gs-dd-value .narr-voice-listen {
+  display: none;
+}
+
+.narr-voice-listen:hover:not(:disabled),
+.narr-voice-listen.on {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+.narr-voice-listen:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.narr-pointer-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+}
+
+.narr-pointer-glyph {
+  flex: none;
+  color: var(--text);
+}
+
+.rb-video-seg,
+.film-seg {
+  display: inline-flex;
+  justify-self: start;
+  max-width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.rb-video-seg button,
+.film-seg button {
+  min-width: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rb-video-seg button + button,
+.film-seg button + button {
+  border-inline-start: 1px solid var(--border-strong);
+}
+
+.rb-video-seg button:hover,
+.film-seg button:hover {
+  background: var(--hover);
+}
+
+.rb-video-seg button.active,
+.film-seg button.active {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 500;
+}
+
+/* ---- the short film dialog ---- */
+
+.modal.dlg.film-dlg {
+  width: 460px;
+}
+
+.modal.dlg.film-dlg.film-dlg-player {
+  width: min(1120px, 94vw);
+}
+
+.film-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.film-script {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(70vh, 680px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+}
+
+.film-script > .narr-voice-picker {
+  margin: 8px 10px 0;
+}
+
+.film-script-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.film-scene + .film-scene {
+  margin-top: 8px;
+}
+
+.film-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.film-scene-head button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.film-scene-head button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.film-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.modal.dlg.film-dlg .dlg-label {
+  padding-inline-start: 0;
+}
+
+.film-dlg .dlg-grid {
+  row-gap: 12px;
+}
+
+.film-dlg textarea.dlg-input {
+  width: 100%;
+  resize: vertical;
+}
+
+.film-working > div {
+  width: 30%;
+  animation: film-working 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes film-working {
+  from {
+    margin-inline-start: 0;
+  }
+
+  to {
+    margin-inline-start: 70%;
+  }
+}
+
+.film-player {
+  display: grid;
+  gap: 10px;
+}
+
+/* the film's own picture: a frame of the video, not chrome */
+.film-screen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  justify-self: center;
+  border-radius: 8px;
+  background: var(--dlg-paper-ink);
+}
+
+.film-screen.film-screen-portrait {
+  width: auto;
+  height: min(58vh, 560px);
+  aspect-ratio: 9 / 16;
+}
+
+.film-transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.film-transport input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.film-play {
+  flex: none;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.film-play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.film-play:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.film-clock {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.film-change {
+  display: grid;
+  gap: 6px;
+}
+
+.modal.dlg.film-dlg .film-change .dlg-label {
+  text-align: start;
+}
+
+.film-dlg .modal-actions .film-height {
+  align-self: center;
+  width: 92px;
+  margin-inline-start: auto;
+}
+
+/* ---- the questions asked before a video is made ---- */
+
+.video-q-answered {
+  grid-column: 1 / -1;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.video-q-answered button {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-dark);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.video-q-answered .ai-clarify-answered-row:last-of-type {
+  margin-bottom: 0;
+}
+
+.narr-dlg-length {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.modal.dlg .narr-dlg-length input.dlg-input {
+  flex: none;
+  width: 72px;
+}
+
+.narr-dlg-length > :first-child {
+  flex: 1;
+  min-width: 0;
+}

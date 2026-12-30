@@ -326,7 +326,7 @@ export const strings = {
     setGrpAi: 'AI 助手',
     setGrpFiles: '文档与文件',
     setGrpStartup: '启动与隐私',
-    setGrpExperimental: '实验性功能',
+    setSecVoice: '语音',
     setVoiceControl: '语音控制',
     setVoiceControlDesc:
       '说出或输入指令，GenOffice 就会编辑当前打开的文档，也可以替你打开、读取和操作其他应用。登录后，你的语音和指令会发送到 Genspark 进行识别和执行。开启后，标签栏会出现一个麦克风按钮。',
@@ -464,6 +464,9 @@ export const strings = {
       '留空 API key 即可免费使用 Parallel 搜索（用量有限）。填写 key 可使用你的 Parallel 账户。图片搜索使用其他来源。',
     setAiSearchKeenableHint:
       '留空 API key 即可免费使用 Keenable 搜索（用量有限）。填写 key 可使用你的 Keenable 账户。图片搜索使用其他来源。',
+    setAiSearchGenSearchHint:
+      '连接你自己部署的 Gen Search 本地索引（例如局域网里的离线 Wikipedia 与新闻库）。选它后网页搜索只查本地索引，查询词不会发到互联网；没有图片搜索。',
+    setAiSearchGenSearchUrl: 'Gen Search 地址',
     setAiCapImage: '生图',
     setAiCapAnalysis: '图片解析',
     setAiCapVideo: '视频解析',
@@ -912,7 +915,7 @@ export const strings = {
     setGrpAi: 'AI assistant',
     setGrpFiles: 'Documents & files',
     setGrpStartup: 'Startup & privacy',
-    setGrpExperimental: 'Experimental',
+    setSecVoice: 'Voice',
     setVoiceControl: 'Voice control',
     setVoiceControlDesc:
       'Speak or type a command and GenOffice edits the open document, or opens, reads and operates other applications for you. When you are signed in, your speech and the command go to Genspark to be recognized and carried out. Turning this on adds a microphone button to the tab bar.',
@@ -1057,6 +1060,9 @@ export const strings = {
       'Leave the key blank for free Parallel search (limited usage). Add a key to use your Parallel account. Image search uses other sources.',
     setAiSearchKeenableHint:
       'Leave the key blank for free Keenable search (limited usage). Add a key to use your Keenable account. Image search uses other sources.',
+    setAiSearchGenSearchHint:
+      'Searches your own Gen Search index (for example an offline Wikipedia and news library on your LAN). With it selected, web search only asks this index and no query goes to the internet; there is no image search.',
+    setAiSearchGenSearchUrl: 'Gen Search URL',
     setAiCapImage: 'Image generation',
     setAiCapAnalysis: 'Image analysis',
     setAiCapVideo: 'Video analysis',
@@ -1511,7 +1517,7 @@ export const strings = {
     setGrpAi: 'Trợ lý AI',
     setGrpFiles: 'Tài liệu & tệp',
     setGrpStartup: 'Khởi động & quyền riêng tư',
-    setGrpExperimental: 'Thử nghiệm',
+    setSecVoice: 'Giọng nói',
     setVoiceControl: 'Điều khiển bằng giọng nói',
     setVoiceControlDesc:
       'Nói hoặc nhập một lệnh và GenOffice sẽ chỉnh sửa tài liệu đang mở, hoặc mở, đọc và thao tác các ứng dụng khác thay bạn. Khi bạn đã đăng nhập, giọng nói và lệnh của bạn được gửi đến Genspark để nhận dạng và thực hiện. Khi bật, một nút micrô sẽ xuất hiện trên thanh thẻ.',
@@ -1660,6 +1666,9 @@ export const strings = {
       'Để trống khóa để dùng tìm kiếm Parallel miễn phí (giới hạn lượt dùng). Nhập khóa để dùng tài khoản Parallel của bạn. Tìm kiếm hình ảnh sử dụng các nguồn khác.',
     setAiSearchKeenableHint:
       'Để trống khóa để dùng tìm kiếm Keenable miễn phí (giới hạn lượt dùng). Nhập khóa để dùng tài khoản Keenable của bạn. Tìm kiếm hình ảnh sử dụng các nguồn khác.',
+    setAiSearchGenSearchHint:
+      'Tìm kiếm trong chỉ mục Gen Search do bạn tự triển khai (ví dụ thư viện Wikipedia và tin tức ngoại tuyến trong mạng LAN). Khi chọn mục này, tìm kiếm web chỉ hỏi chỉ mục đó và không truy vấn nào được gửi ra Internet; không có tìm kiếm hình ảnh.',
+    setAiSearchGenSearchUrl: 'URL Gen Search',
     setAiCapImage: 'Tạo hình ảnh',
     setAiCapAnalysis: 'Phân tích hình ảnh',
     setAiCapVideo: 'Phân tích video',
@@ -2117,7 +2126,7 @@ export const strings = {
     setGrpAi: 'Yapay zekâ asistanı',
     setGrpFiles: 'Belgeler ve dosyalar',
     setGrpStartup: 'Başlangıç ve gizlilik',
-    setGrpExperimental: 'Deneysel',
+    setSecVoice: 'Ses',
     setVoiceControl: 'Sesle kontrol',
     setVoiceControlDesc:
       'Bir komut söyleyin veya yazın; GenOffice açık belgeyi düzenler ya da sizin için başka uygulamaları açar, okur ve kullanır. Oturum açtığınızda konuşmanız ve komut, tanınmak ve yerine getirilmek üzere Genspark’a gönderilir. Bu ayar açıldığında sekme çubuğuna bir mikrofon düğmesi eklenir.',
@@ -2267,6 +2276,9 @@ export const strings = {
       'Ücretsiz Parallel araması için anahtarı boş bırakın (sınırlı kullanım). Parallel hesabınızı kullanmak için bir anahtar ekleyin. Görüntü araması diğer kaynakları kullanır.',
     setAiSearchKeenableHint:
       'Ücretsiz Keenable araması için anahtarı boş bırakın (sınırlı kullanım). Keenable hesabınızı kullanmak için bir anahtar ekleyin. Görüntü araması diğer kaynakları kullanır.',
+    setAiSearchGenSearchHint:
+      'Kendi kurduğunuz Gen Search dizininde arar (örneğin yerel ağınızdaki çevrimdışı Wikipedia ve haber arşivi). Seçildiğinde web araması yalnızca bu dizine sorulur ve hiçbir sorgu internete gitmez; görsel arama yoktur.',
+    setAiSearchGenSearchUrl: 'Gen Search URL’si',
     setAiCapImage: 'Görüntü oluşturma',
     setAiCapAnalysis: 'Görüntü analizi',
     setAiCapVideo: 'Video analizi',
@@ -2731,7 +2743,7 @@ export const strings = {
     setGrpAi: 'AI-asszisztens',
     setGrpFiles: 'Dokumentumok és fájlok',
     setGrpStartup: 'Indítás és adatvédelem',
-    setGrpExperimental: 'Kísérleti',
+    setSecVoice: 'Hang',
     setVoiceControl: 'Hangvezérlés',
     setVoiceControlDesc:
       'Mondjon ki vagy írjon be egy parancsot, és a GenOffice szerkeszti a megnyitott dokumentumot, vagy más alkalmazásokat nyit meg, olvas és kezel Ön helyett. Ha be van jelentkezve, a beszéde és a parancs a Gensparkhoz kerül felismerésre és végrehajtásra. Bekapcsolásakor egy mikrofongomb jelenik meg a lapsávon.',
@@ -2882,6 +2894,9 @@ export const strings = {
       'Hagyd üresen a kulcsot az ingyenes Parallel-kereséshez (korlátozott használat). Adj meg egy kulcsot a saját Parallel-fiókod használatához. A képkeresés más forrásokat használ.',
     setAiSearchKeenableHint:
       'Hagyd üresen a kulcsot az ingyenes Keenable-kereséshez (korlátozott használat). Adj meg egy kulcsot a saját Keenable-fiókod használatához. A képkeresés más forrásokat használ.',
+    setAiSearchGenSearchHint:
+      'A saját telepítésű Gen Search indexben keres (például a helyi hálózaton lévő offline Wikipédia- és hírgyűjteményben). Ha ezt választja, a webes keresés csak ezt az indexet kérdezi, és egyetlen lekérdezés sem jut ki az internetre; képkeresés nincs.',
+    setAiSearchGenSearchUrl: 'Gen Search URL',
     setAiCapImage: 'Képgenerálás',
     setAiCapAnalysis: 'Képelemzés',
     setAiCapVideo: 'Videóelemzés',
@@ -3349,7 +3364,7 @@ export const strings = {
     setGrpAi: 'AI アシスタント',
     setGrpFiles: 'ドキュメントとファイル',
     setGrpStartup: '起動とプライバシー',
-    setGrpExperimental: '試験的な機能',
+    setSecVoice: '音声',
     setVoiceControl: '音声コントロール',
     setVoiceControlDesc:
       'コマンドを話すか入力すると、GenOffice が開いているドキュメントを編集したり、ほかのアプリを開いて読み取り、操作したりします。サインイン中は、音声とコマンドが認識と実行のために Genspark に送信されます。オンにすると、タブバーにマイクボタンが追加されます。',
@@ -3496,6 +3511,9 @@ export const strings = {
       'キーを空欄にすると Parallel 検索を無料で使えます（利用制限あり）。キーを入力すると自分の Parallel アカウントを使用します。画像検索には他のソースを使用します。',
     setAiSearchKeenableHint:
       'キーを空欄にすると Keenable 検索を無料で使えます（利用制限あり）。キーを入力すると自分の Keenable アカウントを使用します。画像検索には他のソースを使用します。',
+    setAiSearchGenSearchHint:
+      '自分で用意した Gen Search のローカルインデックス（LAN 内のオフライン Wikipedia やニュースなど）を検索します。選択すると Web 検索はこのインデックスだけに問い合わせ、検索語はインターネットに送られません。画像検索はありません。',
+    setAiSearchGenSearchUrl: 'Gen Search の URL',
     setAiCapImage: '画像生成',
     setAiCapAnalysis: '画像解析',
     setAiCapVideo: '動画解析',
@@ -3956,7 +3974,7 @@ export const strings = {
     setGrpAi: 'AI 어시스턴트',
     setGrpFiles: '문서 및 파일',
     setGrpStartup: '시작 및 개인정보',
-    setGrpExperimental: '실험적 기능',
+    setSecVoice: '음성',
     setVoiceControl: '음성 제어',
     setVoiceControlDesc:
       '명령을 말하거나 입력하면 GenOffice가 열려 있는 문서를 편집하거나 다른 앱을 대신 열고 읽고 조작합니다. 로그인한 상태에서는 음성과 명령이 인식 및 실행을 위해 Genspark로 전송됩니다. 켜면 탭 막대에 마이크 버튼이 추가됩니다.',
@@ -4099,6 +4117,9 @@ export const strings = {
       '키를 비워 두면 Parallel 검색을 무료로 사용할 수 있습니다(사용량 제한). 키를 입력하면 자신의 Parallel 계정을 사용합니다. 이미지 검색은 다른 소스를 사용합니다.',
     setAiSearchKeenableHint:
       '키를 비워 두면 Keenable 검색을 무료로 사용할 수 있습니다(사용량 제한). 키를 입력하면 자신의 Keenable 계정을 사용합니다. 이미지 검색은 다른 소스를 사용합니다.',
+    setAiSearchGenSearchHint:
+      '직접 구축한 Gen Search 로컬 색인(예: LAN 안의 오프라인 Wikipedia·뉴스 자료)을 검색합니다. 선택하면 웹 검색은 이 색인에만 묻고 검색어가 인터넷으로 나가지 않습니다. 이미지 검색은 없습니다.',
+    setAiSearchGenSearchUrl: 'Gen Search URL',
     setAiCapImage: '이미지 생성',
     setAiCapAnalysis: '이미지 분석',
     setAiCapVideo: '동영상 분석',
@@ -4571,7 +4592,7 @@ export const strings = {
     setGrpAi: 'Assistant IA',
     setGrpFiles: 'Documents et fichiers',
     setGrpStartup: 'Démarrage et confidentialité',
-    setGrpExperimental: 'Expérimental',
+    setSecVoice: 'Voix',
     setVoiceControl: 'Commande vocale',
     setVoiceControlDesc:
       'Énoncez ou saisissez une commande et GenOffice modifie le document ouvert, ou ouvre, lit et utilise d’autres applications pour vous. Lorsque vous êtes connecté, votre voix et la commande sont envoyées à Genspark pour être reconnues et exécutées. L’activation ajoute un bouton de microphone à la barre d’onglets.',
@@ -4724,6 +4745,9 @@ export const strings = {
       'Laissez la clé vide pour la recherche Parallel gratuite (usage limité). Ajoutez une clé pour utiliser votre compte Parallel. La recherche d’images utilise d’autres sources.',
     setAiSearchKeenableHint:
       'Laissez la clé vide pour la recherche Keenable gratuite (usage limité). Ajoutez une clé pour utiliser votre compte Keenable. La recherche d’images utilise d’autres sources.',
+    setAiSearchGenSearchHint:
+      'Interroge votre propre index Gen Search (par exemple une bibliothèque Wikipédia et actualités hors ligne sur votre réseau local). Une fois sélectionné, la recherche web n’interroge que cet index et aucune requête ne part sur Internet ; pas de recherche d’images.',
+    setAiSearchGenSearchUrl: 'URL de Gen Search',
     setAiCapImage: "Génération d'images",
     setAiCapAnalysis: "Analyse d'images",
     setAiCapVideo: 'Analyse vidéo',
@@ -5199,7 +5223,7 @@ export const strings = {
     setGrpAi: 'KI-Assistent',
     setGrpFiles: 'Dokumente & Dateien',
     setGrpStartup: 'Start & Datenschutz',
-    setGrpExperimental: 'Experimentell',
+    setSecVoice: 'Stimme',
     setVoiceControl: 'Sprachsteuerung',
     setVoiceControlDesc:
       'Sprechen oder tippen Sie einen Befehl, und GenOffice bearbeitet das geöffnete Dokument oder öffnet, liest und bedient andere Programme für Sie. Wenn Sie angemeldet sind, werden Ihre Sprache und der Befehl zur Erkennung und Ausführung an Genspark gesendet. Beim Einschalten erscheint eine Mikrofontaste in der Tableiste.',
@@ -5349,6 +5373,9 @@ export const strings = {
       'Ohne Schlüssel ist die Parallel-Suche kostenlos (begrenzte Nutzung). Mit einem Schlüssel verwenden Sie Ihr Parallel-Konto. Die Bildsuche nutzt andere Quellen.',
     setAiSearchKeenableHint:
       'Ohne Schlüssel ist die Keenable-Suche kostenlos (begrenzte Nutzung). Mit einem Schlüssel verwenden Sie Ihr Keenable-Konto. Die Bildsuche nutzt andere Quellen.',
+    setAiSearchGenSearchHint:
+      'Durchsucht Ihren eigenen Gen-Search-Index (zum Beispiel eine Offline-Wikipedia- und Nachrichtensammlung im LAN). Ist er ausgewählt, fragt die Websuche nur diesen Index, und keine Suchanfrage geht ins Internet; eine Bildsuche gibt es nicht.',
+    setAiSearchGenSearchUrl: 'Gen-Search-URL',
     setAiCapImage: 'Bildgenerierung',
     setAiCapAnalysis: 'Bildanalyse',
     setAiCapVideo: 'Videoanalyse',
@@ -5821,7 +5848,7 @@ export const strings = {
     setGrpAi: 'Asistente de IA',
     setGrpFiles: 'Documentos y archivos',
     setGrpStartup: 'Inicio y privacidad',
-    setGrpExperimental: 'Experimental',
+    setSecVoice: 'Voz',
     setVoiceControl: 'Control por voz',
     setVoiceControlDesc:
       'Diga o escriba un comando y GenOffice edita el documento abierto, o abre, lee y maneja otras aplicaciones por usted. Cuando ha iniciado sesión, su voz y el comando se envían a Genspark para reconocerlos y ejecutarlos. Al activarlo se añade un botón de micrófono a la barra de pestañas.',
@@ -5969,6 +5996,9 @@ export const strings = {
       'Deja la clave vacía para usar la búsqueda gratuita de Parallel (uso limitado). Añade una clave para usar tu cuenta de Parallel. Las imágenes se buscan en otras fuentes.',
     setAiSearchKeenableHint:
       'Deja la clave vacía para usar la búsqueda gratuita de Keenable (uso limitado). Añade una clave para usar tu cuenta de Keenable. Las imágenes se buscan en otras fuentes.',
+    setAiSearchGenSearchHint:
+      'Busca en tu propio índice de Gen Search (por ejemplo, una biblioteca de Wikipedia y noticias sin conexión en tu red local). Al seleccionarlo, la búsqueda web solo consulta este índice y ninguna consulta sale a Internet; no hay búsqueda de imágenes.',
+    setAiSearchGenSearchUrl: 'URL de Gen Search',
     setAiCapImage: 'Generación de imágenes',
     setAiCapAnalysis: 'Análisis de imágenes',
     setAiCapVideo: 'Análisis de vídeo',
@@ -6429,7 +6459,7 @@ export const strings = {
     setGrpAi: 'ผู้ช่วย AI',
     setGrpFiles: 'เอกสารและไฟล์',
     setGrpStartup: 'การเริ่มต้นและความเป็นส่วนตัว',
-    setGrpExperimental: 'ทดลองใช้',
+    setSecVoice: 'เสียง',
     setVoiceControl: 'การควบคุมด้วยเสียง',
     setVoiceControlDesc:
       'พูดหรือพิมพ์คำสั่ง แล้ว GenOffice จะแก้ไขเอกสารที่เปิดอยู่ หรือเปิด อ่าน และควบคุมแอปอื่นแทนคุณ เมื่อลงชื่อเข้าใช้แล้ว เสียงพูดและคำสั่งของคุณจะถูกส่งไปยัง Genspark เพื่อรู้จำและดำเนินการ เมื่อเปิดใช้จะมีปุ่มไมโครโฟนเพิ่มในแถบแท็บ',
@@ -6572,6 +6602,9 @@ export const strings = {
       'เว้นคีย์ว่างไว้เพื่อค้นหาด้วย Parallel ฟรี (จำกัดการใช้งาน) เพิ่มคีย์เพื่อใช้บัญชี Parallel ของคุณ การค้นหารูปภาพใช้แหล่งข้อมูลอื่น',
     setAiSearchKeenableHint:
       'เว้นคีย์ว่างไว้เพื่อค้นหาด้วย Keenable ฟรี (จำกัดการใช้งาน) เพิ่มคีย์เพื่อใช้บัญชี Keenable ของคุณ การค้นหารูปภาพใช้แหล่งข้อมูลอื่น',
+    setAiSearchGenSearchHint:
+      'ค้นหาในดัชนี Gen Search ที่คุณติดตั้งเอง (เช่น คลัง Wikipedia และข่าวแบบออฟไลน์ใน LAN) เมื่อเลือกตัวเลือกนี้ การค้นหาเว็บจะถามเฉพาะดัชนีนี้ และคำค้นจะไม่ถูกส่งออกไปยังอินเทอร์เน็ต ไม่มีการค้นหารูปภาพ',
+    setAiSearchGenSearchUrl: 'URL ของ Gen Search',
     setAiCapImage: 'สร้างภาพ',
     setAiCapAnalysis: 'วิเคราะห์ภาพ',
     setAiCapVideo: 'วิเคราะห์วิดีโอ',
@@ -7036,7 +7069,7 @@ export const strings = {
     setGrpAi: 'Asisten AI',
     setGrpFiles: 'Dokumen & file',
     setGrpStartup: 'Mulai & privasi',
-    setGrpExperimental: 'Eksperimental',
+    setSecVoice: 'Suara',
     setVoiceControl: 'Kontrol suara',
     setVoiceControlDesc:
       'Ucapkan atau ketik perintah dan GenOffice akan mengedit dokumen yang terbuka, atau membuka, membaca, dan mengoperasikan aplikasi lain untuk Anda. Saat Anda masuk, ucapan dan perintah Anda dikirim ke Genspark untuk dikenali dan dijalankan. Mengaktifkannya menambahkan tombol mikrofon ke bilah tab.',
@@ -7182,6 +7215,9 @@ export const strings = {
       'Kosongkan kunci untuk pencarian Parallel gratis (penggunaan terbatas). Tambahkan kunci untuk menggunakan akun Parallel Anda. Pencarian gambar memakai sumber lain.',
     setAiSearchKeenableHint:
       'Kosongkan kunci untuk pencarian Keenable gratis (penggunaan terbatas). Tambahkan kunci untuk menggunakan akun Keenable Anda. Pencarian gambar memakai sumber lain.',
+    setAiSearchGenSearchHint:
+      'Mencari di indeks Gen Search milik Anda sendiri (misalnya pustaka Wikipedia dan berita offline di LAN). Jika dipilih, pencarian web hanya menanyakan indeks ini dan tidak ada kueri yang keluar ke internet; tidak ada pencarian gambar.',
+    setAiSearchGenSearchUrl: 'URL Gen Search',
     setAiCapImage: 'Pembuatan gambar',
     setAiCapAnalysis: 'Analisis gambar',
     setAiCapVideo: 'Analisis video',
@@ -7647,7 +7683,7 @@ export const strings = {
     setGrpAi: 'ИИ-ассистент',
     setGrpFiles: 'Документы и файлы',
     setGrpStartup: 'Запуск и конфиденциальность',
-    setGrpExperimental: 'Экспериментальные функции',
+    setSecVoice: 'Голос',
     setVoiceControl: 'Голосовое управление',
     setVoiceControlDesc:
       'Произнесите или введите команду, и GenOffice изменит открытый документ либо откроет, прочитает и будет управлять другими приложениями за вас. Когда вы вошли в аккаунт, ваша речь и команда отправляются в Genspark для распознавания и выполнения. При включении на панели вкладок появляется кнопка микрофона.',
@@ -7795,6 +7831,9 @@ export const strings = {
       'Оставьте ключ пустым для бесплатного поиска Parallel (с ограничениями). Добавьте ключ для использования своего аккаунта Parallel. Поиск изображений использует другие источники.',
     setAiSearchKeenableHint:
       'Оставьте ключ пустым для бесплатного поиска Keenable (с ограничениями). Добавьте ключ для использования своего аккаунта Keenable. Поиск изображений использует другие источники.',
+    setAiSearchGenSearchHint:
+      'Ищет в вашем собственном индексе Gen Search (например, в офлайн-библиотеке Википедии и новостей в локальной сети). Если он выбран, веб-поиск обращается только к этому индексу и ни один запрос не уходит в интернет; поиска изображений нет.',
+    setAiSearchGenSearchUrl: 'URL Gen Search',
     setAiCapImage: 'Генерация изображений',
     setAiCapAnalysis: 'Анализ изображений',
     setAiCapVideo: 'Анализ видео',
@@ -8259,7 +8298,7 @@ export const strings = {
     setGrpAi: 'مساعد الذكاء الاصطناعي',
     setGrpFiles: 'المستندات والملفات',
     setGrpStartup: 'بدء التشغيل والخصوصية',
-    setGrpExperimental: 'تجريبي',
+    setSecVoice: 'الصوت',
     setVoiceControl: 'التحكم الصوتي',
     setVoiceControlDesc:
       'انطق أمرًا أو اكتبه وسيحرّر GenOffice المستند المفتوح، أو يفتح التطبيقات الأخرى ويقرؤها ويشغّلها نيابةً عنك. عند تسجيل الدخول يُرسَل كلامك والأمر إلى Genspark للتعرّف عليهما وتنفيذهما. عند التشغيل يُضاف زر ميكروفون إلى شريط علامات التبويب.',
@@ -8401,6 +8440,9 @@ export const strings = {
       'اترك المفتاح فارغًا لاستخدام بحث Parallel مجانًا (استخدام محدود). أضف مفتاحًا لاستخدام حسابك في Parallel. يستخدم بحث الصور مصادر أخرى.',
     setAiSearchKeenableHint:
       'اترك المفتاح فارغًا لاستخدام بحث Keenable مجانًا (استخدام محدود). أضف مفتاحًا لاستخدام حسابك في Keenable. يستخدم بحث الصور مصادر أخرى.',
+    setAiSearchGenSearchHint:
+      'يبحث في فهرس Gen Search الخاص بك (مثل مكتبة ويكيبيديا وأخبار غير متصلة على شبكتك المحلية). عند اختياره، يسأل بحث الويب هذا الفهرس فقط ولا يُرسل أي استعلام إلى الإنترنت؛ لا يوجد بحث عن الصور.',
+    setAiSearchGenSearchUrl: 'عنوان Gen Search',
     setAiCapImage: 'توليد الصور',
     setAiCapAnalysis: 'تحليل الصور',
     setAiCapVideo: 'تحليل الفيديو',
@@ -8862,7 +8904,7 @@ export const strings = {
     setGrpAi: 'Assistente de IA',
     setGrpFiles: 'Documentos e arquivos',
     setGrpStartup: 'Inicialização e privacidade',
-    setGrpExperimental: 'Experimental',
+    setSecVoice: 'Voz',
     setVoiceControl: 'Controle por voz',
     setVoiceControlDesc:
       'Diga ou digite um comando e o GenOffice edita o documento aberto, ou abre, lê e opera outros aplicativos por você. Quando você está conectado, sua fala e o comando são enviados ao Genspark para serem reconhecidos e executados. Ao ativar, um botão de microfone é adicionado à barra de abas.',
@@ -9010,6 +9052,9 @@ export const strings = {
       'Deixe a chave vazia para pesquisar gratuitamente com Parallel (uso limitado). Adicione uma chave para usar sua conta Parallel. A pesquisa de imagens usa outras fontes.',
     setAiSearchKeenableHint:
       'Deixe a chave vazia para pesquisar gratuitamente com Keenable (uso limitado). Adicione uma chave para usar sua conta Keenable. A pesquisa de imagens usa outras fontes.',
+    setAiSearchGenSearchHint:
+      'Pesquisa no seu próprio índice Gen Search (por exemplo, uma biblioteca offline da Wikipédia e de notícias na sua rede local). Quando selecionado, a pesquisa na web consulta apenas este índice e nenhuma consulta vai para a internet; não há pesquisa de imagens.',
+    setAiSearchGenSearchUrl: 'URL do Gen Search',
     setAiCapImage: 'Geração de imagens',
     setAiCapAnalysis: 'Análise de imagens',
     setAiCapVideo: 'Análise de vídeo',
@@ -9472,7 +9517,7 @@ export const strings = {
     setGrpAi: 'Assistente IA',
     setGrpFiles: 'Documenti e file',
     setGrpStartup: 'Avvio e privacy',
-    setGrpExperimental: 'Sperimentale',
+    setSecVoice: 'Voce',
     setVoiceControl: 'Controllo vocale',
     setVoiceControlDesc:
       'Pronuncia o digita un comando e GenOffice modifica il documento aperto, oppure apre, legge e usa altre applicazioni al posto tuo. Quando hai effettuato l’accesso, la tua voce e il comando vengono inviati a Genspark per essere riconosciuti ed eseguiti. L’attivazione aggiunge un pulsante del microfono alla barra delle schede.',
@@ -9620,6 +9665,9 @@ export const strings = {
       'Lascia la chiave vuota per la ricerca Parallel gratuita (uso limitato). Aggiungi una chiave per usare il tuo account Parallel. Le immagini vengono cercate in altre fonti.',
     setAiSearchKeenableHint:
       'Lascia la chiave vuota per la ricerca Keenable gratuita (uso limitato). Aggiungi una chiave per usare il tuo account Keenable. Le immagini vengono cercate in altre fonti.',
+    setAiSearchGenSearchHint:
+      'Cerca nel tuo indice Gen Search (ad esempio una raccolta offline di Wikipedia e notizie sulla rete locale). Se selezionato, la ricerca web interroga solo questo indice e nessuna query esce su Internet; la ricerca di immagini non è disponibile.',
+    setAiSearchGenSearchUrl: 'URL di Gen Search',
     setAiCapImage: 'Generazione di immagini',
     setAiCapAnalysis: 'Analisi di immagini',
     setAiCapVideo: 'Analisi video',
@@ -10080,7 +10128,7 @@ export const strings = {
     setGrpAi: 'Asystent AI',
     setGrpFiles: 'Dokumenty i pliki',
     setGrpStartup: 'Uruchamianie i prywatność',
-    setGrpExperimental: 'Eksperymentalne',
+    setSecVoice: 'Głos',
     setVoiceControl: 'Sterowanie głosem',
     setVoiceControlDesc:
       'Wypowiedz lub wpisz polecenie, a GenOffice edytuje otwarty dokument albo otwiera, odczytuje i obsługuje za Ciebie inne aplikacje. Gdy jesteś zalogowany, Twoja mowa i polecenie są wysyłane do Genspark w celu rozpoznania i wykonania. Włączenie dodaje przycisk mikrofonu do paska kart.',
@@ -10227,6 +10275,9 @@ export const strings = {
       'Pozostaw klucz pusty, aby bezpłatnie korzystać z wyszukiwania Parallel (z limitami). Dodaj klucz, aby używać swojego konta Parallel. Obrazy są wyszukiwane w innych źródłach.',
     setAiSearchKeenableHint:
       'Pozostaw klucz pusty, aby bezpłatnie korzystać z wyszukiwania Keenable (z limitami). Dodaj klucz, aby używać swojego konta Keenable. Obrazy są wyszukiwane w innych źródłach.',
+    setAiSearchGenSearchHint:
+      'Przeszukuje Twój własny indeks Gen Search (na przykład offline’ową Wikipedię i bazę wiadomości w sieci LAN). Po jego wybraniu wyszukiwanie w sieci pyta tylko ten indeks i żadne zapytanie nie trafia do internetu; brak wyszukiwania obrazów.',
+    setAiSearchGenSearchUrl: 'Adres URL Gen Search',
     setAiCapImage: 'Generowanie obrazów',
     setAiCapAnalysis: 'Analiza obrazów',
     setAiCapVideo: 'Analiza wideo',
@@ -10619,7 +10670,7 @@ export const strings = {
     setGrpAi: 'AI asistent',
     setGrpFiles: 'Dokumenty a soubory',
     setGrpStartup: 'Spouštění a soukromí',
-    setGrpExperimental: 'Experimentální',
+    setSecVoice: 'Hlas',
     setVoiceControl: 'Hlasové ovládání',
     setVoiceControlDesc:
       'Vyslovte nebo napište příkaz a GenOffice upraví otevřený dokument, nebo za vás otevře, přečte a ovládá jiné aplikace. Když jste přihlášeni, vaše řeč a příkaz se odesílají do služby Genspark k rozpoznání a provedení. Zapnutím se na panel karet přidá tlačítko mikrofonu.',
@@ -10766,6 +10817,9 @@ export const strings = {
       'Nechte klíč prázdný pro bezplatné vyhledávání Parallel (omezené použití). Zadejte klíč pro použití svého účtu Parallel. Obrázky se vyhledávají v jiných zdrojích.',
     setAiSearchKeenableHint:
       'Nechte klíč prázdný pro bezplatné vyhledávání Keenable (omezené použití). Zadejte klíč pro použití svého účtu Keenable. Obrázky se vyhledávají v jiných zdrojích.',
+    setAiSearchGenSearchHint:
+      'Prohledává váš vlastní index Gen Search (například offline Wikipedii a zprávy v místní síti). Když je vybraný, webové vyhledávání se ptá jen tohoto indexu a žádný dotaz neodchází do internetu; vyhledávání obrázků není k dispozici.',
+    setAiSearchGenSearchUrl: 'URL Gen Search',
     setAiCapImage: 'Generování obrázků',
     setAiCapAnalysis: 'Analýza obrázků',
     setAiCapVideo: 'Analýza videí',
@@ -11287,7 +11341,7 @@ export const strings = {
     setGrpAi: 'AI-assistent',
     setGrpFiles: 'Documenten en bestanden',
     setGrpStartup: 'Opstarten en privacy',
-    setGrpExperimental: 'Experimenteel',
+    setSecVoice: 'Stem',
     setVoiceControl: 'Spraakbesturing',
     setVoiceControlDesc:
       'Spreek of typ een opdracht en GenOffice bewerkt het geopende document, of opent, leest en bedient andere apps voor u. Wanneer u bent aangemeld, gaan uw spraak en de opdracht naar Genspark om te worden herkend en uitgevoerd. Als u dit inschakelt, verschijnt er een microfoonknop in de tabbladbalk.',
@@ -11434,6 +11488,9 @@ export const strings = {
       'Laat de sleutel leeg voor gratis zoeken met Parallel (beperkt gebruik). Voeg een sleutel toe om je Parallel-account te gebruiken. Afbeeldingen komen uit andere bronnen.',
     setAiSearchKeenableHint:
       'Laat de sleutel leeg voor gratis zoeken met Keenable (beperkt gebruik). Voeg een sleutel toe om je Keenable-account te gebruiken. Afbeeldingen komen uit andere bronnen.',
+    setAiSearchGenSearchHint:
+      'Doorzoekt je eigen Gen Search-index (bijvoorbeeld een offline Wikipedia- en nieuwsverzameling op je lokale netwerk). Als deze is gekozen, vraagt webzoeken alleen deze index en gaat er geen zoekopdracht naar internet; afbeeldingen zoeken is niet beschikbaar.',
+    setAiSearchGenSearchUrl: 'Gen Search-URL',
     setAiCapImage: 'Afbeeldingen genereren',
     setAiCapAnalysis: 'Afbeeldingsanalyse',
     setAiCapVideo: 'Video-analyse',
@@ -11894,7 +11951,7 @@ export const strings = {
     setGrpAi: 'Pembantu AI',
     setGrpFiles: 'Dokumen & fail',
     setGrpStartup: 'Permulaan & privasi',
-    setGrpExperimental: 'Percubaan',
+    setSecVoice: 'Suara',
     setVoiceControl: 'Kawalan suara',
     setVoiceControlDesc:
       'Sebut atau taip satu arahan dan GenOffice akan mengedit dokumen yang terbuka, atau membuka, membaca dan mengendalikan aplikasi lain untuk anda. Apabila anda telah log masuk, pertuturan dan arahan anda dihantar ke Genspark untuk dicam dan dilaksanakan. Menghidupkannya menambah butang mikrofon pada bar tab.',
@@ -12043,6 +12100,9 @@ export const strings = {
       'Biarkan kunci kosong untuk carian Parallel percuma (penggunaan terhad). Tambah kunci untuk menggunakan akaun Parallel anda. Carian imej menggunakan sumber lain.',
     setAiSearchKeenableHint:
       'Biarkan kunci kosong untuk carian Keenable percuma (penggunaan terhad). Tambah kunci untuk menggunakan akaun Keenable anda. Carian imej menggunakan sumber lain.',
+    setAiSearchGenSearchHint:
+      'Mencari dalam indeks Gen Search anda sendiri (contohnya pustaka Wikipedia dan berita luar talian dalam LAN). Apabila dipilih, carian web hanya bertanya indeks ini dan tiada pertanyaan dihantar ke internet; tiada carian imej.',
+    setAiSearchGenSearchUrl: 'URL Gen Search',
     setAiCapImage: 'Penjanaan imej',
     setAiCapAnalysis: 'Analisis imej',
     setAiCapVideo: 'Analisis video',
@@ -12219,7 +12279,7 @@ export const strings = {
     askStep3Title: 'פתחו ציטוטים',
     askStep3Desc: 'התשובות מציינות את קובץ המקור; לחצו כדי לדלג אליו',
     askCtaRecents: 'סימון מ״אחרונים״',
-    askNoSave: 'השיחות נשמרות באופן מקומי במכשירนี้ ונשארות גם לאחר הפעלת האפליקציה מחדש.',
+    askNoSave: 'השיחות נשמרות באופן מקומי במכשיר הזה ונשארות גם לאחר הפעלת האפליקציה מחדש.',
     askExportAll: 'ייצא את כל השיחות (ZIP)',
     askExportThread: 'ייצא את השיחה "{label}" (JSON)',
     askExportSaved: 'הייצוא הושלם: {name}',
@@ -12493,7 +12553,7 @@ export const strings = {
     setGrpAi: 'עוזר בינה מלאכותית',
     setGrpFiles: 'מסמכים וקבצים',
     setGrpStartup: 'הפעלה ופרטיות',
-    setGrpExperimental: 'ניסיוני',
+    setSecVoice: 'קול',
     setVoiceControl: 'שליטה קולית',
     setVoiceControlDesc:
       'אמרו או הקלידו פקודה ו-GenOffice יערוך את המסמך הפתוח, או יפתח, יקרא ויפעיל עבורכם יישומים אחרים. כשאתם מחוברים, הדיבור והפקודה נשלחים ל-Genspark לצורך זיהוי וביצוע. הפעלת האפשרות מוסיפה לחצן מיקרופון לסרגל הלשוניות.',
@@ -12634,6 +12694,9 @@ export const strings = {
       'השאירו את המפתח ריק לחיפוש Parallel בחינם (שימוש מוגבל). הוסיפו מפתח כדי להשתמש בחשבון Parallel שלכם. חיפוש תמונות משתמש במקורות אחרים.',
     setAiSearchKeenableHint:
       'השאירו את המפתח ריק לחיפוש Keenable בחינם (שימוש מוגבל). הוסיפו מפתח כדי להשתמש בחשבון Keenable שלכם. חיפוש תמונות משתמש במקורות אחרים.',
+    setAiSearchGenSearchHint:
+      'מחפש באינדקס Gen Search משלך (למשל ספריית ויקיפדיה וחדשות לא מקוונת ברשת המקומית). כשהוא נבחר, חיפוש הרשת פונה רק לאינדקס הזה ושום שאילתה לא יוצאת לאינטרנט; אין חיפוש תמונות.',
+    setAiSearchGenSearchUrl: 'כתובת Gen Search',
     setAiCapImage: 'יצירת תמונות',
     setAiCapAnalysis: 'ניתוח תמונות',
     setAiCapVideo: 'ניתוח וידאו',
@@ -13088,7 +13151,7 @@ export const strings = {
     setGrpAi: 'AI सहायक',
     setGrpFiles: 'दस्तावेज़ और फ़ाइलें',
     setGrpStartup: 'स्टार्टअप और गोपनीयता',
-    setGrpExperimental: 'प्रायोगिक',
+    setSecVoice: 'आवाज़',
     setVoiceControl: 'वॉइस कंट्रोल',
     setVoiceControlDesc:
       'कोई कमांड बोलें या टाइप करें और GenOffice खुले दस्तावेज़ को संपादित कर देगा, या आपके लिए दूसरे ऐप खोलेगा, पढ़ेगा और चलाएगा। साइन इन होने पर आपकी आवाज़ और कमांड पहचान और अमल के लिए Genspark को भेजे जाते हैं। इसे चालू करने पर टैब बार में एक माइक्रोफ़ोन बटन जुड़ जाता है।',
@@ -13233,6 +13296,9 @@ export const strings = {
       'मुफ़्त Parallel खोज के लिए कुंजी खाली छोड़ें (सीमित उपयोग)। अपने Parallel खाते का उपयोग करने के लिए कुंजी जोड़ें। इमेज खोज अन्य स्रोतों का उपयोग करती है।',
     setAiSearchKeenableHint:
       'मुफ़्त Keenable खोज के लिए कुंजी खाली छोड़ें (सीमित उपयोग)। अपने Keenable खाते का उपयोग करने के लिए कुंजी जोड़ें। इमेज खोज अन्य स्रोतों का उपयोग करती है।',
+    setAiSearchGenSearchHint:
+      'आपके अपने Gen Search इंडेक्स में खोजता है (जैसे LAN पर ऑफ़लाइन Wikipedia और समाचार संग्रह)। इसे चुनने पर वेब खोज केवल इसी इंडेक्स से पूछती है और कोई भी क्वेरी इंटरनेट पर नहीं जाती; इमेज खोज उपलब्ध नहीं है।',
+    setAiSearchGenSearchUrl: 'Gen Search URL',
     setAiCapImage: 'इमेज जनरेशन',
     setAiCapAnalysis: 'इमेज विश्लेषण',
     setAiCapVideo: 'वीडियो विश्लेषण',
@@ -13675,7 +13741,7 @@ export const strings = {
     setGrpAi: 'AI 助理',
     setGrpFiles: '文件與檔案',
     setGrpStartup: '啟動與隱私',
-    setGrpExperimental: '實驗性功能',
+    setSecVoice: '語音',
     setVoiceControl: '語音控制',
     setVoiceControlDesc:
       '說出或輸入指令，GenOffice 就會編輯目前開啟的文件，也可以替你開啟、讀取和操作其他應用程式。登入後，你的語音和指令會傳送到 Genspark 進行辨識和執行。開啟後，分頁列會出現一個麥克風按鈕。',
@@ -13813,6 +13879,9 @@ export const strings = {
       '留空 API key 即可免費使用 Parallel 搜尋（用量有限）。填寫 key 可使用你的 Parallel 帳戶。圖片搜尋使用其他來源。',
     setAiSearchKeenableHint:
       '留空 API key 即可免費使用 Keenable 搜尋（用量有限）。填寫 key 可使用你的 Keenable 帳戶。圖片搜尋使用其他來源。',
+    setAiSearchGenSearchHint:
+      '連接你自己部署的 Gen Search 本機索引（例如區域網路裡的離線 Wikipedia 與新聞庫）。選擇後網頁搜尋只查詢本機索引，查詢詞不會送到網際網路；沒有圖片搜尋。',
+    setAiSearchGenSearchUrl: 'Gen Search 位址',
     setAiCapImage: '生圖',
     setAiCapAnalysis: '圖片解析',
     setAiCapVideo: '影片解析',

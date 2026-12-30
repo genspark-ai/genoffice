@@ -13,7 +13,10 @@
 Word、Excel、PowerPoint 與 PDF 檔案，由你與你的 AI 共同編輯，並以原生格式存回。</p>
 
 <p align="center"><b>新功能：</b><a href="#voice-control"><b>語音控制——類似 OpenAI Skydive，但開源</b></a>。<br>
-說一句指令，它就直接修改真實檔案，支援 Mac、Windows 與 Linux。實驗性功能，預設關閉。</p>
+說一句指令，它就直接修改真實檔案，支援 Mac、Windows 與 Linux。預設關閉。</p>
+
+<p align="center"><b>新功能：</b><a href="#narrated-video"><b>會自己講解的投影片——講解影片與短片</b></a>。<br>
+一份簡報變成一段帶講解的影片，用預設聲音或你自己的聲音，把內容講給觀眾聽。每一句都可以改。</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
@@ -28,6 +31,7 @@ Word、Excel、PowerPoint 與 PDF 檔案，由你與你的 AI 共同編輯，並
 <p align="center">
   <a href="#download"><b>下載</b></a> ·
   <a href="#voice-control"><b>語音控制</b></a> ·
+  <a href="#narrated-video"><b>講解影片</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -71,7 +75,8 @@ Windows 與 Linux。它能開啟並儲存原生的 `.docx`、`.xlsx` 與 `.pptx`
   Doubao、MiniMax、Grok、Mistral、OpenRouter、Requesty、Opper、
   Cheaper Inference、Atlas Cloud，或任何相容 OpenAI 介面的服務端點，
   也支援本機伺服器。
-- **直接開口說。** 實驗性的語音控制，理念與 OpenAI Skydive 相同，而且開源：說一句 "make a three-slide deck from this" 或 "undo that"，GenOffice 就會修改目前開啟的檔案。預設關閉——詳見[語音控制](#voice-control)。
+- **直接開口說。** 語音控制，理念與 OpenAI Skydive 相同，而且開源：說一句 "make a three-slide deck from this" 或 "undo that"，GenOffice 就會修改目前開啟的檔案。預設關閉——詳見[語音控制](#voice-control)。
+- **把講解一起寄出去，不只是投影片。** Slides 會為每張投影片寫好講稿、配上語音，匯出帶字幕與指示標記的影片，講到哪裡就指到哪裡——也可以把整份簡報重新編排成一段短片。詳見[會自己講解的投影片](#narrated-video)。
 - **可寫成腳本，也隨時能交給代理。** 應用程式內建 `genoffice` 命令列，
   並附上一份給 Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、
   OpenCode 與 Windsurf 使用的 agent skill，讓程式開發代理不必開啟任何
@@ -102,7 +107,22 @@ Windows 與 Linux。它能開啟並儲存原生的 `.docx`、`.xlsx` 與 `.pptx`
 | 使用方式 | 應用程式免費；登入 Genspark 或自帶模型                         | ChatGPT Pro 與 Business Premium |
 | 操作對象 | GenOffice 中開啟的文件，以及 macOS 與 Windows 上的其他應用程式 | 你 Mac 上的應用程式             |
 
-**實驗性功能，預設關閉。** 在 **Settings › General › Experimental › Voice control** 中開啟後，分頁列上會出現一個麥克風按鈕。可以直接說，也可以把同樣的指令輸入語音視窗。登入 Genspark 時，你的語音與指令會傳送到 Genspark 進行辨識與執行；否則請在 **Settings › General › Voice control models** 中填入你自己的模型。每句指令怎麼執行由模型決定，所以同一句話不一定每次都走同一條路——某一步不是你要的，就說 "undo that"。操作其他應用程式需要系統的輔助使用與螢幕錄製權限，在 macOS 與 Windows 上可用。
+**預設關閉。** 在 **Settings › Voice** 中開啟後，分頁列上會出現一個麥克風按鈕。可以直接說，也可以把同樣的指令輸入語音視窗。登入 Genspark 時，你的語音與指令會傳送到 Genspark 進行辨識與執行；否則請在 **Settings › Voice › Voice control models** 中填入你自己的模型。每句指令怎麼執行由模型決定，所以同一句話不一定每次都走同一條路——某一步不是你要的，就說 "undo that"。操作其他應用程式需要系統的輔助使用與螢幕錄製權限，在 macOS 與 Windows 上可用。
+
+## <a id="narrated-video"></a>會自己講解的投影片——講解影片與短片
+
+**寄出去的簡報，到了對方手上，你並不在旁邊講。現在它可以把講解一起帶過去。** Slides 寫出簡報者在每張投影片會說的話，逐句配音，再匯出一個 `.mp4`，影片裡簡報從頭講解一遍：投影片下方有字幕，每句話講到的圖表、數字或那行文字上有指示標記。可以在通話前傳給客戶，傳給沒趕上會議的同事，或是直接發布——誰都不必坐下來錄音。
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="GenOffice Slides 為一款虛構的義式咖啡機 Brio One 的八張投影片發表簡報製作講解影片的靜音循環畫面：在講解設定中選好預設聲音、游標指示與輕柔的音樂，把某張投影片講稿裡的一句話重新輸入，只有這一句重新配音，匯出影片，成品裡游標移到每句話講到的內容上並把這句話顯示為字幕，同一份簡報做成的短片則播放它的重點數字" width="100%">
+
+循環畫面裡的內容都是應用程式的實錄；等待的部分經過加速，畫面沒有聲音。
+
+- **講稿看得見，不是黑盒子。** 每張投影片的講稿就在旁邊的 Script 窗格裡。改寫一句、加一句、讓它指向另一個元素，或是請 AI 重寫某一張——只有改過的句子會重新配音。
+- **預設聲音，或你自己的聲音。** 從多種語言的預設聲音中挑一個，或使用你在 **Settings › Voice** 中錄下的聲音。語速、影片裡的指示方式（游標、醒目提示框或聚光燈）、是否顯示字幕、背景音樂，都可以選。
+- **一份簡報，兩種影片。** **講解影片**照你簡報的方式把投影片一張張講過去，適合內容本身最重要的時候。**短片**把整份簡報重新編排成 20 到 40 秒、帶配樂的動態畫面，適合得先抓住注意力的時候。
+- **它仍然是一份簡報。** 講稿與講解語音都存在 `.pptx` 裡，檔案照樣能當作投影片開啟、編輯與放映。
+
+兩者都在 Slides 的 **Video** 索引標籤中：先 **Create Narrated Video**，再 **Export Video**；或是 **Generate short film**。配音需要登入 Genspark，短片由 AI 面板中設定的模型撰寫。在終端機或代理中，`genoffice slides narrate deck.pptx` 會以同樣的方式為簡報配音——詳見[命令列與 agent skill](#command-line-and-agent-skill)。
 
 ## <a id="demo"></a>Demo
 
@@ -175,7 +195,8 @@ GenOffice 會規劃敘事脈絡、研究相關數據，並把每一頁直接生�
 
 **Slide Show → Record** 可以為簡報逐頁錄製旁白，支援暫停與繼續。錄製的
 旁白與據此量測到的自動換片時間會一併存入 `.pptx`，PowerPoint 會以同樣的
-方式播放。
+方式播放。想讓簡報自動配好講解，請看
+[會自己講解的投影片](#narrated-video)。
 
 ### 4 · PDF — 就地編輯 PDF 文字，在本機把 PDF 轉成 Word
 

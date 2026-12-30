@@ -8,6 +8,7 @@ export const onePage = (shapes: Shape[] = [], title = 'Board'): Board => ({
   format: 'genoffice-whiteboard',
   version: 2,
   title,
+  branches: true,
   pages: [pageWith(shapes)],
 })
 

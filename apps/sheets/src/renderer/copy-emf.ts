@@ -9,7 +9,12 @@
  * Failure is silent by contract: the text and HTML formats the grid wrote
  * stay untouched, and off Windows (or without the helper) nothing is sent.
  */
-import { CellValueType, extractPureTextFromCell, type ICellData } from '@univerjs/core'
+import {
+  CellValueType,
+  extractPureTextFromCell,
+  type ICellData,
+  type Nullable,
+} from '@univerjs/core'
 
 import { FULL_LOAD_MAX_CELLS } from './app-constants'
 import { formatNumberForDisplay } from './numfmt-fix'
@@ -33,35 +38,11 @@ export function copyEmfCanvasTooLarge(colWidths: number[], rowHeights: number[])
 
 const COPY_EMF_MAX_CELLS = FULL_LOAD_MAX_CELLS
 
-/// The worksheet surface copy-emf reads; structural methods mirror the facade
-/// the print pipeline already uses (print-html.ts).
-interface CopyEmfWorksheet {
-  getCell(row: number, column: number): ICellData | null
-  getColumnWidth(column: number): number
-  getRowHeight(row: number): number
-  getRowVisible(row: number): boolean
-  getColVisible(column: number): boolean
-  getMergeData(): Array<{
-    getRow(): number
-    getColumn(): number
-    getHeight(): number
-    getWidth(): number
-  }>
-}
-
-/// The active range, as far as copy-emf reads it: the four coordinates.
-type CopyEmfSelection = {
-  getRow(): number
-  getColumn(): number
-  getHeight(): number
-  getWidth(): number
-} | null
-
 /// Displayed text and alignment for one cell, matching what the TSV slice
 /// carries: TRUE/FALSE centered, numbers through their number format
 /// right-aligned, strings left-aligned, rich text collapsed to run text.
 export function copyEmfCellDisplay(
-  cell: ICellData | null,
+  cell: Nullable<ICellData>,
 ): CopyEmfRequest['cells'][number][number] {
   if (!cell || cell.v === null || cell.v === undefined || cell.v === '') {
     return { v: '', a: 'l' }
@@ -77,7 +58,8 @@ export function copyEmfCellDisplay(
     return { v: numberTextToLocal(String(cell.v)), a: 'r' }
   }
   const text = typeof cell.v === 'string' ? cell.v : extractPureTextFromCell(cell as ICellData)
-  return { v: text, a: 'l' }
+  // a number format leaves the type numeric and puts the displayed text in v
+  return { v: text, a: cell.t === CellValueType.NUMBER ? 'r' : 'l' }
 }
 
 /// A merge clipped to the selection, as the helper consumes it: a relative
@@ -105,9 +87,11 @@ export function clippedCopyEmfMerge(
 
 export function buildCopyEmfPayload(runtime: UniverRuntime): CopyEmfRequest | null {
   const workbook = runtime.univerAPI.getActiveWorkbook()
-  const worksheet = workbook?.getActiveSheet() as CopyEmfWorksheet | null | undefined
-  const selection = workbook?.getActiveRange() as CopyEmfSelection | undefined
+  const worksheet = workbook?.getActiveSheet()
+  const selection = workbook?.getActiveRange()
   if (!worksheet || !selection) return null
+  // visibility and cell data live on the sheet model, not on the facade
+  const sheet = worksheet.getSheet()
   const startRow = selection.getRow()
   const startColumn = selection.getColumn()
   const rows = selection.getHeight()
@@ -120,13 +104,13 @@ export function buildCopyEmfPayload(runtime: UniverRuntime): CopyEmfRequest | nu
     const column = startColumn + c
     // Hidden columns carry no artwork: a zero width draws nothing in the
     // metafile and the grid lines collapse onto one edge.
-    const width = worksheet.getColVisible(column) ? worksheet.getColumnWidth(column) : 0
+    const width = sheet.getColVisible(column) ? worksheet.getColumnWidth(column) : 0
     colWidths.push(Math.max(width, 0))
   }
   const rowHeights: number[] = []
   for (let r = 0; r < rows; r += 1) {
     const row = startRow + r
-    const height = worksheet.getRowVisible(row) ? worksheet.getRowHeight(row) : 0
+    const height = sheet.getRowVisible(row) ? worksheet.getRowHeight(row) : 0
     rowHeights.push(Math.max(height, 0))
   }
   // The helper refuses a canvas wider or taller than this, so a selection that
@@ -137,7 +121,7 @@ export function buildCopyEmfPayload(runtime: UniverRuntime): CopyEmfRequest | nu
   for (let r = 0; r < rows; r += 1) {
     const row: CopyEmfRequest['cells'][number] = []
     for (let c = 0; c < columns; c += 1) {
-      row.push(copyEmfCellDisplay(worksheet.getCell(startRow + r, startColumn + c)))
+      row.push(copyEmfCellDisplay(sheet.getCell(startRow + r, startColumn + c)))
     }
     cells.push(row)
   }

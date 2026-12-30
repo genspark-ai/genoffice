@@ -143,6 +143,7 @@ function makeHost(over: Partial<CommandHost> = {}): CommandHost {
       setHeader: vi.fn(),
       setFooter: vi.fn(),
       setFacingPageNumber: vi.fn(),
+      applyDesign: vi.fn(),
       edit: vi.fn(),
       openPageNumberFormat: vi.fn(),
     },
@@ -461,6 +462,12 @@ describe('menu command handlers', () => {
     runMenuCommand(host, 'word-underline')
     expect(editor.getAttributes('underline').line).toBe('words')
     runMenuCommand(host, 'word-underline')
+    expect(editor.isActive('underline')).toBe(false)
+    runMenuCommand(host, 'underline-style', 'dotDash')
+    expect(editor.getAttributes('underline').line).toBe('dotDash')
+    runMenuCommand(host, 'underline-style', 'single')
+    expect(editor.getAttributes('underline').line).toBeNull()
+    runMenuCommand(host, 'underline-style', 'single')
     expect(editor.isActive('underline')).toBe(false)
     editor.destroy()
   })
@@ -2681,7 +2688,7 @@ describe('menu command handlers', () => {
     setActiveSubEditor(strip)
     try {
       runMenuCommand(host, 'picture-wrap', 'square')
-      expect(strip.state.doc.firstChild!.attrs.imageWrap).toBe('square')
+      expect(strip.state.doc.firstChild!.attrs.imageWrap).toBe('square-left')
       expect(body.getJSON()).toEqual(bodyBefore)
       // a drop cap belongs to a body paragraph: with the caret elsewhere it leaves the body alone
       runMenuCommand(host, 'format-drop-cap')
@@ -2715,6 +2722,9 @@ describe('menu command handlers', () => {
     expect(hf.edit).toHaveBeenCalledWith('footer')
     runMenuCommand(host, 'remove-header-footer', 'header')
     expect(hf.setHeader).toHaveBeenLastCalledWith({ text: '' })
+    runMenuCommand(host, 'header-footer-design', 'footer,banded')
+    runMenuCommand(host, 'header-footer-design', 'margin,banded')
+    expect(vi.mocked(hf.applyDesign).mock.calls).toEqual([['footer', 'banded']])
     runMenuCommand(host, 'page-number', 'footer,center')
     expect(hfHasPageField(vi.mocked(hf.setFooter).mock.lastCall?.[0])).toBe(true)
     runMenuCommand(host, 'page-number', 'margin,center')

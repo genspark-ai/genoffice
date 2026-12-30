@@ -74,37 +74,6 @@ describe('media settings', () => {
     expect(media.providers.openai.baseUrl).toBeUndefined()
   })
 
-  it('migrates a saved gemini-4-argon analysis model while preserving custom base URLs', () => {
-    const defaults = defaultAiMediaSettings()
-    const migrated = resolveAiMediaSettings({
-      providers: {
-        ...defaults.providers,
-        gemini: {
-          ...defaults.providers.gemini,
-          apiKey: 'AIza...',
-          imageModel: 'gemini-nano-banana-3',
-          analysisModel: 'gemini-4-argon',
-        },
-      },
-    })
-    expect(migrated.providers.gemini.analysisModel).toBe('gemini-4-carbon')
-    expect(migrated.providers.gemini.imageModel).toBe('gemini-nano-banana-3')
-
-    const custom = resolveAiMediaSettings({
-      providers: {
-        ...defaults.providers,
-        gemini: {
-          ...defaults.providers.gemini,
-          apiKey: 'k',
-          baseUrl: 'https://my-gateway.example/v1',
-          analysisModel: 'gemini-4-argon',
-        },
-      },
-    })
-    expect(custom.providers.gemini.analysisModel).toBe('gemini-4-argon')
-    expect(custom.providers.gemini.baseUrl).toBe('https://my-gateway.example/v1')
-  })
-
   it('is carried by defaultAiSettings and healed in from a pre-media settings file', () => {
     const defaults = defaultAiSettings()
     expect(defaults.media?.imageProvider).toBe('genspark')
@@ -256,6 +225,25 @@ describe('media settings', () => {
     expect(mediaAnalysisAvailable(withMedia(custom), false)).toBe(false)
     expect(imageGenerationAvailable(withMedia(custom), false)).toBe(true)
     expect(imageGenerationAvailable(null, true)).toBe(true)
+  })
+})
+
+describe('retired media analysis models', () => {
+  const analysisModelOf = (analysisModel: string, baseUrl?: string) =>
+    resolveAiSettings(
+      {
+        providers: {},
+        media: { providers: { gemini: { apiKey: 'k', imageModel: '', analysisModel, baseUrl } } },
+      },
+      defaultAiSettings(),
+    ).media!.providers.gemini.analysisModel
+
+  it('rewrites saved ids to a listed model, unless the base URL is overridden', () => {
+    expect(analysisModelOf('gemini-4-argon')).toBe('gemini-4-carbon')
+    expect(analysisModelOf('gemini-3.7-flash')).toBe('gemini-3.8-flash')
+    expect(analysisModelOf('gemini-2.5-flash')).toBe('gemini-helium')
+    expect(analysisModelOf('gemini-4-neon')).toBe('gemini-4-neon')
+    expect(analysisModelOf('gemini-4-argon', 'https://proxy.test')).toBe('gemini-4-argon')
   })
 })
 

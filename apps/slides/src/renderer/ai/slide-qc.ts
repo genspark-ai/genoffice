@@ -62,12 +62,7 @@ export function settingsSupportVision(
   return endpointSupportsVision(settings)
 }
 
-/** Custom/OpenAI-compatible endpoints can still reject images despite optimistic metadata. */
-export function isUnsupportedImageInputError(error: string): boolean {
-  return /(?:does not support|doesn't support|unsupported).{0,40}(?:image|vision)|(?:image|vision).{0,40}(?:not supported|unsupported)/i.test(
-    error,
-  )
-}
+export { isUnsupportedImageInputError } from '@genoffice/ai-provider/browser'
 
 /**
  * Pages produced by a landGeneratedPages/regenerateSlide call, as 0-based indexes.

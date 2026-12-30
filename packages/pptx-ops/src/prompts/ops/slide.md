@@ -321,6 +321,57 @@ string clears them. Notes never affect the canvas.
 }
 ```
 
+### setNarrationScript
+
+`{sentences:[{text,say?,el?,group?,paragraph?,action?,also?}]|null,voice?,language?,speed?,tone?}`
+
+Writes the page's narration script: what is said on the page, one sentence per
+entry, in speaking order. The speaker notes are the presenter's own and are left
+as they are. `sentences:null` removes the script with what it wrote: the audio it
+was voiced into, the advance time and the timed entrances.
+
+| Field       | Meaning                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `text`      | The sentence as written; it is also the caption.                                                     |
+| `say`       | How to pronounce it when the written form would be read wrong (a brand name, an abbreviation).       |
+| `el`        | The element the sentence is about. Give it on the first sentence that talks about that element.      |
+| `group`     | The top-level group `el` is a member of.                                                             |
+| `paragraph` | One 0-based paragraph of `el` instead of the whole element.                                          |
+| `action`    | `appear` (default): the element comes in as the sentence starts. `highlight`: it is pointed at only. |
+| `also`      | The other elements of a sentence about several at once (a comparison): `[{el,group?,paragraph?}]`.   |
+
+`language` is the code of the language the script is written in (`en`, `zh`, `ja`,
+`fr`): give it on every script. The voice goes by it.
+
+Write for the ear: short sentences, no bullet symbols, numbers the way they are
+read aloud. Link a sentence to an element only when it really is about that
+element; an opening or a transition sentence has no `el`. The title and other
+content the viewer should see from the start take `highlight`, or no link.
+An element that appears with no entrance of its own is given one that suits
+it: a chart is drawn along its axis, a table comes down from its top, a
+picture grows into place, anything else fades in.
+
+`tone` is how the talk is spoken, the same on every page: `excited`, `confident`,
+`happy`, `curious`, `reassuring`, `thoughtful` or `serious`. Without it the voice
+reads plainly.
+
+The fields `startMs`, `endMs`, `voiced`, `sent` and `audio` belong to the voicing step
+of the app and the CLI (`slides narrate`); leave them out. A script written
+here is voiced there. `genoffice guide slides narration` has the rules for
+writing, linking and pacing a whole deck's narration.
+
+```json
+{
+  "op": "setNarrationScript",
+  "target": { "slide": 0 },
+  "sentences": [
+    { "text": "This page covers how the quarter went." },
+    { "text": "Revenue grew by a third.", "el": "e_TEXT", "action": "highlight" },
+    { "text": "Most of it came from the new region.", "el": "e_SHAPE" }
+  ]
+}
+```
+
 ### addComment
 
 `{text,author}`

@@ -916,6 +916,7 @@ button {
    Scoped to .rb-clip-col — .rb-col is also the font group's row container and must keep normal sizing. */
 .rb-clip-col {
   gap: 0;
+  align-items: flex-start;
 }
 .rb-clip-col .rb-icon {
   height: 20px;
@@ -923,17 +924,14 @@ button {
   padding: 0 4px;
 }
 
-/* Copy and its menu caret share one 24px cell, so the column keeps its width */
+/* Copy keeps the cell of the icons above and below it, so the three line up; its menu caret hangs beside it */
 .rb-clip-split {
   display: flex;
 }
-.rb-clip-split .rb-icon {
-  min-width: 14px;
-  padding: 0;
-}
 .rb-clip-split .rb-clip-caret {
-  width: 10px;
+  width: 12px;
   min-width: 0;
+  padding: 0;
 }
 
 /* PowerPoint-style stacked rows beside a big button (layout / reset /
@@ -3090,7 +3088,8 @@ body.vib .slide-list {
 /* ================= format pane ================= */
 
 .format-pane {
-  width: 260px;
+  position: relative;
+  width: 296px; /* fallback; the pane sets its dragged width inline */
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -3100,7 +3099,10 @@ body.vib .slide-list {
   font-size: 13px;
 
   /* the controls themselves are .gs-controls (dialog.css); short ones are one width */
-  --fp-control: 78px;
+  --fp-control: 92px;
+  --fp-bar: color-mix(in srgb, var(--text) 5.5%, var(--surface));
+  --fp-bar-open: color-mix(in srgb, var(--text) 12%, var(--surface));
+  --fp-line: color-mix(in srgb, var(--text) 18%, var(--surface));
 }
 
 /* two buttons side by side */
@@ -3121,11 +3123,50 @@ body.vib .slide-list {
   overflow-y: auto;
 }
 
-/* First section heading in the body: tightened subtabs → content gap
- * (10px body pad + 5.6px margin ≈ 15.6px instead of 10 + 14 = 24) */
-.fp-body > .fp-sec:first-child,
 .fp-body > .fp-section:first-child {
   margin-top: 5.6px;
+}
+
+/* the title and a round close button, as on the Docs format panes */
+.fp-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding-inline: 16px;
+}
+
+.fp-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fp-close {
+  display: flex;
+  flex: none;
+  padding: 3px;
+  margin-inline-end: -3px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.fp-close circle {
+  fill: var(--text-dim);
+}
+
+.fp-close:hover circle {
+  fill: var(--text);
+}
+
+.fp-close path {
+  stroke: var(--surface);
+  stroke-width: 1.3;
+  stroke-linecap: round;
 }
 
 /* 形状选项 / 文本选项 primary tabs under the pane header (Genspark style:
@@ -3162,43 +3203,54 @@ body.vib .slide-list {
   border-bottom-color: var(--accent);
 }
 
-/* Second-level tabs (填充与线条 / 效果 / 大小与属性 …): Genspark segmented pill track —
-   pills sit in one rounded gray track; active = accent-filled pill. Long locales
-   (fr/de/es labels exceed the 260px pane) wrap onto a second row instead of
-   clipping at the pane edge; 16px ≈ the stadium radius at single-row height. */
+/* Second-level tabs: a row of icons, the chosen one open into the page below */
 .fp-subtabs {
   display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
+  flex: none;
   gap: 2px;
-  width: fit-content;
-  max-width: calc(100% - 12px);
-  margin: 10px 6px 0;
-  padding: 3px;
-  border-radius: 16px;
-  background: var(--hover);
+  margin-top: 10px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--fp-line);
 }
 
 .fp-subtab {
-  padding: 4px 14px;
-  white-space: nowrap;
-  border: none;
-  border-radius: 999px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 36px;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-bottom-color: var(--fp-line);
+  border-radius: 2px 2px 0 0;
   background: none;
-  color: var(--text-dim);
-  font-size: 12.5px;
-  line-height: 1.5;
-  font-family: inherit;
+  color: var(--toolbar-ink);
   cursor: pointer;
 }
 
 .fp-subtab:hover:not(.active) {
-  background: var(--active-bg);
+  background: var(--toolbar-hover);
 }
 
 .fp-subtab.active {
-  background: var(--accent);
-  color: var(--slides-on-accent);
+  border-color: var(--fp-line);
+  border-bottom-color: var(--fp-bar);
+  background: linear-gradient(var(--surface), var(--fp-bar));
+}
+
+.fp-subtabs + .fp-body {
+  flex: 1;
+  min-height: 0;
+  padding-top: 6px;
+  background: linear-gradient(var(--fp-bar) 6px, transparent 6px);
+}
+
+.fp-subtab:focus-visible,
+.fp-sec:focus-visible,
+.fp-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .fp-section {
@@ -3210,31 +3262,49 @@ body.vib .slide-list {
   border-bottom: 1px solid var(--border);
 }
 
-/* Collapsible PPT-style section header (填充 / 线条): chevron + label over a divider */
+/* Collapsible PPT-style section header: a bar across the pane, closed ones stacked on one line */
 .fp-sec {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  margin: 27.8px 0 6px;
-  padding: 0 0 3px;
-  border: none;
-  background: none;
+  width: calc(100% + 28px);
+  height: 26px;
+  margin: 10px -14px 8px;
+  padding-inline: 9px 14px;
+  border: 0;
+  border-block: 1px solid var(--fp-line);
+  background: var(--fp-bar);
   color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  text-align: left;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
 }
 
-.fp-sec:hover {
-  color: var(--accent);
+.fp-body > .fp-sec:first-child {
+  margin-top: 0;
 }
 
-.fp-sec-caret {
-  font-size: 10px;
+/* takes back the margin of the closed header above, and shares its line */
+.fp-sec + .fp-sec {
+  margin-top: -9px;
+}
+
+.fp-sec[aria-expanded='true'] {
+  background: var(--fp-bar-open);
+}
+
+.fp-sec:hover {
+  background: color-mix(in srgb, var(--text) 16%, var(--surface));
+}
+
+.fp-sec svg {
+  flex: none;
   color: var(--text-dim);
+}
+
+[dir='rtl'] .fp-sec[aria-expanded='false'] svg {
+  transform: scaleX(-1);
 }
 
 /* PPT-style fill/line mode radio list */
@@ -3667,29 +3737,38 @@ body.vib .slide-list {
   anchor-scope: --rb-drop-wrap;
 }
 
-/* Ribbon dropdown menu (translation language etc.) */
+/* Ribbon dropdown menu, at the measures of the suite's shared menus
+   (@genoffice/ui ribbon-menu.css); .rb-drop below places it */
 .rb-menu {
   display: flex;
   flex-direction: column;
   min-width: 120px;
-  padding: 4px;
+  padding: 5px;
 }
 
 .rb-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   border: none;
   background: none;
   text-align: left;
-  font-size: 12.5px;
-  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  /* a plain row is 24px high */
+  line-height: 18px;
+  padding: 3px 12px 3px 9px;
   border-radius: 4px;
   cursor: pointer;
   color: var(--text);
   white-space: nowrap;
 }
 
+/* with its margins the rule takes an 11px band */
 .rb-menu-sep {
+  flex: none;
   height: 1px;
-  margin: 4px 2px;
+  margin: 5px 0;
   background: var(--border);
 }
 
@@ -3697,14 +3776,14 @@ body.vib .slide-list {
 .rb-menu-input {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 10px;
-  font-size: 12px;
+  gap: 9px;
+  padding: 1px 12px 1px 9px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
 .rb-menu-input input {
+  margin-inline-start: auto;
   box-sizing: border-box;
   width: 52px;
   height: 22px;
@@ -3739,14 +3818,112 @@ body.vib .slide-list {
 }
 
 .rb-menu button:disabled {
-  color: var(--slides-text-disabled);
+  opacity: 0.4;
   cursor: default;
 }
 
-.rb-menu-div {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--border);
+/* the current row, whichever of the two names its menu gives it */
+.rb-menu button:is(.active, .on) {
+  background: var(--active-bg);
+}
+
+.rb-menu .rb-drop-title {
+  padding: 6px 12px 3px;
+  font-weight: 400;
+}
+
+/* a choice of a size, a line or margins stands a little taller than a command */
+.rb-menu button.rb-choice-row {
+  min-height: 29px;
+}
+
+/* a tall row led by a framed preview of what it arranges */
+.rb-menu button.rb-preview-row {
+  min-height: 54px;
+}
+
+.rb-menu-preview {
+  flex: none;
+  width: 44px;
+  height: 32px;
+}
+
+.rb-menu button.rb-preview-row.rb-preview-small {
+  min-height: 38px;
+}
+
+/* drawn smaller, its lines still 1px */
+.rb-preview-small .rb-menu-preview {
+  width: 36px;
+  height: 26px;
+  stroke-width: 1.22;
+}
+
+/* "No Fill" / "No Outline": one row in every colour menu, led by a crossed swatch */
+.ribbon .gcp-palette.gcp-palette .gcp-auto {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% + 2 * var(--rb-row-inset, 5px));
+  height: auto;
+  margin: 0 calc(-1 * var(--rb-row-inset, 5px));
+  padding: 3px var(--rb-row-inset, 5px);
+  line-height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.ribbon .gcp-palette.gcp-palette .gcp-auto:hover {
+  background: var(--hover);
+}
+
+.ribbon .gcp-palette.gcp-palette .gcp-auto.selected {
+  background: var(--active-bg);
+}
+
+.rb-none-row::before,
+.ribbon .gcp-palette .gcp-auto::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(
+      to top right,
+      transparent calc(50% - 0.7px),
+      var(--wd-ico-red) calc(50% - 0.7px),
+      var(--wd-ico-red) calc(50% + 0.7px),
+      transparent calc(50% + 0.7px)
+    )
+    var(--wd-ico-paper);
+}
+
+/* a colour palette inside a menu is part of its panel; swatches start on the glyph column */
+.rb-menu > .gcp-palette {
+  --rb-row-inset: 9px;
+  padding: 0 9px 4px;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+
+.rb-menu > .gcp-palette.gcp-palette .gcp-more {
+  margin: 8px -9px -4px;
+  padding: 3px 9px;
+  line-height: 18px;
+  border-top: none;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+/* Outline weight and dashes: the line as it will be drawn, at the row's end */
+.rb-line-preview {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .rb-drop {
@@ -3755,7 +3932,7 @@ body.vib .slide-list {
      clip while still tracking its trigger through ribbon scrolling. */
   position: fixed;
   position-anchor: --rb-drop-wrap;
-  top: calc(anchor(bottom) + 6px);
+  top: calc(anchor(bottom) + 4px);
   left: anchor(left);
   /* near the right window edge, right-align to the trigger instead of
      spilling past the (now clipped) viewport; near the bottom edge (a short
@@ -3769,31 +3946,18 @@ body.vib .slide-list {
   z-index: 60;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: var(--slides-shadow-drop);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
   padding: 8px;
 }
 
-/* Bubble tail pointing at the trigger button (skipped on
- * scrollable menus, where overflow would clip the pseudo-element).
- * Anchored to the trigger wrap, NOT the panel edge: near the right window
- * edge flip-inline right-aligns the panel, and a panel-relative `left: 18px`
- * tail would point at whatever sits left of the trigger. */
-.rb-drop:not(.rb-menu-scroll)::before {
-  content: '';
-  position: fixed;
-  position-anchor: --rb-drop-wrap;
-  position-visibility: anchors-visible;
-  /* panel top (anchor bottom + 6px) minus half the 10px diamond */
-  top: calc(anchor(bottom) + 0.5px);
-  left: calc(anchor(center) - 5px);
-  width: 10px;
-  height: 10px;
-  background: var(--surface);
-  border-left: 1px solid var(--border-strong);
-  border-top: 1px solid var(--border-strong);
-  border-top-left-radius: 2px;
-  transform: rotate(45deg);
+.rb-drop.rb-menu {
+  padding: 5px;
+}
+
+/* a panel that holds nothing but a menu: the menu brings the padding */
+.rb-drop:has(> .rb-menu:only-child) {
+  padding: 0;
 }
 
 .rb-font-color {
@@ -3952,12 +4116,6 @@ body.vib .slide-list {
   min-width: 64px;
 }
 
-.rb-font-menu button.on,
-.rb-size-menu button.on {
-  background: var(--hover);
-  font-weight: 600;
-}
-
 .rb-menu-group-label {
   padding: 8px 12px 3px;
   font-size: 11px;
@@ -4039,7 +4197,7 @@ body.vib .slide-list {
 .rb-color-pop {
   position: fixed;
   position-anchor: --rb-drop-wrap;
-  top: calc(anchor(bottom) + 6px);
+  top: calc(anchor(bottom) + 4px);
   left: anchor(left);
   position-try-fallbacks: flip-inline;
   position-visibility: anchors-visible;
@@ -4085,6 +4243,11 @@ body.vib .slide-list {
   cursor: pointer;
 }
 
+/* ten 22px cells across: 248px with the border */
+.rb-table-picker {
+  padding: 4px;
+}
+
 .rb-table-picker-label {
   font-size: 12px;
   color: var(--text-dim);
@@ -4095,13 +4258,15 @@ body.vib .slide-list {
 
 .rb-table-grid {
   display: grid;
-  grid-template-columns: repeat(10, 18px);
-  gap: 3px;
+  grid-template-columns: repeat(10, 22px);
+  gap: 2px;
 }
 
 /* "Insert Table…" entry under the hover grid (opens the rows/cols dialog) */
 .rb-table-custom {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 9px;
   width: 100%;
   margin-top: 8px;
   padding: 5px 6px;
@@ -4110,7 +4275,7 @@ body.vib .slide-list {
   border-radius: 0 0 4px 4px;
   background: none;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
@@ -4120,8 +4285,9 @@ body.vib .slide-list {
 }
 
 .rb-table-cell {
-  width: 18px;
-  height: 16px;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
   border: 1px solid var(--border-strong);
   border-radius: 2px;
   background: var(--surface);
@@ -4145,25 +4311,25 @@ body.vib .slide-list {
  * three "bullet + text bar" lines; the first tile is the None reset */
 .rb-bullet-grid {
   display: grid;
-  grid-template-columns: repeat(5, 44px);
-  gap: 4px;
+  grid-template-columns: repeat(5, 92px);
 }
 
 .rb-bullet-tile {
-  height: 44px;
+  box-sizing: border-box;
+  height: 92px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 0 6px;
+  gap: 10px;
+  padding: 0 14px;
   border: 1px solid var(--border-strong);
   border-radius: 3px;
   background: var(--surface);
   cursor: pointer;
 }
 
-.rb-bullet-tile:hover:not(:disabled) {
-  background: var(--active-bg);
+.rb-bullet-tile:hover:not(:disabled, .on) {
+  background: var(--hover);
   border-color: var(--accent);
 }
 
@@ -4179,7 +4345,7 @@ body.vib .slide-list {
 }
 
 .rb-bullet-tile-none {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-dim);
   align-items: center;
 }
@@ -4191,9 +4357,9 @@ body.vib .slide-list {
 }
 
 .rb-bullet-tile-glyph {
-  font-size: 10px;
+  font-size: 16px;
   line-height: 1;
-  width: 10px;
+  width: 16px;
   text-align: center;
   flex-shrink: 0;
 }
@@ -4214,8 +4380,8 @@ body.vib .slide-list {
   cursor: pointer;
 }
 
-.rb-bullet-hang:hover:not(:disabled) {
-  background: var(--active-bg);
+.rb-bullet-hang:hover:not(:disabled, .on) {
+  background: var(--hover);
   border-color: var(--accent);
 }
 
@@ -4232,7 +4398,7 @@ body.vib .slide-list {
   font-size: 12px;
 }
 
-.rb-bullet-hang-input:hover:not(:disabled) {
+.rb-bullet-hang.rb-bullet-hang-input:hover:not(:disabled) {
   background: var(--surface);
 }
 
@@ -4241,7 +4407,7 @@ body.vib .slide-list {
   flex-wrap: wrap;
   align-items: center;
   gap: 3px;
-  max-width: 236px;
+  max-width: 460px;
 }
 
 .rb-bullet-sym {
@@ -4256,7 +4422,11 @@ body.vib .slide-list {
   cursor: pointer;
 }
 
-.rb-bullet-sym:hover:not(:disabled),
+.rb-bullet-sym:hover:not(:disabled, .on) {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
 .rb-bullet-sym.on,
 .rb-bullet-hang.on {
   background: var(--active-bg);
@@ -4281,11 +4451,17 @@ body.vib .slide-list {
   width: 108px;
 }
 
+/* one cell of the tile grid, at its own height */
+.rb-bullet-start-input {
+  align-self: center;
+  justify-self: center;
+}
+
 /* Numbering tiles: "1." / "II." / "iii." samples are wider than a bullet glyph */
 .rb-bullet-tile-num {
   width: auto;
-  min-width: 10px;
-  font-size: 8px;
+  min-width: 16px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -4370,20 +4546,6 @@ body.vib .slide-list {
   color: var(--slides-anim-media);
 }
 
-.rb-anim-gallery {
-  width: 540px;
-}
-.rb-anim-gallery .rb-trans-grid {
-  grid-template-columns: repeat(5, 1fr);
-}
-.rb-anim-gallery .rb-big {
-  min-width: 0;
-}
-/* path names are longer than effect names */
-.rb-anim-gallery[data-anim-gallery='path'] .rb-trans-grid {
-  grid-template-columns: repeat(4, 1fr);
-}
-
 .rb-anim-menu {
   max-height: 320px;
   overflow-y: auto;
@@ -4391,10 +4553,8 @@ body.vib .slide-list {
 }
 
 .rb-anim-menu .rb-anim-glyph {
-  display: inline-flex;
-  width: 20px;
-  font-size: 13px;
-  vertical-align: -3px;
+  flex: none;
+  width: 16px;
 }
 
 .rb-anim-timing {
@@ -4592,11 +4752,6 @@ button.selection-pane-twisty.open {
   display: flex;
   flex-direction: column;
 }
-.rb-menu button.rb-sub-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .rb-sub-label {
   flex: 1;
 }
@@ -4627,8 +4782,8 @@ button.selection-pane-twisty.open {
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: var(--slides-shadow-drop);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
 }
 
 /* ── Reorder Objects: the slide's layers pulled apart ─────────────────── */
@@ -5010,33 +5165,6 @@ button.anim-row-twisty.open {
   background: var(--surface);
 }
 
-/* Shape style preset grid (fill+stroke combos; colors are document data, set
- * inline) — used by the Shape Tools ribbon gallery. The cell selector carries
- * the button tag to outrank the generic .rb-menu button rule (its padding
- * otherwise stretches the swatches into wide pills). */
-.ctx-style-grid {
-  display: grid;
-  grid-template-columns: repeat(8, 22px);
-  /* hover outline (2px + 1px offset) extends 3px per side — keep clearance */
-  gap: 10px;
-}
-
-.rb-menu button.ctx-style-cell,
-.ctx-style-cell {
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  border: 1.5px solid;
-  border-radius: 3px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.ctx-style-cell:hover {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 /* PowerPoint-style shape fill popup (Shape Tools > Fill): color sections reuse
    the shared gcp-* picker styles (the root carries .gcp-palette) at their
    default compact scale; the action rows below (more colors / picture /
@@ -5047,16 +5175,15 @@ button.anim-row-twisty.open {
 }
 
 .rb-fill-menu .rbf-actions {
-  margin: 10px -12px 0;
-  padding: 3px 0;
+  margin: 3px -5px 0;
 }
 
-/* inset separator above each action block (same look as .rb-menu-sep, not full-bleed) */
+/* the rule above each block of rows */
 .rb-fill-menu .rbf-actions::before {
   content: '';
   display: block;
   height: 1px;
-  margin: 0 12px 3px;
+  margin: 5px;
   background: var(--border);
 }
 
@@ -5068,16 +5195,18 @@ button.anim-row-twisty.open {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 9px;
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
   height: auto;
-  padding: 6px 14px;
+  padding: 3px 5px;
+  line-height: 18px;
   border: none;
-  border-radius: 0;
+  border-radius: 4px;
   background: none;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
   font-family: inherit;
   text-align: left;
@@ -5095,31 +5224,6 @@ button.anim-row-twisty.open {
   height: 100%;
   opacity: 0;
   cursor: pointer;
-}
-
-/* Gradient 变体 tiles (light/dark rows × 3 directions + radial); the gradients
-   themselves are document fill previews, painted inline. */
-.rb-fill-menu .rbf-gradients {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-gradient-tile {
-  box-sizing: border-box;
-  min-width: 0;
-  height: 26px;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
-  border-radius: 0;
-  cursor: pointer;
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-gradient-tile:hover {
-  position: relative;
-  z-index: 1;
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 /* Bundled texture preset tiles (the texture bitmaps are document fill data, referenced inline) */
@@ -5146,19 +5250,12 @@ button.anim-row-twisty.open {
   outline-offset: 1px;
 }
 
-/* the menu's bottom action block bleeds into the panel's rounded bottom */
 .rb-fill-menu > .rbf-actions {
-  margin-bottom: -10px;
-  padding-bottom: 6px;
-  border-radius: 0 0 8px 8px;
-  overflow: hidden;
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-row-sub {
-  justify-content: space-between;
+  margin-bottom: -3px;
 }
 
 .rbf-sub-caret {
+  margin-inline-start: auto;
   color: var(--text-dim);
 }
 
@@ -5166,49 +5263,28 @@ button.anim-row-twisty.open {
 .rb-fill-menu .rbf-flyout {
   position: fixed;
   z-index: 70;
-  padding: 10px;
+  padding: 8px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  box-shadow: var(--slides-shadow-popup);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
 }
 
 .rb-fill-menu .rbf-flyout .rbf-textures {
   grid-template-columns: repeat(4, 56px);
 }
 
-/* PowerPoint's variant gallery uses square tiles */
-.rb-fill-menu .rbf-flyout .rbf-gradients {
-  grid-template-columns: repeat(4, 32px);
-}
-
-.rb-fill-menu .rbf-flyout .rbf-gradient-tile {
-  height: 32px;
-}
-
 .rb-fill-menu .rbf-flyout .rbf-actions {
-  margin: 8px -10px -10px;
-  padding: 3px 0 4px;
+  margin-bottom: -3px;
 }
 
-.rb-fill-menu .rbf-flyout .rbf-actions::before {
-  margin: 0 10px 3px;
-}
-
-/* flyout's leading row (无渐变): bleeds to the top rounding, no separator line */
+/* the leading row (No Gradient) has no rule over it */
 .rb-fill-menu .rbf-flyout .rbf-actions-top {
-  margin: -10px -10px 0;
-  padding: 4px 0 3px;
-  border-radius: 8px 8px 0 0;
-  overflow: hidden;
+  margin: -3px -5px 0;
 }
 
 .rb-fill-menu .rbf-flyout .rbf-actions-top::before {
   display: none;
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-flyout .rbf-row {
-  padding: 6px 12px;
 }
 
 /* ---- Draw (freehand ink) ---- */
@@ -6643,9 +6719,7 @@ body.show-curtain::after {
 .rb-icon-colors {
   display: flex;
   gap: 5px;
-  /* 3px headroom: the panel's bubble-tail diamond (.rb-drop::before) dips
-     ~7px into the panel and would otherwise cover the first swatch's
-     selection outline (2px + 1px offset above the 8px panel padding) */
+  /* room for the picked swatch's outline */
   padding-top: 3px;
   padding-bottom: 6px;
   margin-bottom: 6px;
@@ -6684,17 +6758,17 @@ body.show-curtain::after {
 
 .rb-wordart-grid {
   display: grid;
-  grid-template-columns: repeat(4, 44px);
-  gap: 5px;
+  grid-template-columns: repeat(5, 60px);
 }
 
 .rb-wordart-cell {
-  width: 44px;
-  height: 44px;
+  box-sizing: border-box;
+  width: 60px;
+  height: 60px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--surface);
-  font-size: 26px;
+  font-size: 36px;
   font-family: Georgia, serif;
   cursor: pointer;
   display: flex;
@@ -6735,23 +6809,14 @@ body.show-curtain::after {
   color: var(--text-dim);
 }
 
-.rb-menu-wide button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+/* one glyph column in every menu, held open by a row that has none to show */
 .rb-menu-glyph {
   display: inline-flex;
-  width: 30px;
+  flex: none;
+  width: 16px;
+  height: 16px;
   justify-content: center;
   align-items: center;
-  /* inline-flex sits on the text baseline, riding the icon high — middle-align it to the label,
-     then nudge 1px up for optical centering against the label's cap height */
-  vertical-align: middle;
-  position: relative;
-  top: -1px;
-  font-size: 14px;
   /* neutral glyphs — no accent tint in menus */
   color: var(--text);
 }
@@ -6759,8 +6824,7 @@ body.show-curtain::after {
 /* SmartArt / chart menu entries carry an SVG thumbnail instead of a text glyph */
 .rb-menu-thumb {
   width: 44px;
-  align-items: center;
-  flex-shrink: 0;
+  height: auto;
 }
 
 .rb-menu-scroll {
@@ -7083,7 +7147,6 @@ body.show-curtain::after {
 .ai-clarify-other:focus {
   outline: none;
   border-color: var(--color-btn-primary);
-  box-shadow: 0 0 0 3px var(--slides-focus-ring);
 }
 
 /* Footer actions */
@@ -7624,6 +7687,10 @@ body.show-curtain::after {
   border-color: var(--slides-select-border);
   background: var(--slides-select-hover-bg);
 }
+.rb-chart-scheme-card.active {
+  border-color: var(--slides-select-border);
+  background: var(--active-bg);
+}
 .rb-chart-scheme-card:disabled {
   opacity: 0.4;
   cursor: default;
@@ -7670,11 +7737,6 @@ body.show-curtain::after {
   padding: 10px;
   width: 316px;
 }
-.rb-menu button.active {
-  background: var(--slides-select-active-bg);
-  font-weight: 600;
-}
-
 /* Chart style gallery */
 .rb-chart-style-row {
   display: flex;
@@ -7833,7 +7895,6 @@ body.show-curtain::after {
 
 /* ── Layout picker panel ──────────────────────────────────────────────── */
 .rb-layout-panel {
-  width: 320px;
   max-height: min(460px, calc(100vh - 210px));
 }
 
@@ -7842,28 +7903,31 @@ body.show-curtain::after {
 }
 
 .rb-layout-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, 100px);
   overflow-y: auto;
-  max-height: 300px;
-  padding: 2px;
+  /* four rows, fewer in a short window */
+  max-height: min(308px, calc(100vh - 340px));
+  scrollbar-gutter: stable;
 }
 
 .rb-layout-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--border);
+  justify-content: center;
+  gap: 3px;
+  box-sizing: border-box;
+  padding: 2px;
+  border: 1px solid transparent;
   border-radius: 4px;
   background: var(--surface);
   cursor: pointer;
   transition:
     border-color 0.12s,
     background 0.12s;
-  width: 136px;
+  width: 100px;
+  height: 77px;
 }
 
 .rb-layout-item:hover {
@@ -7875,6 +7939,8 @@ body.show-curtain::after {
   position: relative;
   width: 120px;
   height: 68px;
+  /* the sketch is laid out at 120 x 68 and shown at 88 x 50 */
+  zoom: 0.735;
   background: var(--slides-paper);
   border: 1px solid var(--border);
   border-radius: 2px;
@@ -7898,7 +7964,7 @@ body.show-curtain::after {
 .rb-layout-name {
   font-size: 11px;
   color: var(--text);
-  max-width: 128px;
+  max-width: 94px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7977,15 +8043,19 @@ body.show-curtain::after {
 .master-switch-menu {
   display: flex;
   flex-direction: column;
-  padding: 4px;
+  padding: 5px;
 }
 .master-switch-menu button {
-  padding: 5px 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 12px 3px 9px;
+  line-height: 18px;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -7994,7 +8064,7 @@ body.show-curtain::after {
   background: var(--hover);
 }
 .master-switch-menu button[aria-checked='true'] {
-  font-weight: 600;
+  background: var(--active-bg);
 }
 .master-close-btn {
   margin-left: auto;
@@ -8141,9 +8211,9 @@ body.show-curtain::after {
   z-index: 60;
   padding: 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: 6px;
   background: var(--surface);
-  box-shadow: var(--slides-shadow-drop);
+  box-shadow: var(--shadow-menu);
   color: var(--text);
 }
 .master-body {
@@ -8307,9 +8377,11 @@ body.show-curtain::after {
 .slide-text-editor > div[data-bullet-text]::before {
   content: attr(data-bullet-text);
   display: inline-block;
-  /* hangs into the left margin like the canvas bullet; the width past the hang pushes the text */
-  margin-left: calc(-1 * var(--bullet-hang));
+  /* hangs into the start margin like the canvas bullet (the right one of a right-to-left
+   * paragraph); the width past the hang pushes the text */
+  margin-inline-start: calc(-1 * var(--bullet-hang));
   width: var(--bullet-w);
+  text-align: start;
   /* zero line box: a glyph larger than the text keeps the baseline without growing the line */
   line-height: 0;
   font-family: var(--bullet-font, inherit);
@@ -8327,7 +8399,7 @@ body.show-curtain::after {
 .slide-text-editor > div[data-bullet-img]::after {
   content: '';
   position: absolute;
-  left: var(--bullet-x);
+  inset-inline-start: var(--bullet-x);
   top: var(--bullet-y);
   width: var(--bullet-img-w);
   height: var(--bullet-h);
@@ -8502,9 +8574,11 @@ body.show-curtain::after {
 .rb-pic-crop {
   min-width: 190px;
 }
+/* the gallery scrolls, not the panel round it */
 .rb-pic-crop-shapes {
-  width: 300px;
-  overflow-y: auto;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
 }
 .rb-pic-cell {
   box-sizing: border-box;
@@ -8522,10 +8596,13 @@ body.show-curtain::after {
   height: 50px;
   padding: 6px;
 }
-.rb-pic-cell:hover,
-.rb-pic-cell.active {
+.rb-pic-cell:hover {
   border-color: var(--accent);
   background: var(--hover);
+}
+.rb-pic-cell.active {
+  border-color: var(--accent);
+  background: var(--active-bg);
 }
 .rb-pic-thumb {
   display: block;
@@ -8609,9 +8686,9 @@ body.show-curtain::after {
   overflow-y: auto;
 }
 .rb-sa-swatches {
-  display: inline-flex;
+  width: auto;
+  min-width: 44px;
   gap: 2px;
-  vertical-align: middle;
   margin-inline-end: 8px;
 }
 .rb-sa-swatches > span {

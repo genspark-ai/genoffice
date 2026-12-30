@@ -120,7 +120,14 @@ import {
   type DefinedNamesState,
 } from './xlsx-defined-names'
 import { applyDvRules, type DvCellArea, type DvWireRule } from './xlsx-dv'
-import { applyPageSetupState, applyPrintAreas, type SheetPageSetupState } from './xlsx-page-setup'
+import {
+  applyActiveTab,
+  applyOpenTabFlag,
+  applyPageSetupState,
+  applyPrintAreas,
+  isViewPositionOnly,
+  type SheetPageSetupState,
+} from './xlsx-page-setup'
 import {
   applyProtectedRanges,
   applySheetProtection,
@@ -1282,9 +1289,20 @@ export async function planCellEditsToXlsx(
     ...dvStates.map((state) => state.sheetName),
     ...sheetProtections.map((state) => state.sheetName),
     ...tabColorStates.map((state) => state.sheetName),
-    ...pageSetupStates.map((state) => state.sheetName),
     ...protectedRangeStates.map((state) => state.sheetName),
   ])
+  // Sheets this save touches only to say where they were left: one of them
+  // may be a chart sheet, which has no cells.
+  const viewOnlySheets = new Set(
+    pageSetupStates
+      .map((state) => state.sheetName)
+      .filter(
+        (name) =>
+          !sheetNames.has(name) &&
+          pageSetupStates.every((state) => state.sheetName !== name || isViewPositionOnly(state)),
+      ),
+  )
+  for (const state of pageSetupStates) sheetNames.add(state.sheetName)
   const worksheetXmls = new Map<string, string>()
   const worksheetPaths = new Map<string, string>()
   for (const sheetName of sheetNames) {
@@ -1294,6 +1312,17 @@ export async function planCellEditsToXlsx(
     const worksheetXml = await pkg.readText(worksheetPath)
     // Every later anchor lookup would report a bare "no sheetData"; name the
     // part and what was read so an empty or truncated extraction is visible.
+    if (!worksheetXml.includes('<sheetData') && viewOnlySheets.has(sheetName)) {
+      const flag = pageSetupStates.find((state) => state.sheetName === sheetName)?.tabSelected
+      const flagged = applyOpenTabFlag(worksheetXml, flag)
+      if (flagged !== worksheetXml) {
+        pkg.write(worksheetPath, flagged)
+        touchedEntries.add(worksheetPath)
+      }
+      worksheetPaths.delete(sheetName)
+      pkg.releaseSourceText(worksheetPath)
+      continue
+    }
     if (!worksheetXml.includes('<sheetData')) {
       throw new Error(
         `${worksheetPath} (sheet "${sheetName}") has no sheetData element — ` +
@@ -1916,6 +1945,10 @@ export async function planCellEditsToXlsx(
     }))
   if (printAreas.length > 0) {
     workbookXml = applyPrintAreas(workbookXml, printAreas)
+  }
+  const openTab = pageSetupStates.find((state) => state.tabSelected === true)
+  if (openTab) {
+    workbookXml = applyActiveTab(workbookXml, renamedTo.get(openTab.sheetName) ?? openTab.sheetName)
   }
 
   // New pivots run last: their worksheet rels ride the package overlay, and

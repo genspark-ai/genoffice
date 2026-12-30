@@ -48,7 +48,7 @@ test('the selected objects are copied as a picture of just those objects', async
       })
 
     // with nothing selected the export covers the board, and cannot be narrowed
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     const only = board.getByRole('checkbox', { name: 'Selected objects only' })
     await expect(only).toBeDisabled()
     await board.keyboard.press('Escape')
@@ -70,7 +70,7 @@ test('the selected objects are copied as a picture of just those objects', async
         .toEqual({ width: 464, height: 364, fill: 'red' })
     }).toPass()
 
-    await board.locator('button[aria-label="Export board"]').click()
+    await board.locator('button[aria-label="Export"]').click()
     await expect(only).toBeEnabled()
     await expect(only).not.toBeChecked()
     await only.check()

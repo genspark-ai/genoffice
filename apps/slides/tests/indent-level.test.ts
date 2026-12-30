@@ -20,7 +20,7 @@ describe('Tab / Shift+Tab list level in the text edit', () => {
     const { root, paras } = editor()
     shiftIndentLevel(root, rangeOver(paras[1]!, paras[1]!), 1)
     expect(paras.map((p) => p.dataset.level)).toEqual([undefined, '1', undefined])
-    expect(paras[1]!.style.marginLeft).toBe('24px')
+    expect(paras[1]!.style.marginInlineStart).toBe('24px')
   })
 
   it('Tab demotes every paragraph the selection touches', () => {
@@ -59,7 +59,7 @@ describe('Tab / Shift+Tab list level in the text edit', () => {
     shiftIndentLevel(root, r, -1)
     shiftIndentLevel(root, r, -1)
     expect(paras[0]!.dataset.level).toBeUndefined()
-    expect(paras[0]!.style.marginLeft).toBe('')
+    expect(paras[0]!.style.marginInlineStart).toBe('')
     for (let i = 0; i < 12; i++) shiftIndentLevel(root, r, 1)
     expect(paras[0]!.dataset.level).toBe('8')
   })

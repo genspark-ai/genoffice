@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDocx } from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const withBlip = (inner: string): string =>
   IMAGE_PARAGRAPH_XML.replace(
@@ -10,7 +11,9 @@ const withBlip = (inner: string): string =>
 
 async function effectsOf(bodyXml: string) {
   const doc = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
-  return doc.blocks[0].imageEffects
+  const first = doc.blocks[0].runs?.find((r) => r.image)?.image
+  expect(first).toBeDefined()
+  return first!.effects
 }
 
 describe('picture recolor (a:lum / a:grayscl / a:biLevel)', () => {
@@ -53,7 +56,7 @@ describe('picture recolor (a:lum / a:grayscl / a:biLevel)', () => {
           '<a:schemeClr val="dk1"><a:tint val="50000"/></a:schemeClr><a:prstClr val="white"/>',
         ),
       ),
-    ).toEqual({ duotone: ['#808080', '#FFFFFF'] })
+    ).toEqual({ duotone: ['#BCBCBC', '#FFFFFF'] })
     expect(await effectsOf(duotone('<a:prstClr val="white"/>'))).toBeUndefined()
   })
 })
@@ -77,12 +80,20 @@ describe('recolor and fill placement of a picture in a line of text', () => {
       '<a:grayscl/><a:lum bright="20000"/>',
       '<a:fillRect l="-10000" t="5000" r="-10000" b="5000"/>',
     )
-    const block = (await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))).blocks[0]
-    const image = await runImageOf(inText(xml))
-    expect(image?.effects).toEqual({ grayscale: true, bright: 0.2 })
-    expect(image?.effects).toEqual(block.imageEffects)
-    expect(image?.fillRect).toEqual({ l: -0.1, t: 0.05, r: -0.1, b: 0.05 })
-    expect(image?.fillRect).toEqual(block.imageFillRect)
+    // a floating picture alone in its paragraph is the picture block
+    const floating = xml.replace(/wp:inline/g, 'wp:anchor')
+    const block = (await parseDocx(await buildDocx({ bodyXml: floating, withImage: true })))
+      .blocks[0]
+    expect(block.type).toBe('image')
+    const alone = lonePictureOf(
+      (await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))).blocks[0],
+    )
+    for (const image of [await runImageOf(inText(xml)), alone]) {
+      expect(image?.effects).toEqual({ grayscale: true, bright: 0.2 })
+      expect(image?.effects).toEqual(block.imageEffects)
+      expect(image?.fillRect).toEqual({ l: -0.1, t: 0.05, r: -0.1, b: 0.05 })
+      expect(image?.fillRect).toEqual(block.imageFillRect)
+    }
   })
 
   it('leaves a plain picture without either', async () => {

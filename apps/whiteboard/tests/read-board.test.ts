@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boardSchema, boardV1Schema, type ArrowShape } from '../src/shared/board'
+import { boardSchema, boardV1Schema, type ArrowShape, type Shape } from '../src/shared/board'
 import { pagedBoard, readBoard } from '../src/shared/read-board'
 import { onePage } from './one-page'
 
@@ -102,6 +102,7 @@ describe('a board saved before boards had pages', () => {
       format: 'genoffice-whiteboard',
       version: 2,
       title: 'Pages',
+      branches: true,
       pages: [
         {
           id: 'page-1',
@@ -193,10 +194,78 @@ describe('a board saved before boards had pages', () => {
 
   it('gives the same pages each time it is read', () => {
     expect(readBoard(framed())).toEqual(readBoard(framed()))
-    expect(pagedBoard(boardV1Schema.parse(framed()))).toEqual(readBoard(framed()))
+    expect({ ...pagedBoard(boardV1Schema.parse(framed())), branches: true }).toEqual(
+      readBoard(framed()),
+    )
     const plain = v1([box('a', 0, 0)])
     expect(readBoard(plain)).toEqual(readBoard(plain))
     // what it becomes is a board with pages, which reads back as itself
     expect(readBoard(readBoard(framed()))).toEqual(readBoard(framed()))
+  })
+})
+
+describe('a board saved before the branches of a mind map were marked', () => {
+  const line = (id: string, from: string, to: string, extra: object = {}) => ({
+    id,
+    type: 'arrow',
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    color: '#000000',
+    points: [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ],
+    from,
+    to,
+    ends: 'none',
+    ...extra,
+  })
+  const unmarked = (shapes: unknown[]) => {
+    const { branches: _, ...old } = onePage(shapes as Shape[])
+    return old
+  }
+  const marks = (shapes: Shape[]) =>
+    shapes.flatMap((shape) => (shape.type === 'arrow' && shape.branch ? [shape.id] : []))
+
+  it('has the lines of a tree that looked like a mind map marked, and no others', () => {
+    const map = [
+      box('root', 0, 0),
+      box('right', 400, 0),
+      box('left', -400, 0),
+      box('deep', 800, 0),
+      line('l1', 'root', 'right'),
+      line('l2', 'root', 'left'),
+      line('l3', 'right', 'deep'),
+      // a relationship between two of its topics
+      line('tie', 'deep', 'left', { ends: undefined }),
+      // a tree to one side only, and a chain of arrows
+      box('p', 0, 2000),
+      box('q', 400, 1900),
+      box('r', 400, 2100),
+      line('o1', 'p', 'q'),
+      line('o2', 'p', 'r'),
+      box('s', 0, 4000),
+      box('t', 400, 4000),
+      line('a1', 's', 't', { ends: undefined }),
+    ]
+    const board = readBoard(unmarked(map))
+    expect(board.branches).toBe(true)
+    expect(marks(board.pages[0].shapes)).toEqual(['l1', 'l2', 'l3'])
+    // read again, as the app saves it, nothing more is looked for
+    const again = readBoard(JSON.parse(JSON.stringify(board)))
+    expect(again).toEqual(board)
+  })
+
+  it('leaves a board that says its branches are marked as it is', () => {
+    const tree = [
+      box('root', 0, 0),
+      box('right', 400, 0),
+      box('left', -400, 0),
+      line('l1', 'root', 'right'),
+      line('l2', 'root', 'left'),
+    ]
+    expect(marks(readBoard(onePage(tree as Shape[])).pages[0].shapes)).toEqual([])
   })
 })

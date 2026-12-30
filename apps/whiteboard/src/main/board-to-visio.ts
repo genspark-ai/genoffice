@@ -16,9 +16,17 @@ import {
   type LineEnd,
   type Shape,
 } from '../shared/board'
+import { markedWords } from '../shared/mind-markers'
 import { connectable, midpoint } from '../renderer/connectors'
 import { bounds } from '../renderer/geometry'
-import { SECTION_SIDE, layoutOf, rulesPath, sectionsOf } from '../renderer/shape-layout'
+import {
+  SECTION_SIDE,
+  bracePath,
+  layoutOf,
+  overhang,
+  rulesPath,
+  sectionsOf,
+} from '../renderer/shape-layout'
 import { glyphBox } from '../renderer/shape-library'
 import { LANE_HEADER } from '../renderer/swimlanes'
 import { svgPath, type PathSegment } from './svg-path'
@@ -108,13 +116,17 @@ function paths(parts: Part[], at: { x: number; y: number }): VisioPath[] {
 }
 
 function textOf(shape: Shape, at: { x: number; y: number }): VsdxDrawText | undefined {
-  if (!('text' in shape) || !shape.text) return
-  const layout = layoutOf(shape)
+  if (!('text' in shape)) return
+  // a drawing has no markers or labels: they are signs before the words and a line under them
+  const words = markedWords(shape.text, shape.marks, shape.labels)
+  if (!words) return
+  const layout = layoutOf({ ...shape, marks: undefined })
   const { area, centered, glyph, lane } = layout
   const turned = lane && shape.type === 'lane' && !shape.vertical
   const bold = lane || shape.type === 'pool'
   const common = {
-    value: shape.text,
+    value: words,
+    ...(shape.font && !bold ? { font: shape.font } : {}),
     color: shape.textColor ?? INK,
     bold: bold || shape.bold === true,
     ...(shape.italic ? { italic: true } : {}),
@@ -134,7 +146,7 @@ function textOf(shape: Shape, at: { x: number; y: number }): VsdxDrawText | unde
   return {
     ...common,
     size: glyph || lane ? 14 : layout.size,
-    align: shape.align ?? (centered ? 'center' : 'left'),
+    align: shape.align ?? layout.nameSide ?? (centered ? 'center' : 'left'),
     vertical: area.height > 0 ? layout.vertical : 'top',
     box: {
       x: at.x + area.x + side,
@@ -172,6 +184,7 @@ function sectionTexts(
         box,
         text: {
           value: lines.map((line) => line.text).join('\n'),
+          ...(shape.font ? { font: shape.font } : {}),
           color: shape.textColor ?? INK,
           bold: title || shape.bold === true,
           ...(shape.italic ? { italic: true } : {}),
@@ -247,6 +260,19 @@ function headingFor(shape: Extract<Shape, { type: 'frame' }>): VsdxDrawShape | u
   }
 }
 
+// the picture of a topic, a picture of its own over the topic's box
+function pictureFor(shape: Shape, skipped: () => void): VsdxDrawShape | undefined {
+  const box = shape.picture && !('points' in shape) ? layoutOf(shape).picture : undefined
+  if (!box) return
+  const match = IMAGE_SRC.exec(shape.picture!.src)
+  if (!match) return void skipped()
+  return {
+    key: `${shape.id}/picture`,
+    box: { ...box, x: shape.x + box.x, y: shape.y + box.y },
+    image: { mime: match[1], bytes: Buffer.from(match[2], 'base64') },
+  }
+}
+
 function shapeFor(shape: Exclude<Shape, { points: unknown }>, skipped: () => void): VsdxDrawShape {
   const at = { x: shape.x, y: shape.y }
   const { width, height, type } = shape
@@ -316,6 +342,13 @@ function shapeFor(shape: Exclude<Shape, { points: unknown }>, skipped: () => voi
     if (!shape.container.heading) return body
     const { text: _, ...box } = body
     return box
+  }
+  if (shape.type === 'frame' && shape.summary) {
+    const brace = svgPath(bracePath(shape.summary, width, height))
+    return one([{ segments: brace, filled: false, stroked: true }], {
+      fill: null,
+      line: { color: stroke, weight: shape.strokeWidth ?? 2 },
+    })
   }
   if (type === 'frame') {
     return one([{ segments: rect(width, height), filled: false, stroked: true }], {
@@ -435,6 +468,7 @@ function connectorFor(
     text = {
       value: lines.join('\n'),
       size,
+      ...(arrow.font ? { font: arrow.font } : {}),
       color: arrow.textColor ?? INK,
       ...(arrow.bold ? { bold: true } : {}),
       ...(arrow.italic ? { italic: true } : {}),
@@ -465,8 +499,14 @@ function connectorFor(
   }
 }
 
+// Visio's nearest for the marks it is not written with
+const VISIO_NEAREST = { hollowOval: 'oval', bar: 'one', cross: 'open' } as const
 const visioHead = (mark: LineEnd): VisioArrowHead | undefined =>
-  mark === 'none' ? undefined : mark
+  mark === 'none'
+    ? undefined
+    : mark in VISIO_NEAREST
+      ? VISIO_NEAREST[mark as keyof typeof VISIO_NEAREST]
+      : (mark as VisioArrowHead)
 
 /** The board as a Visio drawing, page for page, each object drawn the way the editor draws it: a page the size it came with, or sized around its objects. */
 export function boardToVisio(board: Board): BoardToVisio {
@@ -489,7 +529,8 @@ export function boardToVisio(board: Board): BoardToVisio {
             ? connectorFor(placed, byId, lineJumps?.hidden === true)
             : shapeFor(placed, () => skippedPictures++)
         const bar = placed.type === 'frame' ? headingFor(placed) : undefined
-        return item ? (bar ? [item, bar] : [item]) : []
+        const picture = pictureFor(placed, () => skippedPictures++)
+        return item ? [item, ...(bar ? [bar] : []), ...(picture ? [picture] : [])] : []
       })
     // hidden line jumps are not drawn in Visio either
     const jumps =
@@ -501,10 +542,15 @@ export function boardToVisio(board: Board): BoardToVisio {
       page.name?.trim() || (board.pages.length === 1 && board.title.trim()) || `Page-${index + 1}`,
     )
     if (size) return { name, ...size, items: itemsAt(0, 0), ...jumps }
-    const around = shapes.length > 0 ? bounds(shapes) : { x: 0, y: 0, width: 0, height: 0 }
+    // with what stands outside an object: the labels under a topic, the brace of a summary
+    const around =
+      shapes.length > 0
+        ? bounds([...shapes, ...shapes.flatMap(overhang)])
+        : { x: 0, y: 0, width: 0, height: 0 }
     // a frame's name is written above it, unless it has a title bar for it
     const top = shapes.some(
-      (shape) => shape.type === 'frame' && shape.text && !shape.container?.heading,
+      (shape) =>
+        shape.type === 'frame' && shape.text && !shape.container?.heading && !shape.summary,
     )
       ? 28
       : 0

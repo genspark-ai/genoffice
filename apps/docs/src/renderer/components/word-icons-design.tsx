@@ -109,12 +109,17 @@ export const DESIGN_GLYPHS = {
   // Page Color: Word's placement - a paint bucket at the page's left edge,
   // tipped with its mouth toward the page, paint running out. Ours: a
   // tapered bucket with a round bail over the mouth, a blue paint line
-  // inside and a single drop
+  // inside and a single drop. A picked colour (`accent`) fills the foot of the
+  // page, inside its outline; without one the page is plain
   designPageColor: {
     box: 32,
-    body: () => (
+    body: (accent) => (
       <>
-        <path className="wd-f-paper" d="M6.5 2.5h13l6 6v21h-19z" />
+        <path className="wd-f-paper" style={{ stroke: 'none' }} d="M6.5 2.5h13l6 6v21h-19z" />
+        {accent && (
+          <rect x="6.5" y="25" width="19" height="4.5" style={{ fill: accent, stroke: 'none' }} />
+        )}
+        <path d="M6.5 2.5h13l6 6v21h-19z" />
         <path d="M19.5 2.5v6h6" />
         {/* the bucket stands clear of the page edges, paper all round it */}
         <path d="M13 10.5a3.9 3.9 0 0 1 5.5 5.5" />

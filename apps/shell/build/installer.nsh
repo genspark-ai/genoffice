@@ -328,6 +328,9 @@ Var genofficeOldUninstall2
   !insertmacro GenOfficeOpenWithOnly "ppt" "PowerPoint 97-2003 Presentation" "PowerPoint.Show.8"
   !insertmacro GenOfficeOpenWithOnly "vsdx" "Visio Drawing" "Visio.Drawing.15"
   !insertmacro GenOfficeOpenWithOnly "vsdm" "Visio Macro-Enabled Drawing" "Visio.DrawingMacroEnabled.15"
+  !insertmacro GenOfficeOpenWithOnly "xmind" "XMind Mind Map" ""
+  !insertmacro GenOfficeOpenWithOnly "mm" "FreeMind Mind Map" ""
+  !insertmacro GenOfficeOpenWithOnly "opml" "OPML Outline" ""
 !macroend
 
 ; Lists GenOffice under Settings > Default apps with each extension mapped to

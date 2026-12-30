@@ -130,6 +130,11 @@ export const TABLE_GLYPHS = {
       <path className="wd-f-paper" d="M18.5 14.5l10 10H24l2.3 4.6-2 1-2.4-4.7-3.4 3.1z" />
     ),
   },
+  // Select ▾: what each choice takes, tinted
+  tableSelectCell: { box: 32, body: () => <Table tint="M12.5 12.5h8v7h-8z" /> },
+  tableSelectColumn: { box: 32, body: () => <Table tint="M12.5 5.5h8v21h-8z" /> },
+  tableSelectRow: { box: 32, body: () => <Table tint="M4.5 12.5h24v7h-24z" /> },
+  tableSelectTable: { box: 32, body: () => <Table tint={FRAME} /> },
   // View Gridlines: the table with nothing but dotted rules
   tableGridlines: {
     box: 32,

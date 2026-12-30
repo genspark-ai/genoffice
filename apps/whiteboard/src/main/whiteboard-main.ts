@@ -9,15 +9,19 @@ import {
   type WebContents,
 } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, realpath, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import {
   atomicWriteFile,
   recoveryCopyDiskNewer,
   rendererUrl,
   safeExternalUrl,
+  paintThemeSurfaceWhileLoading,
+  showSaveDialogWithMemory,
 } from '@genoffice/electron-utils'
 import { normalizeLang, type Lang } from '@genoffice/i18n'
+import { isWriteRefused } from '@genoffice/ui/file-error'
+import { SAVE_REFUSED_LABELS } from '@genoffice/ui/save-refused-labels'
 import { z } from 'zod'
 import { VsdxError, readVsdx, writeVsdx, type VisioDocument } from '@genoffice/vsdx-reader'
 import {
@@ -39,10 +43,11 @@ import {
   type PageView,
   type Shape,
 } from '../shared/board'
-import { readBoard } from '../shared/read-board'
+import { readBoard, withBranches } from '../shared/read-board'
 import { externalOpsResult, type ExternalOpsResult } from '../shared/external-ops'
 import { PICTURE_ASPECTS } from '../shared/picture'
-import { MAX_VISIO_BYTES, VISIO_RE, type VisioNote } from '../shared/visio'
+import { MAX_MIND_MAP_BYTES, importKind } from '../shared/mind-map'
+import { MAX_VISIO_BYTES, type VisioNote } from '../shared/visio'
 import { parseBoardPicture, type BoardPicture } from './board-picture'
 import { boardToVisio } from './board-to-visio'
 import { generatedPictureDataUrl } from './generated-picture'
@@ -51,6 +56,7 @@ import { boardPdf } from './pdf-export'
 import { draftPathIn, fileNameOf, readRecovery, recoveryPathFor } from './recovery'
 import { exifTurned, type Pixels } from './bitmap'
 import { undrawnPictures, visioToBoard, type UndrawnPicture } from './visio-to-board'
+import { mindMapFilePages } from '../renderer/import/mind-map-file'
 
 interface Runtime {
   preloadPath: string
@@ -84,6 +90,8 @@ interface Session {
   loaded: Promise<void>
   modified?: number
   saving?: Promise<boolean>
+  // the last save shown to the user failed because the file or its folder refused the write
+  refused?: boolean
   // set once the file is read and any recovery prompt answered
   ready?: boolean
   // its tab is gone
@@ -97,6 +105,8 @@ interface Session {
   dropped?: Board
   // how many times its changes were given up
   drops?: number
+  // opened without an editor, to be drawn: takes the pictures of its pages, or why there are none
+  drawn?: (result: { sheets?: unknown; error?: string }) => void
   // where the unsaved state of `path` is kept, and of a board that has no file yet
   copy?: string
   draft?: string
@@ -362,13 +372,26 @@ async function importVisio(session: Session, path: string): Promise<void> {
   })
   const title = basename(path, extname(path))
   const { board, notes } = visioToBoard(drawing, { title, ...PICTURES })
-  session.board = board
+  session.board = withBranches(board)
   session.notes = notes
   let room = MAX_METAFILE_BYTES
   const pictures = undrawnPictures(drawing)
     .slice(0, MAX_METAFILES)
     .filter((picture) => (room -= picture.bytes.length) >= 0)
   if (pictures.length > 0) session.undrawn = { drawing, title, pictures }
+}
+
+// an XMind, FreeMind or OPML file: every sheet a page, laid out as the board's mind map
+async function importMindMap(session: Session, path: string): Promise<void> {
+  const { bytes } = await readWhole(path, MAX_MIND_MAP_BYTES, 'errMindMapInvalid')
+  const read = await mindMapFilePages(bytes, basename(path), randomUUID).catch(() => undefined)
+  const board = boardSchema.safeParse({
+    ...blankBoard(basename(path, extname(path)), randomUUID),
+    pages: read?.pages.map((page) => ({ id: randomUUID(), ...page })),
+  })
+  if (!read || !board.success) throw new Error(tm('errMindMapInvalid'))
+  session.board = board.data
+  if (read.left) session.notes = [{ kind: 'mindMap', count: read.left }]
 }
 
 const keyOf = (picture: UndrawnPicture): string =>
@@ -406,7 +429,7 @@ function withDrawnPictures(session: Session, given: unknown): boolean {
     title: undrawn.title,
     ...PICTURES,
   })
-  session.board = board
+  session.board = withBranches(board)
   session.notes = notes
   return true
 }
@@ -422,9 +445,11 @@ export function createWhiteboardView(path?: string, folder?: string): WebContent
       nodeIntegration: false,
     },
   })
+  paintThemeSurfaceWhileLoading(view)
   const wc = view.webContents
   const initial = blankBoard(tm('untitledBoard'), randomUUID)
-  const imported = !!path && VISIO_RE.test(path)
+  const kind = path ? importKind(path) : undefined
+  const imported = !!kind
   const session: Session = {
     wc,
     path: imported ? undefined : path,
@@ -436,7 +461,12 @@ export function createWhiteboardView(path?: string, folder?: string): WebContent
     loaded: Promise.resolve(),
   }
   if (path) {
-    session.loaded = imported ? importVisio(session, path) : loadFile(session, path)
+    session.loaded =
+      kind === 'visio'
+        ? importVisio(session, path)
+        : kind
+          ? importMindMap(session, path)
+          : loadFile(session, path)
     // Keep failures for load IPC even if reading finishes before the renderer mounts.
     void session.loaded.then(
       () => (session.ready = !session.closed),
@@ -462,6 +492,63 @@ export function createWhiteboardView(path?: string, folder?: string): WebContent
     if (!wc.isDestroyed()) console.error('[whiteboard] Failed to load renderer:', error)
   })
   return view
+}
+
+/**
+ * The board in `input` as a PDF at `outPath`, a sheet for each page, with no window shown: a
+ * hidden editor page draws the pages as the PDF export of the File menu draws them. The file is
+ * only read: no recovery copy is offered or kept.
+ */
+export async function exportWhiteboardPdfHeadless(
+  input: string,
+  outPath: string,
+  timeoutMs = 120_000,
+): Promise<void> {
+  const { bytes } = await readWhole(input, MAX_BOARD_BYTES, 'errFileSize')
+  const board = readBoard(JSON.parse(bytes.toString('utf8')))
+  const window = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      preload: runtime.preloadPath,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  })
+  const wc = window.webContents
+  const id = wc.id
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  wc.on('will-navigate', (event) => event.preventDefault())
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const result = await new Promise<{ sheets?: unknown; error?: string }>((resolve) => {
+      sessions.set(id, {
+        wc,
+        board,
+        revision: 0,
+        savedRevision: 0,
+        loaded: Promise.resolve(),
+        drawn: resolve,
+      })
+      wc.on('render-process-gone', (_event, details) =>
+        resolve({ error: `whiteboard renderer stopped (${details.reason})` }),
+      )
+      timer = setTimeout(
+        () => resolve({ error: `whiteboard export timed out after ${timeoutMs}ms` }),
+        timeoutMs,
+      )
+      wc.loadURL(rendererUrl(runtime.rendererUrl, 'whiteboard')).catch((error: unknown) =>
+        resolve({ error: error instanceof Error ? error.message : String(error) }),
+      )
+    })
+    if (result.error || !result.sheets) throw new Error(result.error ?? 'whiteboard export failed')
+    await writeFile(outPath, await boardPdf(result.sheets))
+  } finally {
+    clearTimeout(timer)
+    sessions.delete(id)
+    if (!window.isDestroyed()) window.destroy()
+  }
 }
 
 function activeSession(wc: WebContents): Session {
@@ -501,6 +588,7 @@ export function registerWhiteboardIpc(): void {
       insertTargets: !!runtime.insertPicture,
       aiPictures: !!runtime.generatePicture,
       copied: !!copied,
+      headless: !!session.drawn,
     }
   })
   ipcMain.handle(ipc.drawnPictures, ({ sender, senderFrame }, pictures: unknown) => {
@@ -568,7 +656,11 @@ export function registerWhiteboardIpc(): void {
     // a save the user asks for is its own, with its dialogs: never the silent one under way
     const session = sessions.get(event.sender.id)
     while (session?.auto) await session.auto
-    return saveWhiteboard(event.sender, asCopy === true)
+    if (session) session.refused = false
+    const saved = await saveWhiteboard(event.sender, asCopy === true)
+    // a write the file or its folder refused goes on to Save As
+    if (saved || asCopy === true || !session?.refused) return saved
+    return saveWhiteboard(event.sender, true)
   })
   ipcMain.handle(ipc.autoSave, async ({ sender, senderFrame }) => {
     const session = sessions.get(sender.id)
@@ -597,6 +689,12 @@ export function registerWhiteboardIpc(): void {
       throw new Error('Invalid whiteboard frame.')
     }
     return boardPdf(sheets)
+  })
+  ipcMain.on(ipc.headlessDrawn, ({ sender, senderFrame }, result: unknown) => {
+    const session = sessions.get(sender.id)
+    if (!session?.drawn || senderFrame !== sender.mainFrame) return
+    const { sheets, error } = (result ?? {}) as { sheets?: unknown; error?: unknown }
+    session.drawn({ sheets, error: typeof error === 'string' ? error.slice(0, 500) : undefined })
   })
   ipcMain.handle(ipc.exportVisio, async ({ sender, senderFrame }, only: unknown) => {
     if (senderFrame !== sender.mainFrame || !sessions.has(sender.id)) {
@@ -754,17 +852,22 @@ export function requestWhiteboardSave(contents: WebContents, asCopy = false): vo
 
 async function choosePath(session: Session, win: BrowserWindow): Promise<string | undefined> {
   const name = fileNameOf(session.board.title, tm('untitledBoard'))
-  const result = await dialog.showSaveDialog(win, {
-    defaultPath: join(
-      session.path
-        ? dirname(session.path)
-        : session.source
-          ? dirname(session.source)
-          : (session.folder ?? runtime.defaultDir()),
-      session.path ? basename(session.path) : `${name}.${BOARD_EXTENSION}`,
-    ),
-    filters: [{ name: tm('filterWhiteboard'), extensions: [...BOARD_EXTENSIONS] }],
-  })
+  const result = await showSaveDialogWithMemory(
+    dialog,
+    win,
+    {
+      defaultPath: join(
+        session.path
+          ? dirname(session.path)
+          : session.source
+            ? dirname(session.source)
+            : (session.folder ?? runtime.defaultDir()),
+        session.path ? basename(session.path) : `${name}.${BOARD_EXTENSION}`,
+      ),
+      filters: [{ name: tm('filterWhiteboard'), extensions: [...BOARD_EXTENSIONS] }],
+    },
+    () => runtime.defaultDir(),
+  )
   if (result.canceled || !result.filePath) return
   const chosen = result.filePath.toLowerCase()
   return BOARD_EXTENSIONS.some((extension) => chosen.endsWith(`.${extension}`))
@@ -841,10 +944,15 @@ function saveWhiteboard(
     .catch(async (error: unknown) => {
       if (silent) silent.failed(error)
       else if (win && !win.isDestroyed()) {
+        session.refused = isWriteRefused(error)
         await dialog.showMessageBox(win, {
           type: 'error',
           message: tm('saveFailed'),
-          detail: error instanceof Error ? error.message : String(error),
+          detail: isWriteRefused(error)
+            ? SAVE_REFUSED_LABELS[currentLang()]
+            : error instanceof Error
+              ? error.message
+              : String(error),
         })
       }
       return false

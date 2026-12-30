@@ -139,6 +139,14 @@ describe('balanced-space decorations', () => {
     setOpenDocumentText({ balancedSpaces: true })
   })
 
+  it('widens the spaces of a paragraph that holds nothing else: underlined, they draw a rule', () => {
+    const editor = makeEditor(paragraphDoc('    '))
+    expect(spaces(editor)).toEqual([' ', ' ', ' ', ' '])
+    // and they end at the right indent, as a line's trailing spaces do in Word
+    expect(editor.view.dom.querySelector('p')?.classList.contains('doc-blank-line')).toBe(true)
+    editor.destroy()
+  })
+
   it('wraps nothing under useFELayout alone or the flag with a Latin document East Asian face', () => {
     for (const [settings, face] of [
       [{ useFELayout: true }, '\u5b8b\u4f53'],

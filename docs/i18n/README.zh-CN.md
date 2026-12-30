@@ -13,7 +13,10 @@
 Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并以原生格式保存。</p>
 
 <p align="center"><b>新功能：</b><a href="#voice-control"><b>语音控制——类似 OpenAI Skydive，但开源</b></a>。<br>
-说一句指令，它就直接修改真实文件，支持 Mac、Windows 和 Linux。实验性功能，默认关闭。</p>
+说一句指令，它就直接修改真实文件，支持 Mac、Windows 和 Linux。默认关闭。</p>
+
+<p align="center"><b>新功能：</b><a href="#narrated-video"><b>会自己讲解的幻灯片——讲解视频和短片</b></a>。<br>
+一份演示文稿变成一段带讲解的视频，用预设声音或你自己的声音，把内容讲给观众听。每一句都可以改。</p>
 
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="许可证：Apache-2.0"></a>
@@ -28,6 +31,7 @@ Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并
 <p align="center">
   <a href="#download"><b>下载</b></a> ·
   <a href="#voice-control"><b>语音控制</b></a> ·
+  <a href="#narrated-video"><b>讲解视频</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -67,7 +71,8 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
   Claude、OpenAI、Gemini、DeepSeek、Kimi、GLM、Qwen、Doubao、MiniMax、Grok、
   Mistral、OpenRouter、Requesty、Opper、Cheaper Inference、Atlas Cloud 的密钥，
   或任何 OpenAI 兼容端点，包括本地模型服务。
-- **直接开口说。** 实验性的语音控制，思路与 OpenAI Skydive 相同，而且开源：说一句 "make a three-slide deck from this" 或 "undo that"，GenOffice 就会修改当前打开的文件。默认关闭——详见[语音控制](#voice-control)。
+- **直接开口说。** 语音控制，思路与 OpenAI Skydive 相同，而且开源：说一句 "make a three-slide deck from this" 或 "undo that"，GenOffice 就会修改当前打开的文件。默认关闭——详见[语音控制](#voice-control)。
+- **把讲解一起发过去，不只是幻灯片。** Slides 为每页幻灯片写好讲稿、配上语音，导出带字幕和指示标记的视频，讲到哪里就指到哪里——也可以把整份演示文稿重新编排成一段短片。详见[会自己讲解的幻灯片](#narrated-video)。
 - **可脚本化，随时可供智能体调用。** 应用自带 `genoffice` 命令行和一份面向
   Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode 和 Windsurf
   的 agent skill，让编程智能体无需打开任何窗口，就能在你的电脑上创建、转换、
@@ -98,7 +103,22 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
 | 使用方式 | 应用免费；登录 Genspark 或自带模型                         | ChatGPT Pro 和 Business Premium |
 | 操作对象 | GenOffice 中打开的文档，以及 macOS 和 Windows 上的其他应用 | 你 Mac 上的应用                 |
 
-**实验性功能，默认关闭。** 在 **Settings › General › Experimental › Voice control** 中开启后，标签栏上会出现一个麦克风按钮。可以直接说，也可以把同样的指令输入语音窗口。登录 Genspark 时，你的语音和指令会发送到 Genspark 进行识别和执行；否则请在 **Settings › General › Voice control models** 中填入你自己的模型。每条指令怎么执行由模型决定，所以同一句话不一定每次都走同一条路——某一步不是你想要的，就说 "undo that"。操作其他应用需要系统的辅助功能和屏幕录制权限，在 macOS 和 Windows 上可用。
+**默认关闭。** 在 **Settings › Voice** 中开启后，标签栏上会出现一个麦克风按钮。可以直接说，也可以把同样的指令输入语音窗口。登录 Genspark 时，你的语音和指令会发送到 Genspark 进行识别和执行；否则请在 **Settings › Voice › Voice control models** 中填入你自己的模型。每条指令怎么执行由模型决定，所以同一句话不一定每次都走同一条路——某一步不是你想要的，就说 "undo that"。操作其他应用需要系统的辅助功能和屏幕录制权限，在 macOS 和 Windows 上可用。
+
+## <a id="narrated-video"></a>会自己讲解的幻灯片——讲解视频和短片
+
+**发出去的演示文稿，到了对方手里，你并不在旁边讲。现在它可以把讲解一起带上。** Slides 写出演讲者在每页会说的话，逐句配音，再导出一个 `.mp4`，视频里演示文稿从头讲解一遍：幻灯片下方有字幕，每句话讲到的图表、数字或那行文字上有指示标记。可以在通话前发给客户，发给没赶上会议的同事，或者直接发布出去——谁都不用坐下来录音。
+
+<img src="../assets/readme/slides-narrated-video-motion.webp" alt="GenOffice Slides 为一款虚构的意式咖啡机 Brio One 的八页发布演示文稿制作讲解视频的静音循环画面：在讲解设置里选好预设声音、光标指示和轻柔的音乐，把某页讲稿里的一句话重新输入，只有这一句重新配音，导出视频，成片里光标移到每句话讲到的内容上并把这句话显示为字幕，同一份演示文稿做成的短片则播放它的核心数字" width="100%">
+
+循环画面里的内容都是应用的实录；等待的部分做了加速，画面没有声音。
+
+- **讲稿看得见，不是黑盒。** 每页的讲稿就在旁边的 Script 窗格里。改写一句、加一句、让它指向另一个元素，或者让 AI 重写某一页——只有改过的句子会重新配音。
+- **预设声音，或你自己的声音。** 从多种语言的预设声音里选一个，或者用你在 **Settings › Voice** 里录下的声音。语速、视频里的指示方式（光标、高亮框或聚光灯）、是否显示字幕、背景音乐，都可以选。
+- **一份演示文稿，两种视频。** **讲解视频**按你演讲的方式把幻灯片一页页讲过去，适合内容本身最重要的时候。**短片**把整份演示文稿重新编排成 20 到 40 秒、带配乐的动效，适合得先抓住注意力的时候。
+- **它仍然是一份演示文稿。** 讲稿和讲解语音都保存在 `.pptx` 里，文件照常能作为幻灯片打开、编辑和放映。
+
+两者都在 Slides 的 **Video** 选项卡里：先 **Create Narrated Video**，再 **Export Video**；或者 **Generate short film**。配音需要登录 Genspark，短片由 AI 面板中设置的模型编写。在终端或智能体里，`genoffice slides narrate deck.pptx` 用同样的方式为演示文稿配音——详见[命令行与 agent skill](#command-line-and-agent-skill)。
 
 ## <a id="demo"></a>演示
 
@@ -147,7 +167,7 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
 </tr>
 </table>
 
-**Slide Show → Record** 可以为演示文稿逐页录制旁白，支持暂停和继续。录制到的旁白以及据此测得的自动换片时间会一并保存进 `.pptx`，PowerPoint 会以同样的方式播放。
+**Slide Show → Record** 可以为演示文稿逐页录制旁白，支持暂停和继续。录制到的旁白以及据此测得的自动换片时间会一并保存进 `.pptx`，PowerPoint 会以同样的方式播放。想让演示文稿自动配好讲解，请看[会自己讲解的幻灯片](#narrated-video)。
 
 ### 4 · PDF —— 原位编辑 PDF 文字，本机将 PDF 转为 Word
 

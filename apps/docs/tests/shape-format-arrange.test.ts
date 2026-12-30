@@ -106,7 +106,7 @@ describe('the Shape Format Arrange group', () => {
     expect(wrapperClass(editor, pos)).toContain('doc-protected-floating')
     expect(wrapperClass(editor, pos)).toContain('doc-protected-behind')
 
-    pickFrom(container, 'ribbonWrapText', 'appWrapSquareLeft')
+    pickFrom(container, 'ribbonWrapText', 'appWrapSquare')
     expect(attrsOf(editor, pos).imageWrap).toBe('square-left')
     expect(wrapperClass(editor, pos)).toContain('doc-protected-wrapside')
 

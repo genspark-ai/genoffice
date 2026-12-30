@@ -66,6 +66,9 @@ const unchanged: [formula: string, expected: unknown][] = [
   ['=COUPNCD(DATE(2030,8,30),DATE(2030,8,30),2)', '#NUM!'],
   ['=COUPNCD(DATE(2026,12,29),"soon",2)', '#VALUE!'],
   ['=COUPNCD(NA(),DATE(2030,8,30),2)', '#N/A'],
+  // several dates at once are refused, as before: no result is made from the first one
+  ['=COUPNCD({46385,46386},DATE(2030,8,30),2)', '#VALUE!'],
+  ['=COUPDAYS({46385,46386},DATE(2030,8,30),2,1)', '#VALUE!'],
 ]
 
 const all = [...dates, ...counts, ...unchanged]

@@ -90,14 +90,16 @@ test.describe('sheets: picture in cell', () => {
       await insertIconPicture(sheets)
       const picture = sheets.locator('.xlsx-image')
 
-      // A floating picture opens in the viewer too: double-click, or View
-      // Image on its menu.
+      // A double-click opens the Format Picture pane; View Image
+      // on the menu opens the viewer.
       const floatingViewer = sheets.getByRole('dialog', { name: 'Image viewer' })
       await picture.dblclick()
-      await expect(floatingViewer).toBeVisible({ timeout: 10_000 })
-      await sheets.screenshot({ path: screenshotPath('floating-image-viewer') })
-      await sheets.keyboard.press('Escape')
+      const pane = sheets.locator('.picture-format-pane')
+      await expect(pane).toBeVisible({ timeout: 10_000 })
       await expect(floatingViewer).toHaveCount(0)
+      await sheets.screenshot({ path: screenshotPath('picture-format-pane') })
+      await pane.getByRole('button', { name: 'Close' }).click()
+      await expect(pane).toHaveCount(0)
       await picture.click({ button: 'right' })
       await sheets.getByRole('button', { name: 'View Image' }).click()
       await expect(floatingViewer).toBeVisible({ timeout: 10_000 })

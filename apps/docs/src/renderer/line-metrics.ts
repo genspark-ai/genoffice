@@ -773,6 +773,44 @@ const CALIBRI_MISSING_SHAPE_RE = /[\u25a0\u25b2\u25bc\u25ba\u25c4]/
 
 export type SymbolFallback = 'emoji' | 'segoe' | 'arial'
 
+const faceKeyOf = (family: string) => family.normalize('NFKC').toLowerCase().trim()
+type GlyphRanges = ReadonlyArray<readonly [number, number]>
+let embeddedGlyphs = new Map<string, GlyphRanges>()
+let embeddedFamilies = new Set<string>()
+
+function rangesInBoth(a: GlyphRanges, b: GlyphRanges): GlyphRanges {
+  const out: Array<[number, number]> = []
+  for (const [af, at] of a)
+    for (const [bf, bt] of b) {
+      const from = Math.max(af, bf)
+      const to = Math.min(at, bt)
+      if (from <= to) out.push([from, to])
+    }
+  return out
+}
+
+/** the open document's loaded embedded faces and the code points each draws itself */
+export function setEmbeddedGlyphCoverage(
+  faces: ReadonlyArray<{ family: string; codePoints?: GlyphRanges }>,
+): void {
+  embeddedGlyphs = new Map()
+  embeddedFamilies = new Set()
+  for (const f of faces) {
+    const key = faceKeyOf(f.family)
+    // a run's weight and slant are not known here: only what every cut carries counts
+    const known = embeddedFamilies.has(key) ? (embeddedGlyphs.get(key) ?? []) : null
+    embeddedFamilies.add(key)
+    embeddedGlyphs.set(key, known ? rangesInBoth(known, f.codePoints ?? []) : (f.codePoints ?? []))
+  }
+}
+
+export const embeddedFaceLoaded = (family: string): boolean =>
+  embeddedFamilies.has(faceKeyOf(family))
+
+function embeddedFaceDraws(family: string, cp: number): boolean {
+  return !!embeddedGlyphs.get(faceKeyOf(family))?.some(([from, to]) => cp >= from && cp <= to)
+}
+
 /** the face Word for Mac draws a symbol a Latin run's face lacks with (probes
  *  2026-11-07/08): emoji-presentation and pictographs -> Apple Color Emoji; arrows,
  *  geometric shapes, misc symbols and dingbats outside WGL4 -> Segoe UI Symbol;
@@ -828,6 +866,8 @@ export function fallbackGlyphRanges(
     const nextCp = i + len < text.length ? text.codePointAt(i + len)! : -1
     let kind = symbolFallbackKind(cp, nextCp, textFace)
     if (kind === 'emoji' && noEmoji) kind = null
+    // Word draws a symbol with the embedded face that carries it (genoffice#3495)
+    else if (kind && kind !== 'emoji' && textFace && embeddedFaceDraws(textFace, cp)) kind = null
     const last = out[out.length - 1]
     if (kind) {
       if (last && last.to === i && last.kind === kind) last.to = i + len
@@ -854,9 +894,13 @@ export function symbolFallbackFontFamily(kind: SymbolFallback): string {
 }
 
 /** line factor of the fallback face Word draws a run's symbols with, null when none lifts */
-export function fallbackGlyphLineFactor(text: string, family?: string | null): number | null {
+export function fallbackGlyphLineFactor(
+  text: string,
+  family?: string | null,
+  textFace: string | null | undefined = family,
+): number | null {
   let max: number | null = null
-  for (const r of fallbackGlyphRanges(text, family)) {
+  for (const r of fallbackGlyphRanges(text, family, textFace)) {
     const f = symbolFallbackLineFactor(r.kind)
     if (f !== null && (max === null || f > max)) max = f
   }
@@ -1028,6 +1072,16 @@ export function spaceBeforeProp(
 }
 export function autoSpacingPt(additive = additiveParagraphSpacing()): number {
   return additive ? 0 : WORD_AUTO_SPACING_PT
+}
+
+/**
+ * The literal w:before / w:after of a block's current style, auto spacing aside.
+ * A paragraph whose pPr turns auto spacing off without a literal of its own is
+ * spaced by it; the stylesheet supplies it so it follows the style in force.
+ */
+export const STYLE_SPACE_VAR = { before: '--sp-lit-b', after: '--sp-lit-a' } as const
+export function styleLiteralSpacing(side: 'before' | 'after'): string {
+  return `var(${STYLE_SPACE_VAR[side]},0pt)`
 }
 
 /** space-only run text: never sizes a line, the paragraph mark does (Word probe 2026-09-11) */

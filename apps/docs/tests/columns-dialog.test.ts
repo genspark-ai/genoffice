@@ -8,8 +8,11 @@ import type { SectionInfo, SectionSettings } from '@genoffice/docx-engine'
 import {
   MAX_COLUMNS,
   clampColumns,
+  equalColumns,
   equalColumnWidth,
   fitColumns,
+  isUnequalPreset,
+  unequalPresetValue,
   unequalPresetWidths,
 } from '../src/renderer/components/ColumnsDialog'
 import { columnRuleXs, hasColumnRule } from '../src/renderer/editor/column-rules'
@@ -42,6 +45,27 @@ describe('columns dialog', () => {
     expect(unequalPresetWidths('right', LETTER)).toEqual([6000, 2640])
     expect(unequalPresetWidths('left', { ...LETTER, colSpace: 360 })).toEqual([2880, 6120])
     expect(unequalPresetWidths('left', { ...LETTER, pageWidth: 5000 })).toBeNull()
+  })
+
+  it('gives the ribbon gallery its Left and Right picks, and marks the one the section has', () => {
+    expect(unequalPresetValue('left', { ...LETTER, colSep: true })).toEqual({
+      columns: 2,
+      colWidths: [2640, 6000],
+      colSpaces: [720],
+      lineBetween: true,
+    })
+    expect(unequalPresetValue('right', { ...LETTER, pageWidth: 5000 })).toBeNull()
+
+    const left = { ...LETTER, colEqualWidth: false, colWidths: [2640, 6000] }
+    expect(isUnequalPreset('left', left)).toBe(true)
+    expect(isUnequalPreset('right', left)).toBe(false)
+    expect(isUnequalPreset('left', LETTER)).toBe(false)
+    expect(isUnequalPreset('left', { ...left, colWidths: [3000, 5640] })).toBe(false)
+    // the gap changed in the dialog: the preset is the one for the gap the columns have
+    const wideGap = { ...LETTER, colEqualWidth: false, colWidths: [2400, 5880], colSpaces: [1080] }
+    expect(isUnequalPreset('left', wideGap)).toBe(true)
+    expect(equalColumns(wideGap)).toBe(false)
+    expect(equalColumns(LETTER)).toBe(true)
   })
 })
 

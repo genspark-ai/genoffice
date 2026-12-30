@@ -719,8 +719,6 @@ export const hu = {
   appVisualHintEdit:
     'Húzással mozgatható · fogantyúkkal átméretezhető · szerkesztés dupla kattintással',
   appVisualHint: 'Húzással mozgatható · fogantyúkkal átméretezhető',
-  appVisualHintImage:
-    'Húzással mozgatható · fogantyúkkal átméretezhető · megtekintés dupla kattintással',
   appDeleteVisualTitle: 'Vizuális elem törlése',
   appDrawingObject: 'Rajzobjektum',
   appImageLoadFailed: 'Nem sikerült betölteni a képet.',
@@ -1451,7 +1449,7 @@ export const hu = {
   appTableStyleLight1: 'Világos 1 (szürke)',
   appTableStyleLight9: 'Világos 9 (kék)',
   appTableStyleMedium2: 'Közepes 2 (kék)',
-  appTableStyleMedium4: 'Közepes 4 (narancssárga)',
+  appTableStyleMedium3: 'Közepes 3 (narancssárga)',
   appTableStyleMedium7: 'Közepes 7 (zöld)',
   appTableStyleDark2: 'Sötét 2 (sötétkék)',
   appCellStyles: 'Cellastílusok',

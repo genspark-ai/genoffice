@@ -133,8 +133,8 @@ export const COLOR_SCHEMES: readonly ThemeColorScheme[] = [
 export const FONT_SCHEMES: readonly ThemeFontScheme[] = [
   { id: 'office', name: 'Office', major: 'Calibri Light', minor: 'Calibri' },
   { id: 'arial', name: 'Arial', major: 'Arial', minor: 'Arial' },
-  { id: 'georgia', name: 'Georgia', major: 'Georgia', minor: 'Georgia' },
   { id: 'candara', name: 'Candara', major: 'Candara', minor: 'Candara' },
+  { id: 'georgia', name: 'Georgia', major: 'Georgia', minor: 'Georgia' },
   { id: 'segoe', name: 'Segoe UI', major: 'Segoe UI', minor: 'Segoe UI' },
   { id: 'trebuchet', name: 'Trebuchet MS', major: 'Trebuchet MS', minor: 'Calibri' },
 ]

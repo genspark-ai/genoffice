@@ -93,6 +93,11 @@ export function lineLeadPx(el: HTMLElement): number {
     const effect = parseFloat(el.style.getPropertyValue('--doc-pic-effect-b')) || 0
     return Math.max(0, (parseFloat(cs.paddingBottom) || 0) - effect)
   }
+  // a picture alone in its paragraph: the same extra, stated apart from a border's padding
+  if (el.classList.contains('doc-p-pic-one')) {
+    const factor = parseFloat(cs.getPropertyValue('--doc-line-factor')) || 1.2
+    return (mult - 1) * factor * (parseFloat(cs.fontSize) || 0)
+  }
   const lh = parseFloat(cs.lineHeight)
   if (!Number.isFinite(lh) || lh <= 0) return 0
   return lh * (1 - 1 / mult)

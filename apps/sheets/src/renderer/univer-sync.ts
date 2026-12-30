@@ -177,6 +177,7 @@ import {
   type SparklineGroupState,
 } from './WorkbookVisuals'
 import { installWorkbookView, type WorkbookView } from './save-view-carry'
+import { viewPositionExtent } from './sheet-view-position'
 import { VISUAL_UNDO_COMMAND_ID } from './undo-carry'
 import { applyLargeFilter, isLargeFilterSheet } from './large-filter'
 import { largeFilterHiddenRows, largeFilterOwnsSpan, largeFilterSheet } from './large-filter-state'
@@ -461,7 +462,8 @@ export function applyFormatPatchToRange(
         ? null
         : patch.textRotation === 'vertical'
           ? { v: BooleanNumber.TRUE }
-          : { a: patch.textRotation }
+          : // the patch counts counterclockwise, Univer clockwise
+            { a: 0 - patch.textRotation }
     range.setValue({ s: { tr: rotation } } as unknown as ICellData)
   }
   if (patch.indent !== undefined) {
@@ -532,17 +534,24 @@ export function loadWorkbookSkeleton(
           (maximum, visual) => Math.max(maximum, visual.anchor.toColumn + 1),
           0,
         )
+        const leftAt = viewPositionExtent(sheet)
         const columnCount = Math.max(
           MINIMUM_SHEET_COLUMN_COUNT,
           sheet.columnCount,
           visualColumnCount,
+          leftAt.columns,
         )
         return [
           sheet.id,
           {
             id: sheet.id,
             name: sheet.name,
-            rowCount: Math.max(MINIMUM_SHEET_ROW_COUNT, sheet.rowCount, visualRowCount),
+            rowCount: Math.max(
+              MINIMUM_SHEET_ROW_COUNT,
+              sheet.rowCount,
+              visualRowCount,
+              leftAt.rows,
+            ),
             columnCount,
             // Empty cells without their own xf are absent from the stream. Inherit
             // the Normal font until a row, column or cell supplies its own.

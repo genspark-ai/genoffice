@@ -159,11 +159,22 @@ export function useAiStreamScroll(
     const el = state.scroller
     if (!el) return
     let room = 0
+    let scrollTop: number | null = null
     const query = state.pinned
     const lastBlock = el.lastElementChild
     if (query?.isConnected && lastBlock && el.clientHeight > 0) {
       if (state.room === 0) {
         state.padBottom = parseFloat(getComputedStyle(el).paddingBottom) || 0
+      }
+      // The room is padding, and padding does not shrink: when what is below the
+      // scroller grows (a question card in the composer's place), the old room
+      // would hold the scroller open and push that card out of the window. With
+      // nothing but padding left, take the room out to see the height there really is.
+      const padTop = parseFloat(getComputedStyle(el).paddingTop) || 0
+      if (state.room > 0 && el.clientHeight <= padTop + state.padBottom + state.room + 1) {
+        scrollTop = el.scrollTop
+        el.style.paddingBottom = ''
+        state.room = 0
       }
       const { top, lead } = restingPlace(el, query)
       const turnHeight =
@@ -173,6 +184,8 @@ export function useAiStreamScroll(
     if (room === state.room) return
     state.room = room
     el.style.paddingBottom = room > 0 ? `${state.padBottom + room}px` : ''
+    // measuring without the room may have clamped the scroll position
+    if (scrollTop !== null) el.scrollTop = scrollTop
   }, [state])
 
   /** watch the scroller and the pinned turn's blocks: any of them resizing changes the room */

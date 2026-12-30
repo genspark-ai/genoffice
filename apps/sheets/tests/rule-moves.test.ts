@@ -244,7 +244,8 @@ describe('conditional formats when rows or columns are inserted or removed', () 
   it.each([
     // The first cells would refer to a row above the sheet: only the window leaves them out.
     ['A3:A20', 'A1<0', 'A3:A19 =A1<0', 'A2:A19 =A1<0', 'rows', 2, 1],
-    ['B4:B15', 'E1>5', 'B4:B13 =E1>5', 'B3:B13 =E1>5', 'rows', 3, 2],
+    // The first cell goes: the save keeps what most of the others compare with, three rows up.
+    ['B4:B15', 'E1>5', 'B4:B13 =E1>5', 'B3:B13 =E1048576>5', 'rows', 3, 2],
     ['A5:A30', '$B1="x"', 'A5:A28 =$B1="x"', 'A3:A28 =$B1="x"', 'rows', 2, 2],
     ['C2:T9', 'A2<0', 'C2:S9 =A2<0', 'B2:S9 =A2<0', 'columns', 2, 1],
     ['A9:A20 C3:C20', 'A1<0', 'A8:A19 C3:C19 =A1<0', 'A8:A19 C2:C19 =A1<0', 'rows', 2, 1],

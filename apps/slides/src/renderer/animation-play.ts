@@ -22,6 +22,7 @@ import {
 } from '@genoffice/pptx-engine/anim-behaviors'
 import {
   animPresetOf,
+  motionPathPar,
   motionPathPresetFor,
   motionPathPresetPar,
   motionPathTokenRe,
@@ -92,9 +93,10 @@ export function animGalleryItem(kind: AnimEffectKind): Pick<AnimationItem, 'effe
 const PRESET_CLASS = { entr: 'entrance', emph: 'emphasis', exit: 'exit' } as const
 
 /**
- * The behaviours an effect plays from: PowerPoint's own for its presets, and the file's
- * for an effect kept as it was written. Null for the effects drawn by hand below, and
- * for kept XML the player cannot run in full (it then plays as `effect`).
+ * The behaviours an effect plays from: PowerPoint's own for its presets, the file's for an
+ * effect kept as it was written, and for a path of its own the node PowerPoint writes for
+ * one. Null for the effects drawn by hand below; kept XML the player cannot run in full
+ * plays as `effect`.
  */
 export function animProgramOf(
   item: Pick<AnimationItem, 'effect' | 'variant' | 'presetXml' | 'motionPath' | 'pathPreset'>,
@@ -104,6 +106,10 @@ export function animProgramOf(
   if (item.presetXml && animClassOf(item.effect) !== 'media') {
     const kept = parProgram(item.presetXml)
     if (kept) return kept
+  }
+  if (item.effect === 'motionPath') {
+    const own = (item.motionPath || 'M 0 0 L 0.25 0').match(motionPathTokenRe('MLCZE'))
+    return parProgram(motionPathPar((own ?? []).join(' ')))
   }
   return presetProgram(item.effect, item.variant)
 }
@@ -475,6 +481,8 @@ export interface AnimFx {
   ms: number
   schemeColors?: Record<string, string>
   textVariants?: AnimTextVariant[]
+  /** A motion path: its offset is from where the target sits, so a later path takes its place */
+  path?: true
   /** Played piece by piece: `elapsedMs` is the first piece's time, not capped at the effect's length */
   build?: {
     unit: 'letter' | 'word'
@@ -655,105 +663,6 @@ function easeOutBounce(t: number): number {
   return n * (t -= 2.625 / d) * t + 0.984375
 }
 
-// ── Motion-path sampling (SVG subset M/L/C/Z, coordinates 0..1 relative to slide size) ──────
-
-/** Parse a path into polyline sample points (cubic beziers subdivided into 16 segments); on parse failure return a single origin point. */
-export function samplePathPoints(path: string): Array<{ x: number; y: number }> {
-  const tokens = path.match(motionPathTokenRe('MLCZ')) ?? []
-  const pts: Array<{ x: number; y: number }> = []
-  let i = 0
-  let cx = 0
-  let cy = 0
-  let sx = 0
-  let sy = 0
-  let cmd = ''
-  // a lower-case command counts from the current point
-  let rel = false
-  const num = () => Number(tokens[i++] ?? 0)
-  while (i < tokens.length) {
-    const t = tokens[i]!
-    if (/^[MLCZ]$/i.test(t)) {
-      cmd = t.toUpperCase()
-      rel = t !== cmd
-      i++
-    } else if (cmd === 'M') {
-      cmd = 'L' // Consecutive coordinates after M are treated as L, per SVG convention
-    }
-    const ox = rel ? cx : 0
-    const oy = rel ? cy : 0
-    if (cmd === 'M') {
-      cx = ox + num()
-      cy = oy + num()
-      sx = cx
-      sy = cy
-      pts.push({ x: cx, y: cy })
-    } else if (cmd === 'L') {
-      cx = ox + num()
-      cy = oy + num()
-      pts.push({ x: cx, y: cy })
-    } else if (cmd === 'C') {
-      const x1 = ox + num()
-      const y1 = oy + num()
-      const x2 = ox + num()
-      const y2 = oy + num()
-      const x = ox + num()
-      const y = oy + num()
-      for (let k = 1; k <= 16; k++) {
-        const u = k / 16
-        const v = 1 - u
-        pts.push({
-          x: v * v * v * cx + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * x,
-          y: v * v * v * cy + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * y,
-        })
-      }
-      cx = x
-      cy = y
-    } else if (cmd === 'Z') {
-      pts.push({ x: sx, y: sy })
-      cx = sx
-      cy = sy
-    } else {
-      i++ // Skip unrecognized tokens (such as OOXML's E end marker)
-    }
-  }
-  return pts.length > 0 ? pts : [{ x: 0, y: 0 }]
-}
-
-/** Point on the path at progress q (0..1), by arc length. */
-export function pointAtPath(
-  pts: Array<{ x: number; y: number }>,
-  q: number,
-): { x: number; y: number } {
-  if (pts.length === 1) return pts[0]!
-  const lens: number[] = [0]
-  for (let i = 1; i < pts.length; i++) {
-    lens.push(lens[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y))
-  }
-  const total = lens[lens.length - 1]!
-  if (total === 0) return pts[0]!
-  const target = Math.min(1, Math.max(0, q)) * total
-  let i = 1
-  while (i < lens.length - 1 && lens[i]! < target) i++
-  const seg = lens[i]! - lens[i - 1]!
-  const u = seg > 0 ? (target - lens[i - 1]!) / seg : 0
-  return {
-    x: pts[i - 1]!.x + (pts[i]!.x - pts[i - 1]!.x) * u,
-    y: pts[i - 1]!.y + (pts[i]!.y - pts[i - 1]!.y) * u,
-  }
-}
-
-/** Small cache of parsed paths (sampled every frame during a show) */
-const pathCache = new Map<string, Array<{ x: number; y: number }>>()
-function cachedPathPoints(path: string): Array<{ x: number; y: number }> {
-  let pts = pathCache.get(path)
-  if (!pts) {
-    pts = samplePathPoints(path)
-    if (pathCache.size > 64) pathCache.clear()
-    pathCache.set(path, pts)
-  }
-  return pts
-}
-
 const CLIP_MODE = { bottom: 'btm', top: 'top', left: 'left', right: 'right' } as const
 // a corner is a fly direction; a wipe that carries one plays from the bottom
 const clipMode = (d: AnimDirection | undefined) =>
@@ -802,11 +711,13 @@ function applyEffect(
       const ms = build
         ? Math.min(program.durMs, Math.max(0, own))
         : Math.min(1, Math.max(0, p)) * program.durMs
+      const earlier = cls === 'path' ? st.fx?.filter((f) => !f.path) : st.fx
       st.fx = [
-        ...(st.fx ?? []),
+        ...(earlier ?? []),
         {
           program,
           ms,
+          ...(cls === 'path' ? { path: true as const } : {}),
           ...(item.schemeColors ? { schemeColors: item.schemeColors } : {}),
           ...(item.textVariants ? { textVariants: item.textVariants } : {}),
           ...(build
@@ -912,17 +823,6 @@ function applyEffect(
       st.opacity = 1 - q
       if (p >= 1) st.hidden = true
       break
-    case 'motionPath': {
-      // the path's 0,0 is where the node sits; a reversed path starts elsewhere, and the node with it
-      st.hidden = false
-      // a path of its own is eased as PowerPoint writes it: in over the first half, out over the second
-      const u = Math.min(1, Math.max(0, p))
-      const along = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u)
-      const pt = pointAtPath(cachedPathPoints(item.motionPath || 'M 0 0 L 0.25 0'), along)
-      st.dx = pt.x * canvasW
-      st.dy = pt.y * canvasH
-      break
-    }
   }
 }
 

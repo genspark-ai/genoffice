@@ -35,6 +35,7 @@
     "@genoffice/pptx-engine": "*",
     "@genoffice/pptx-ops": "*",
     "@genoffice/pptx-render": "*",
+    "@genoffice/vsdx-reader": "*",
     "@genoffice/xlsx-gateway": "*",
     "@genoffice/zip-gate": "*",
     "@modelcontextprotocol/sdk": "^1.32.1",

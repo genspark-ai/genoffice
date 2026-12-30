@@ -13,6 +13,7 @@ import { TextEditOverlay } from './TextEditOverlay'
 import { armColorInput } from './color-input'
 import { ContextMenu, type CtxItem } from './components/ContextMenu'
 import { ShapeGalleryContent } from './components/ShapeGalleryPopover'
+import { Sg } from './components/ribbon-glyphs'
 import { IconPageSize, IconShapes, IconTextBox } from './components/icons'
 import { CompressPicturesDialog } from './components/RibbonPictureMenus'
 import { takesCompress } from './picture-format-actions'
@@ -66,6 +67,12 @@ export const masterFitWidth = (view: MasterViewKind): number => (view === 'slide
 
 /** PowerPoint's order in View > Master Views */
 const MASTER_VIEWS: readonly MasterViewKind[] = ['slide', 'handout', 'notes']
+
+const MASTER_GLYPH = {
+  slide: 'slideMaster',
+  handout: 'handoutMaster',
+  notes: 'notesMaster',
+} as const
 
 const TITLE: Record<MasterViewKind, StringKey> = {
   slide: 'appMasterTitle',
@@ -501,6 +508,9 @@ export function MasterView({
                       if (kind !== view) onSwitch(kind)
                     }}
                   >
+                    <span className="rb-menu-glyph" aria-hidden="true">
+                      <Sg name={MASTER_GLYPH[kind]} size={16} />
+                    </span>
                     {t(TITLE[kind])}
                   </button>
                 ))}

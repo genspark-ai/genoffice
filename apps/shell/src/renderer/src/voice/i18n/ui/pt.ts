@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const pt = {
-  windowTitle: 'Controle por voz (experimental)',
+  windowTitle: 'Controle por voz',
   takeoverBadge: 'O controle por voz está operando · Esc para parar',
   takeoverPaused: 'Aguardando enquanto você usa o mouse ou o teclado · Esc para parar',
   micTurnOn: 'Ligar o microfone',
@@ -15,11 +15,11 @@ export const pt = {
   micOffState: 'Microfone desligado — clique para começar',
   noDocument: 'Nenhum documento aberto',
   fastNotReady:
-    'O modelo rápido não está configurado. Entre no Genspark ou preencha-o em Configurações \u203a Geral \u203a Modelos do controle por voz.',
+    'O modelo rápido não está configurado. Entre no Genspark ou preencha-o em Configurações \u203a Voz \u203a Modelos do controle por voz.',
   asrNotReady:
-    'O reconhecimento de fala não está configurado, então só os comandos digitados funcionam. Entre no Genspark ou preencha-o em Configurações \u203a Geral \u203a Modelos do controle por voz.',
+    'O reconhecimento de fala não está configurado, então só os comandos digitados funcionam. Entre no Genspark ou preencha-o em Configurações \u203a Voz \u203a Modelos do controle por voz.',
   ttsNotReady:
-    'As respostas faladas não estão configuradas, então as respostas aparecem só como texto. Entre no Genspark ou preencha-as em Configurações \u203a Geral \u203a Modelos do controle por voz.',
+    'As respostas faladas não estão configuradas, então as respostas aparecem só como texto. Entre no Genspark ou preencha-as em Configurações \u203a Voz \u203a Modelos do controle por voz.',
   micDenied: 'O acesso ao microfone foi negado.',
   micMissing: 'Nenhum microfone foi encontrado. Conecte um e tente novamente.',
   micBusy: 'Não foi possível abrir o microfone. Outro aplicativo pode estar usando-o.',
@@ -36,6 +36,7 @@ export const pt = {
   send: 'Enviar',
   stop: 'Parar a tarefa atual',
   clear: 'Limpar a conversa',
+  openSettings: 'Configurações do controle por voz',
   stopped: 'Interrompido.',
   done: 'Concluído.',
   nothingDone: 'Nada foi alterado. Tente dizer de outra forma.',
@@ -89,4 +90,34 @@ export const pt = {
   notes: 'Ter em mente',
   notesHint:
     'Seguido em todos os comandos: como chamar você, o idioma das respostas, os aplicativos que prefere. Diga “lembre-se…” para adicionar uma linha por voz.',
+  ownVoice: 'Minha voz',
+  ownVoiceDesc:
+    'Grave-se lendo o texto abaixo e o Genspark cria a sua própria voz a partir dele, para respostas faladas e narração de slides.',
+  ownVoiceReady: 'A sua voz está pronta para respostas faladas e narração de slides.',
+  ownVoiceLost:
+    'A sua voz já não está disponível, por isso a voz padrão é usada por enquanto. Grave-a novamente.',
+  ownVoiceSignIn: 'Entre no Genspark para gravar a sua própria voz.',
+  ownVoiceUse: 'Ler as respostas com a minha voz',
+  ownVoiceCurrent: 'Voz atual',
+  ownVoiceListen: 'Ouvir',
+  ownVoiceStopListening: 'Parar',
+  ownVoiceReplace: 'Gravar novamente',
+  ownVoiceDelete: 'Excluir',
+  ownVoiceReadThis: 'Em um lugar silencioso, leia isto em voz alta no seu ritmo habitual:',
+  ownVoiceScript:
+    'Olá a todos, é um prazer conhecer vocês. Eu gosto de ler e de caminhar, e também gosto de tomar um café e conversar com os amigos. O tempo está ótimo hoje, o sol está brilhando e há mais gente na rua do que ontem. Tenho uma reunião às três da tarde e depois pretendo comprar frutas e leite no supermercado. Espero que vocês tenham um dia maravilhoso. Até a próxima.',
+  ownVoiceNew: 'Gravar uma nova voz',
+  ownVoiceCost: 'Use apenas a sua própria voz. Criar uma voz consome créditos do Genspark.',
+  ownVoiceRecord: 'Iniciar gravação',
+  ownVoiceLanguage: 'Idioma da leitura',
+  ownVoiceRecording: 'Gravando, {seconds} s',
+  ownVoiceStop: 'Parar gravação',
+  ownVoiceSample: 'Gravação pronta',
+  ownVoiceMaking: 'Criando a sua voz…',
+  ownVoiceAgain: 'Recomeçar',
+  ownVoiceMake: 'Criar minha voz',
+  ownVoiceTooShort: 'A gravação é muito curta. Ela precisa ter pelo menos 10 segundos.',
+  ownVoiceBadFile: 'Não foi possível ler este áudio.',
+  ownVoiceNoPreview: 'Não é possível reproduzir a voz agora. Tente novamente mais tarde.',
+  ownVoicePreviewText: 'Olá, esta é a minha voz. Ela se parece comigo?',
 } satisfies Record<keyof typeof zh, string>

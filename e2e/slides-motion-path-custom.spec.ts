@@ -411,3 +411,60 @@ test('a Line and a Freeform path are drawn on the slide, the point menu closes a
     await endDeck(app, dir)
   }
 })
+
+test('a click on a path picks it, its end and start markers are dragged without Edit Points, and one undo takes a drag back (genoffice#3520)', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir } = await openDeck()
+  try {
+    const formatTab = page.locator('.ribbon-tab').filter({ hasText: /Format$/ })
+    const selectMover = () =>
+      expect(async () => {
+        await page.mouse.click(...(await slidePoint(page, MID.x, MID.y)))
+        await expect(formatTab).toHaveCount(1, { timeout: 1_000 })
+      }).toPass({ timeout: 20_000 })
+    const preview = page.locator('.anim-preview-overlay')
+    const at = (dx: number, dy: number): Promise<[number, number]> =>
+      slidePoint(page, MID.x + dx, MID.y + dy)
+    const drawLine = async (index: number, line: number[]): Promise<void> => {
+      await selectMover()
+      await pickDrawTool(page, 'line')
+      await drag(page, await at(line[0]!, line[1]!), await at(line[2]!, line[3]!))
+      await expect.poll(() => pathOf(page, index)).toEqual(line)
+      await expect(preview).toHaveCount(0, { timeout: 30_000 })
+    }
+    await selectMover()
+    await openTab(page, 'Animations')
+    const upper = [0.1, -0.3, 0.3, -0.3]
+    const lower = [0.1, 0.3, 0.3, 0.3]
+    await drawLine(0, upper)
+    await drawLine(1, lower)
+    // the second path's effect is the selection: both paths are on the slide, the first one plain
+    await expect(formatTab).toHaveCount(0)
+
+    // a click on the first path picks its effect: its end marker is then the one dragged
+    await page.mouse.click(...(await at(0.2, -0.3)))
+    await drag(page, await at(0.3, -0.3), await at(0.4, -0.1))
+    await expect.poll(() => pathOf(page, 0)).toEqual([0.1, -0.3, 0.4, -0.1])
+    expect(await pathOf(page, 1)).toEqual(lower)
+    await expect(formatTab).toHaveCount(0)
+
+    // the start marker moves the start and leaves the end
+    await drag(page, await at(0.1, -0.3), await at(0.05, -0.2))
+    await expect.poll(() => pathOf(page, 0)).toEqual([0.05, -0.2, 0.4, -0.1])
+    await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-motion-path-end-markers.png' })
+
+    expect(await clickMenu(app, 'Edit', 'Undo')).toBe(true)
+    await expect.poll(() => pathOf(page, 0)).toEqual([0.1, -0.3, 0.4, -0.1])
+
+    // the other path is picked the same way and stretched from its own end
+    await page.mouse.click(...(await at(0.2, 0.3)))
+    await drag(page, await at(0.3, 0.3), await at(0.3, 0.2))
+    await expect.poll(() => pathOf(page, 1)).toEqual([0.1, 0.3, 0.3, 0.2])
+    expect(await pathOf(page, 0)).toEqual([0.1, -0.3, 0.4, -0.1])
+    expect(await page.evaluate(async () => (await window.slidesApi.getAnimations(0)).length)).toBe(
+      2,
+    )
+  } finally {
+    await endDeck(app, dir)
+  }
+})

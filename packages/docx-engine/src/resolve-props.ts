@@ -7,7 +7,7 @@
  * rtl chain. The raw tri-state readers (extractParaFormat, styleDisplayOf)
  * stay where they are; this module only composes them.
  */
-import { attrsOf, findChild, nameOf, xmlParser, type XNode } from './xml-utils'
+import { attrsOf, escapeXmlAttr, findChild, nameOf, xmlParser, type XNode } from './xml-utils'
 import { autoColorOf, colorFrom, lineTwipsOf, onOffOf, stripHash } from './parse-xml-text'
 import {
   JC_ALIGN,
@@ -1037,6 +1037,23 @@ export function shadowCompare(
     if (JSON.stringify(o) !== JSON.stringify(e)) out.push({ key, old: o, eff: e })
   }
   return out
+}
+
+/** the spacing a paragraph that states none takes from its style chain and the document
+ *  defaults, as a header/footer paragraph read from its part carries it (0 is not stored) */
+export function unstatedParaSpacing(
+  styleId: string | null | undefined,
+  ctx: ResolveCtx,
+): Pick<ParaFormat, 'spaceBefore' | 'spaceAfter'> {
+  const pPr = styleId ? `<w:pPr><w:pStyle w:val="${escapeXmlAttr(styleId)}"/></w:pPr>` : ''
+  const { spaceBefore, spaceAfter } = effectiveParaFormat(
+    resolveParagraphPropsXml(pPr, ctx),
+    ctx.compat,
+  )
+  return {
+    ...(spaceBefore ? { spaceBefore } : {}),
+    ...(spaceAfter ? { spaceAfter } : {}),
+  }
 }
 
 /** ResolveCtx over a parsed document (tests, tools, renderer-side consumers) */

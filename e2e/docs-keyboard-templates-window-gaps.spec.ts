@@ -467,7 +467,9 @@ async function reduce(app: ElectronApplication, page: Page, quality: RegExp) {
 
 const shownPictures = (page: Page) =>
   page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLImageElement>('.doc-page img'))
+    Array.from(
+      document.querySelectorAll<HTMLImageElement>('.doc-page img:not(.ProseMirror-separator)'),
+    )
       .filter((img) => img.complete && img.naturalWidth > 1)
       .map((img) => `${img.naturalWidth}x${img.naturalHeight}`),
   )

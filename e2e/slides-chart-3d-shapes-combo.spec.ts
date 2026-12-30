@@ -272,7 +272,7 @@ for (const size of [
       expect(await clickMenu(app, ['Format', 'Format Object…'])).toBe(true)
       const pane = page.locator('.format-pane')
       await expect(pane).toBeVisible()
-      await pane.locator('.fp-subtabs button', { hasText: 'Size & Properties' }).click()
+      await pane.getByRole('tab', { name: 'Size & Properties' }).click()
       await expect(pane.getByText('Series Options')).toBeVisible()
       // only the picked series is listed, with PowerPoint's six shapes in its order
       await expect(pane.locator('[data-testid^="fp-column-shape-"]')).toHaveCount(1)
@@ -337,7 +337,7 @@ test('a flat column chart has no Series Options in the pane', async () => {
     expect(await clickMenu(app, ['Format', 'Format Object…'])).toBe(true)
     const pane = page.locator('.format-pane')
     await expect(pane).toBeVisible()
-    await pane.locator('.fp-subtabs button', { hasText: 'Size & Properties' }).click()
+    await pane.getByRole('tab', { name: 'Size & Properties' }).click()
     await expect(pane.locator('.fp-body')).toBeVisible()
     await expect(pane.getByText('Series Options')).toHaveCount(0)
   } finally {

@@ -6,9 +6,12 @@
  * SERPER_API_KEY, the Serply key reuses SERPLY_API_KEY, the SearchApi key reuses
  * SEARCHAPI_API_KEY, the Tavily key reuses TAVILY_API_KEY, Parallel uses PARALLEL_API_KEY, Exa
  * uses EXA_API_KEY, Firecrawl uses FIRECRAWL_API_KEY and Keenable uses KEENABLE_API_KEY.
+ * A selected Gen Search (a self-hosted index) is the only backend that runs: its queries never go
+ * to an internet search service, and image search returns nothing.
  * For Genspark auth see ./gsk.ts (GenOffice sign-in or explicit GSK_API_KEY).
  */
 
+import { normalizeBaseUrl } from '@genoffice/ai-provider'
 import {
   asRecord,
   isCopyrightHost,
@@ -21,6 +24,7 @@ import { parallelMcpSearch } from './parallel-mcp'
 
 export type { ImageSearchResult, WebSearchResult } from './shared'
 export * from './gsk'
+export * from './own-voice'
 export * from './genoffice-auth'
 export * from './media-tools'
 export * from './search-tools'
@@ -50,9 +54,20 @@ export interface SearchOptions {
   exaKey?: string
   firecrawlKey?: string
   keenableKey?: string
-  /** which backend to try first (default serper) */
+  /** base URL of a self-hosted Gen Search index; used only when prefer is 'gensearch' */
+  genSearchUrl?: string
+  genSearchKey?: string
+  /** which backend to try first (default serper); 'gensearch' runs alone, with no fallback */
   prefer?:
-    'serper' | 'serply' | 'searchapi' | 'tavily' | 'parallel' | 'exa' | 'firecrawl' | 'keenable'
+    | 'serper'
+    | 'serply'
+    | 'searchapi'
+    | 'tavily'
+    | 'parallel'
+    | 'exa'
+    | 'firecrawl'
+    | 'keenable'
+    | 'gensearch'
 }
 
 const SEARCH_BACKENDS = new Set([
@@ -64,6 +79,7 @@ const SEARCH_BACKENDS = new Set([
   'exa',
   'firecrawl',
   'keenable',
+  'gensearch',
 ] as const)
 
 function normalizeOptions(opts: boolean | SearchOptions | undefined): Required<SearchOptions> {
@@ -78,6 +94,8 @@ function normalizeOptions(opts: boolean | SearchOptions | undefined): Required<S
     exaKey: o.exaKey ?? EXA_KEY(),
     firecrawlKey: o.firecrawlKey ?? FIRECRAWL_KEY(),
     keenableKey: o.keenableKey ?? KEENABLE_KEY(),
+    genSearchUrl: o.genSearchUrl ?? '',
+    genSearchKey: o.genSearchKey ?? '',
     // `prefer` arrives from an ipc payload cast with `as`; an unknown id would make the
     // dispatch call a missing function.
     prefer:
@@ -473,6 +491,66 @@ async function keenableWebSearch(
   }
 }
 
+// The index ranks with an embedding pass and may rewrite the query with a local LLM first.
+const GEN_SEARCH_TIMEOUT_MS = 30000
+
+/**
+ * Gen Search API v1 (POST {base}/v1/search, optional bearer key). A result's url is the page's
+ * original address; the local copy behind local_ref is not readable from here.
+ */
+async function genSearchWebSearch(
+  baseUrl: string,
+  key: string,
+  query: string,
+  maxResults: number,
+): Promise<WebSearchResponse> {
+  if (!baseUrl.trim()) return { results: [], method: 'error', error: 'gensearch: no URL is set' }
+  let endpoint: string
+  try {
+    const url = new URL(normalizeBaseUrl(baseUrl, ''))
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/v1/search`
+    endpoint = url.toString()
+  } catch (err) {
+    return { results: [], method: 'error', error: `gensearch: ${(err as Error).message}` }
+  }
+  try {
+    return await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        },
+        body: JSON.stringify({ query, limit: maxResults }),
+        timeoutMs: GEN_SEARCH_TIMEOUT_MS,
+      },
+      async (resp) => {
+        if (!resp.ok) {
+          return { results: [], method: 'error', error: `gensearch: HTTP ${resp.status}` }
+        }
+        const data = asRecord(await resp.json())
+        const raw: unknown[] = Array.isArray(data.results) ? data.results : []
+        const results: WebSearchResult[] = []
+        for (const item of raw) {
+          if (results.length >= maxResults) break
+          const o = asRecord(item)
+          const url = typeof o.url === 'string' ? o.url : ''
+          if (!/^https?:\/\//i.test(url)) continue
+          results.push({
+            title: typeof o.title === 'string' && o.title ? o.title : url,
+            url,
+            snippet: String(o.snippet ?? '').trim(),
+          })
+        }
+        return { results, method: 'gensearch' }
+      },
+    )
+  } catch (err) {
+    return { results: [], method: 'error', error: `gensearch: ${String(err)}` }
+  }
+}
+
 // ── Web search ──────────────────────────────────────────────────────
 
 /**
@@ -498,6 +576,7 @@ export async function webSearch(
 ): Promise<WebSearchResponse> {
   const o = normalizeOptions(options)
   const { query: q, max } = normalizeSearchArgs(query, maxResults, 6)
+  if (o.prefer === 'gensearch') return genSearchWebSearch(o.genSearchUrl, o.genSearchKey, q, max)
   // useGsk=false: the user turned Genspark cloud tools off or picked their own
   // search key — skip straight to the keyed/free backends
   if (o.useGsk && hasGskAuth()) {
@@ -558,6 +637,7 @@ export async function imageSearch(
 }> {
   const o = normalizeOptions(options)
   const { query: q, max } = normalizeSearchArgs(query, maxResults, 8)
+  if (o.prefer === 'gensearch') return { images: [], method: 'gensearch' }
   if (o.useGsk && hasGskAuth()) {
     try {
       const images = filterUsableImages(await gskImageSearch(q, max))

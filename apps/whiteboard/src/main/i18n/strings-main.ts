@@ -18,6 +18,7 @@ const strings = defineStrings({
       '这是 Visio 2003–2010 绘图（.vsd）。请在 Visio 中将其另存为 .vsdx，然后打开该文件。',
     errVisioInvalid: '此文件不是 Visio 绘图，或已损坏。',
     errVisioTooLarge: 'Visio 绘图过大，无法打开。',
+    errMindMapInvalid: '此文件不是白板能读取的思维导图，或文件过大。',
     recoveryFound: '发现自动恢复版本',
     recoveryFoundDetail: '上次会话有未保存的更改。要恢复自动保存的版本吗?',
     recoveryDiskNewer: '注意：此恢复副本保存后，磁盘上的文件又被修改过。恢复将替换这些较新的更改。',
@@ -41,6 +42,7 @@ const strings = defineStrings({
       'This is a Visio 2003–2010 drawing (.vsd). Open it in Visio, save it as .vsdx, then open that file.',
     errVisioInvalid: 'This file is not a Visio drawing, or it is damaged.',
     errVisioTooLarge: 'The Visio drawing is too large to open.',
+    errMindMapInvalid: 'This file is not a mind map the whiteboard reads, or it is too large.',
     recoveryFound: 'Recovered version found',
     recoveryFoundDetail:
       'There are unsaved changes from your last session. Restore the autosaved version?',
@@ -67,6 +69,8 @@ const strings = defineStrings({
       'これは Visio 2003–2010 の図面 (.vsd) です。Visio で .vsdx として保存し、そのファイルを開いてください。',
     errVisioInvalid: 'このファイルは Visio 図面ではないか、破損しています。',
     errVisioTooLarge: 'Visio 図面が大きすぎて開けません。',
+    errMindMapInvalid:
+      'このファイルはホワイトボードで読み込めるマインドマップではないか、大きすぎます。',
     recoveryFound: '自動回復バージョンがあります',
     recoveryFoundDetail: '前回のセッションに未保存の変更があります。自動保存版を復元しますか?',
     recoveryDiskNewer:
@@ -92,6 +96,7 @@ const strings = defineStrings({
       'Visio 2003–2010 드로잉(.vsd)입니다. Visio에서 .vsdx로 저장한 다음 그 파일을 여세요.',
     errVisioInvalid: '이 파일은 Visio 드로잉이 아니거나 손상되었습니다.',
     errVisioTooLarge: 'Visio 드로잉이 너무 커서 열 수 없습니다.',
+    errMindMapInvalid: '이 파일은 화이트보드에서 읽을 수 있는 마인드맵이 아니거나 너무 큽니다.',
     recoveryFound: '자동 복구 버전 발견',
     recoveryFoundDetail:
       '마지막 세션에 저장되지 않은 변경 내용이 있습니다. 자동 저장 버전을 복원할까요?',
@@ -118,6 +123,8 @@ const strings = defineStrings({
       'Ce fichier est un dessin Visio 2003–2010 (.vsd). Ouvrez-le dans Visio, enregistrez-le au format .vsdx, puis ouvrez ce fichier.',
     errVisioInvalid: "Ce fichier n'est pas un dessin Visio ou il est endommagé.",
     errVisioTooLarge: 'Le dessin Visio est trop volumineux pour être ouvert.',
+    errMindMapInvalid:
+      "Ce fichier n'est pas une carte mentale lisible par le tableau blanc, ou il est trop volumineux.",
     recoveryFound: 'Version récupérée trouvée',
     recoveryFoundDetail:
       'Des modifications non enregistrées existent. Restaurer la version auto-enregistrée ?',
@@ -144,6 +151,8 @@ const strings = defineStrings({
       'Dies ist eine Visio 2003–2010-Zeichnung (.vsd). Öffnen Sie sie in Visio, speichern Sie sie als .vsdx und öffnen Sie dann diese Datei.',
     errVisioInvalid: 'Diese Datei ist keine Visio-Zeichnung oder sie ist beschädigt.',
     errVisioTooLarge: 'Die Visio-Zeichnung ist zu groß zum Öffnen.',
+    errMindMapInvalid:
+      'Diese Datei ist keine Mindmap, die das Whiteboard lesen kann, oder sie ist zu groß.',
     recoveryFound: 'Wiederhergestellte Version gefunden',
     recoveryFoundDetail:
       'Es gibt ungespeicherte Änderungen. Automatisch gespeicherte Version wiederherstellen?',
@@ -169,6 +178,8 @@ const strings = defineStrings({
       'Este archivo es un dibujo de Visio 2003–2010 (.vsd). Ábralo en Visio, guárdelo como .vsdx y abra ese archivo.',
     errVisioInvalid: 'Este archivo no es un dibujo de Visio o está dañado.',
     errVisioTooLarge: 'El dibujo de Visio es demasiado grande para abrirlo.',
+    errMindMapInvalid:
+      'Este archivo no es un mapa mental que la pizarra pueda leer, o es demasiado grande.',
     recoveryFound: 'Se encontró una versión recuperada',
     recoveryFoundDetail:
       'Hay cambios sin guardar de la última sesión. ¿Restaurar la versión autoguardada?',
@@ -194,6 +205,7 @@ const strings = defineStrings({
       'ไฟล์นี้เป็นภาพวาด Visio 2003–2010 (.vsd) โปรดเปิดใน Visio บันทึกเป็น .vsdx แล้วเปิดไฟล์นั้น',
     errVisioInvalid: 'ไฟล์นี้ไม่ใช่ภาพวาด Visio หรือไฟล์เสียหาย',
     errVisioTooLarge: 'ภาพวาด Visio มีขนาดใหญ่เกินกว่าจะเปิดได้',
+    errMindMapInvalid: 'ไฟล์นี้ไม่ใช่แผนผังความคิดที่ไวท์บอร์ดอ่านได้ หรือมีขนาดใหญ่เกินไป',
     recoveryFound: 'พบเวอร์ชันกู้คืนอัตโนมัติ',
     recoveryFoundDetail: 'มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึกจากครั้งก่อน ต้องการกู้คืนหรือไม่?',
     recoveryDiskNewer:
@@ -219,6 +231,8 @@ const strings = defineStrings({
       'Ini adalah gambar Visio 2003–2010 (.vsd). Buka di Visio, simpan sebagai .vsdx, lalu buka file tersebut.',
     errVisioInvalid: 'File ini bukan gambar Visio, atau file rusak.',
     errVisioTooLarge: 'Gambar Visio terlalu besar untuk dibuka.',
+    errMindMapInvalid:
+      'File ini bukan peta pikiran yang dapat dibaca papan tulis, atau terlalu besar.',
     recoveryFound: 'Versi pemulihan ditemukan',
     recoveryFoundDetail:
       'Ada perubahan yang belum disimpan dari sesi terakhir. Pulihkan versi tersimpan otomatis?',
@@ -245,6 +259,8 @@ const strings = defineStrings({
       'Это документ Visio 2003–2010 (.vsd). Откройте его в Visio, сохраните как .vsdx и откройте этот файл.',
     errVisioInvalid: 'Этот файл не является документом Visio или повреждён.',
     errVisioTooLarge: 'Документ Visio слишком велик, чтобы его открыть.',
+    errMindMapInvalid:
+      'Этот файл не является интеллект-картой, которую может прочитать доска, или он слишком велик.',
     recoveryFound: 'Найдена восстановленная версия',
     recoveryFoundDetail:
       'Есть несохранённые изменения из прошлого сеанса. Восстановить автосохранённую версию?',
@@ -270,6 +286,7 @@ const strings = defineStrings({
       'هذا رسم Visio 2003–2010 ‏(.vsd). افتحه في Visio واحفظه بتنسيق ‎.vsdx ثم افتح ذلك الملف.',
     errVisioInvalid: 'هذا الملف ليس رسم Visio أو أنه تالف.',
     errVisioTooLarge: 'رسم Visio كبير جدًا ولا يمكن فتحه.',
+    errMindMapInvalid: 'هذا الملف ليس خريطة ذهنية يمكن للسبورة قراءتها، أو أنه كبير جدًا.',
     recoveryFound: 'تم العثور على نسخة مستردة',
     recoveryFoundDetail:
       'توجد تغييرات غير محفوظة من الجلسة الأخيرة. هل تريد استعادة النسخة المحفوظة تلقائيًا؟',
@@ -296,6 +313,8 @@ const strings = defineStrings({
       'Este arquivo é um desenho do Visio 2003–2010 (.vsd). Abra-o no Visio, salve-o como .vsdx e abra esse arquivo.',
     errVisioInvalid: 'Este arquivo não é um desenho do Visio ou está danificado.',
     errVisioTooLarge: 'O desenho do Visio é grande demais para ser aberto.',
+    errMindMapInvalid:
+      'Este arquivo não é um mapa mental que o quadro branco consiga ler, ou é grande demais.',
     recoveryFound: 'Versão recuperada encontrada',
     recoveryFoundDetail:
       'Há alterações não salvas da sua última sessão. Restaurar a versão salva automaticamente?',
@@ -322,6 +341,8 @@ const strings = defineStrings({
       'Questo file è un disegno di Visio 2003–2010 (.vsd). Aprilo in Visio, salvalo come .vsdx e apri quel file.',
     errVisioInvalid: 'Questo file non è un disegno di Visio oppure è danneggiato.',
     errVisioTooLarge: 'Il disegno di Visio è troppo grande per essere aperto.',
+    errMindMapInvalid:
+      'Questo file non è una mappa mentale leggibile dalla lavagna, oppure è troppo grande.',
     recoveryFound: 'Trovata versione recuperata',
     recoveryFoundDetail:
       "Ci sono modifiche non salvate dall'ultima sessione. Ripristinare la versione salvata automaticamente?",
@@ -348,6 +369,8 @@ const strings = defineStrings({
       'To jest rysunek programu Visio 2003–2010 (.vsd). Otwórz go w programie Visio, zapisz jako .vsdx, a następnie otwórz ten plik.',
     errVisioInvalid: 'Ten plik nie jest rysunkiem programu Visio lub jest uszkodzony.',
     errVisioTooLarge: 'Rysunek programu Visio jest zbyt duży, aby go otworzyć.',
+    errMindMapInvalid:
+      'Ten plik nie jest mapą myśli, którą tablica potrafi odczytać, albo jest za duży.',
     recoveryFound: 'Znaleziono odzyskaną wersję',
     recoveryFoundDetail:
       'Istnieją niezapisane zmiany z ostatniej sesji. Przywrócić wersję zapisaną automatycznie?',
@@ -374,6 +397,8 @@ const strings = defineStrings({
       'Toto je výkres Visia 2003–2010 (.vsd). Otevřete jej ve Visiu, uložte jako .vsdx a potom otevřete tento soubor.',
     errVisioInvalid: 'Tento soubor není výkres Visia nebo je poškozený.',
     errVisioTooLarge: 'Výkres Visia je příliš velký a nelze jej otevřít.',
+    errMindMapInvalid:
+      'Tento soubor není myšlenková mapa, kterou tabule umí načíst, nebo je příliš velký.',
     recoveryFound: 'Nalezena obnovená verze',
     recoveryFoundDetail:
       'Z poslední relace existují neuložené změny. Obnovit automaticky uloženou verzi?',
@@ -400,6 +425,8 @@ const strings = defineStrings({
       'Dit is een Visio 2003–2010-tekening (.vsd). Open het bestand in Visio, sla het op als .vsdx en open dat bestand.',
     errVisioInvalid: 'Dit bestand is geen Visio-tekening of het is beschadigd.',
     errVisioTooLarge: 'De Visio-tekening is te groot om te openen.',
+    errMindMapInvalid:
+      'Dit bestand is geen mindmap die het whiteboard kan lezen, of het is te groot.',
     recoveryFound: 'Herstelde versie gevonden',
     recoveryFoundDetail:
       'Er zijn niet-opgeslagen wijzigingen van uw laatste sessie. De automatisch opgeslagen versie herstellen?',
@@ -426,6 +453,8 @@ const strings = defineStrings({
       'Ini ialah lukisan Visio 2003–2010 (.vsd). Buka dalam Visio, simpan sebagai .vsdx, kemudian buka fail itu.',
     errVisioInvalid: 'Fail ini bukan lukisan Visio, atau fail telah rosak.',
     errVisioTooLarge: 'Lukisan Visio terlalu besar untuk dibuka.',
+    errMindMapInvalid:
+      'Fail ini bukan peta minda yang boleh dibaca oleh papan putih, atau terlalu besar.',
     recoveryFound: 'Versi pulihan ditemui',
     recoveryFoundDetail:
       'Terdapat perubahan yang belum disimpan daripada sesi terakhir anda. Pulihkan versi yang disimpan secara automatik?',
@@ -451,6 +480,7 @@ const strings = defineStrings({
       'זהו שרטוט Visio 2003–2010 ‏(.vsd). פתחו אותו ב-Visio, שמרו אותו כ-‎.vsdx ואז פתחו את הקובץ הזה.',
     errVisioInvalid: 'הקובץ אינו שרטוט Visio או שהוא פגום.',
     errVisioTooLarge: 'שרטוט ה-Visio גדול מדי לפתיחה.',
+    errMindMapInvalid: 'קובץ זה אינו מפת חשיבה שהלוח יכול לקרוא, או שהוא גדול מדי.',
     recoveryFound: 'נמצאה גרסה משוחזרת',
     recoveryFoundDetail: 'קיימים שינויים שלא נשמרו מהפעלה הקודמת. לשחזר את הגרסה שנשמרה אוטומטית?',
     recoveryDiskNewer:
@@ -476,6 +506,8 @@ const strings = defineStrings({
       'यह Visio 2003–2010 ड्रॉइंग (.vsd) है। इसे Visio में खोलें, .vsdx के रूप में सहेजें, फिर वह फ़ाइल खोलें।',
     errVisioInvalid: 'यह फ़ाइल Visio ड्रॉइंग नहीं है, या क्षतिग्रस्त है।',
     errVisioTooLarge: 'Visio ड्रॉइंग खोलने के लिए बहुत बड़ी है।',
+    errMindMapInvalid:
+      'यह फ़ाइल ऐसा माइंड मैप नहीं है जिसे व्हाइटबोर्ड पढ़ सके, या यह बहुत बड़ी है।',
     recoveryFound: 'पुनर्प्राप्त संस्करण मिला',
     recoveryFoundDetail:
       'आपके पिछले सत्र से सहेजे नहीं गए परिवर्तन हैं। स्वतः सहेजा गया संस्करण पुनर्स्थापित करें?',
@@ -501,6 +533,7 @@ const strings = defineStrings({
       '這是 Visio 2003–2010 繪圖（.vsd）。請在 Visio 中將其另存為 .vsdx，然後開啟該檔案。',
     errVisioInvalid: '此檔案不是 Visio 繪圖，或已損毀。',
     errVisioTooLarge: 'Visio 繪圖過大，無法開啟。',
+    errMindMapInvalid: '此檔案不是白板可讀取的心智圖，或檔案過大。',
     recoveryFound: '發現自動復原版本',
     recoveryFoundDetail: '上次工作階段有未儲存的變更。要復原自動儲存的版本嗎?',
     recoveryDiskNewer: '注意：此復原副本儲存後，磁碟上的檔案又被修改過。復原將取代這些較新的變更。',
@@ -525,6 +558,7 @@ const strings = defineStrings({
       'Đây là bản vẽ Visio 2003–2010 (.vsd). Hãy mở trong Visio, lưu thành .vsdx rồi mở tệp đó.',
     errVisioInvalid: 'Tệp này không phải bản vẽ Visio hoặc đã bị hỏng.',
     errVisioTooLarge: 'Bản vẽ Visio quá lớn nên không thể mở.',
+    errMindMapInvalid: 'Tệp này không phải sơ đồ tư duy mà bảng trắng đọc được, hoặc quá lớn.',
     recoveryFound: 'Tìm thấy phiên bản khôi phục',
     recoveryFoundDetail:
       'Có những thay đổi chưa được lưu từ phiên làm việc trước của bạn. Khôi phục phiên bản đã lưu tự động?',
@@ -551,6 +585,8 @@ const strings = defineStrings({
       'Bu bir Visio 2003–2010 çizimi (.vsd). Visio’da açıp .vsdx olarak kaydedin, ardından o dosyayı açın.',
     errVisioInvalid: 'Bu dosya bir Visio çizimi değil veya bozuk.',
     errVisioTooLarge: 'Visio çizimi açılamayacak kadar büyük.',
+    errMindMapInvalid:
+      'Bu dosya beyaz tahtanın okuyabildiği bir zihin haritası değil ya da çok büyük.',
     recoveryFound: 'Kurtarılan sürüm bulundu',
     recoveryFoundDetail:
       'Son oturumunuzdan kaydedilmemiş değişiklikler var. Otomatik kaydedilen sürüm geri yüklensin mi?',
@@ -577,6 +613,7 @@ const strings = defineStrings({
       'Ez egy Visio 2003–2010 rajz (.vsd). Nyissa meg a Visióban, mentse .vsdx formátumban, majd nyissa meg azt a fájlt.',
     errVisioInvalid: 'Ez a fájl nem Visio-rajz, vagy sérült.',
     errVisioTooLarge: 'A Visio-rajz túl nagy a megnyitáshoz.',
+    errMindMapInvalid: 'Ez a fájl nem a tábla által olvasható gondolattérkép, vagy túl nagy.',
     recoveryFound: 'Helyreállított verzió található',
     recoveryFoundDetail:
       'Nem mentett módosítások vannak az előző munkamenetből. Visszaállítod az automatikusan mentett verziót?',

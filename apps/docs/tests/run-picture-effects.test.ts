@@ -15,7 +15,7 @@ import {
   pmDocToSavePlan,
   type PmNode,
 } from '../src/renderer/editor/convert'
-import { editorExtensions, pictureIntoLine } from '../src/renderer/editor/extensions'
+import { editorExtensions } from '../src/renderer/editor/extensions'
 import { makeGapHfEl, type HfStripGeom } from '../src/renderer/editor/hf-dom'
 import {
   pictureFilterCss,
@@ -244,25 +244,46 @@ describe('a recolored picture in a line drawn outside the editor', () => {
   })
 })
 
-describe('a recolored picture paragraph moved into a line of text', () => {
+describe('a recolored picture alone in its paragraph moved into a line of text', () => {
   it('keeps its recolor and its fill placement on the page', async () => {
-    const source = await buildDocx({
-      bodyXml: `<w:p><w:r><w:t>Line</w:t></w:r></w:p><w:p><w:r>${picture(LUM, FILL)}</w:r></w:p>`,
-      withImage: true,
-    })
-    const parsed = await parseDocx(source)
-    const editor = new Editor({
-      element: document.createElement('div'),
-      extensions: editorExtensions,
-      content: blocksToPmDoc(parsed.blocks) as never,
-    })
-    let at = -1
-    editor.state.doc.forEach((node, pos) => {
-      if (node.type.name === 'docProtected') at = pos
-    })
-    const block = editor.state.doc.nodeAt(at)!
-    expect(block.attrs.imageEffects).toEqual(EFFECTS)
-    editor.view.dispatch(pictureIntoLine(editor.view, at, block, 2))
+    const { editor, pos } = await open(
+      `<w:p><w:r><w:t>Line</w:t></w:r></w:p><w:p><w:r>${picture(LUM, FILL)}</w:r></w:p>`,
+    )
+    const alone = editor.state.doc.nodeAt(pos)!
+    expect(editor.state.doc.child(1).childCount).toBe(1)
+    expect(alone.attrs.effects).toEqual(EFFECTS)
+    expect(alone.attrs.fillRect).toEqual(FILL_RECT)
+    const before = styleOf(editor.view.dom.querySelector('img.doc-inline-img')!)
+    expect(before).toContain(pictureFilterCss(EFFECTS))
+    expect(before).toContain(FILL_BOX)
+
+    // jsdom has no hit testing: the drop is between "Li" and "ne"
+    ;(document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint ??= () => null
+    ;(document as { elementsFromPoint?: unknown }).elementsFromPoint ??= () => []
+    const img = (editor.view.nodeDOM(pos) as HTMLElement).querySelector('img')!
+    img.getBoundingClientRect = () => new DOMRect(200, 100, 100, 100)
+    editor.view.posAtCoords = () => ({ pos: 3, inside: -1 })
+    editor.view.coordsAtPos = () => ({ left: 160, right: 160, top: 40, bottom: 56 })
+    img.dispatchEvent(
+      new MouseEvent('mousedown', {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: 250,
+        clientY: 150,
+      }),
+    )
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 160, clientY: 48 }))
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 160, clientY: 48 }))
+
+    const line = editor.state.doc.child(0)
+    expect(line.content.content.map((n) => n.text ?? n.type.name)).toEqual([
+      'Li',
+      'docInlineImage',
+      'ne',
+    ])
+    expect(line.child(1).eq(alone)).toBe(true)
+    expect(editor.state.doc.child(1).content.size).toBe(0)
     const style = styleOf(editor.view.dom.querySelector('img.doc-inline-img')!)
     expect(style).toContain(pictureFilterCss(EFFECTS))
     expect(style).toContain(FILL_BOX)

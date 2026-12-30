@@ -281,7 +281,7 @@ test("Shape Effects lists PowerPoint's seven categories; Bevel, 3-D Rotation and
     await page
       .locator('.rb-fx-items button', { hasText: /^3-D Rotation Options\u2026$/ })
       .click(pick)
-    await expect(page.locator('.fp-subtab.active')).toHaveText('Effects', pick)
+    await expect(page.locator('.fp-subtab.active')).toHaveAttribute('aria-label', 'Effects', pick)
     await expect(page.locator('.fp-sec', { hasText: '3-D Rotation' })).toBeVisible(pick)
   } finally {
     await finish(app, dir)
@@ -656,7 +656,7 @@ test('right-clicking in text being edited offers Format Text Effects, which open
     await items.nth(at).click(pick)
 
     await expect(page.locator('.fp-tab.active')).toHaveText('Text Options', pick)
-    await expect(page.locator('.fp-subtab.active')).toHaveText('Effects', pick)
+    await expect(page.locator('.fp-subtab.active')).toHaveAttribute('aria-label', 'Effects', pick)
     const shadow = page.locator('.fp-prow', { hasText: 'Presets' }).first()
     await shadow.locator('button').first().click(pick)
     await page.getByRole('option', { name: 'Offset: Bottom', exact: true }).click(pick)

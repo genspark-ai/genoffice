@@ -5,7 +5,7 @@ import { Editor } from '@tiptap/core'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { parseDocx, saveDocx, type NumberingDef, type StyleInfo } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
-import { blocksToPmDoc } from '../src/renderer/editor/convert'
+import { blocksToPmDoc, pmDocToSavePlan } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   substituteBullet,
@@ -1295,5 +1295,198 @@ describe('list marker decorations', () => {
     expect(style).toContain('--li-marker-weight: bold')
     expect(style).toContain('--li-marker-style: italic')
     destroy()
+  })
+
+  describe('a numbering level without w:ind', () => {
+    const DECIMAL = '<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>'
+    const NO_SUFFIX = '<w:suff w:val="nothing"/>'
+    const item = (pPr = '') =>
+      `<w:p><w:pPr>${pPr}<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>` +
+      '<w:r><w:t>item</w:t></w:r></w:p>'
+    const styleOf = (id: string, display: StyleInfo['display'], isDefault = false): StyleInfo => ({
+      styleId: id,
+      name: id,
+      type: 'paragraph',
+      ...(isDefault ? { isDefault } : {}),
+      display,
+    })
+
+    async function open(lvlXml: string, bodyXml: string, styles?: StyleInfo[]) {
+      const source = await buildDocx({ bodyXml, numberingXml: numberingXml(lvlXml) })
+      const parsed = await parseDocx(source)
+      const editor = new Editor({
+        element: document.createElement('div'),
+        extensions: editorExtensions,
+      })
+      if (styles) editor.storage.listNumbering.styles = new Map(styles.map((x) => [x.styleId, x]))
+      editor.storage.listNumbering.defs = parsed.numbering
+      editor.commands.setContent(blocksToPmDoc(parsed.blocks) as never)
+      const items = () => Array.from(editor.view.dom.querySelectorAll<HTMLElement>('.doc-li'))
+      return { editor, parsed, source, items, style: () => items()[0].getAttribute('style') ?? '' }
+    }
+
+    it('adds no indent: the number sits at the margin and its tab runs to the next default stop', async () => {
+      const { editor, style } = await open(DECIMAL, item())
+      expect(style()).toContain('--li-left: 0pt')
+      expect(style()).toContain('--li-hang: 0pt')
+      // "1." is 240 twips wide -> the 720 stop
+      expect(style()).toContain('--li-tab: 36pt')
+      expect(style()).not.toContain('text-indent')
+      editor.destroy()
+    })
+
+    it('the tab lands on the level tab stop when it has one', async () => {
+      const { editor, style } = await open(
+        DECIMAL + '<w:pPr><w:tabs><w:tab w:val="left" w:pos="312"/></w:tabs></w:pPr>',
+        item(),
+      )
+      expect(style()).toContain('--li-left: 0pt')
+      expect(style()).toContain('--li-tab: 15.6pt')
+      editor.destroy()
+    })
+
+    it("keeps the paragraph's first-line indent for the number, wrapped lines at the margin", async () => {
+      for (const suff of ['nothing', 'space'] as const) {
+        const { editor, items, style } = await open(
+          DECIMAL + `<w:suff w:val="${suff}"/>`,
+          item('<w:ind w:firstLine="480"/>'),
+        )
+        expect(items()[0].getAttribute('data-suff')).toBe(suff)
+        expect(style()).toContain('--li-left: 0pt')
+        expect(style()).toContain('--li-hang: 0pt')
+        expect(style()).toContain('text-indent: 24pt')
+        expect(style()).not.toContain('--li-tab')
+        editor.destroy()
+      }
+    })
+
+    it("the paragraph's own left and hanging indents apply as on any numbered paragraph", async () => {
+      const { editor, style } = await open(DECIMAL, item('<w:ind w:left="720" w:hanging="360"/>'))
+      expect(style()).toContain('--li-left: 36pt')
+      expect(style()).toContain('--li-hang: 18pt')
+      expect(style()).not.toContain('--li-left: 0pt')
+      expect(style()).not.toContain('--li-tab')
+      editor.destroy()
+    })
+
+    it("takes the paragraph style's indents: none on a heading, left and hanging where the style has them", async () => {
+      const styles = [
+        styleOf('Normal', {}, true),
+        styleOf('Heading2', {}),
+        styleOf('Hang', { indentLeftTwips: 420, indentFirstLineTwips: -420 }),
+        styleOf('Out', { indentLeftTwips: -200 }),
+      ]
+      const { editor, items } = await open(
+        DECIMAL + NO_SUFFIX,
+        item('<w:pStyle w:val="Heading2"/>') +
+          item('<w:pStyle w:val="Hang"/>') +
+          item('<w:pStyle w:val="Out"/>'),
+        styles,
+      )
+      const [heading, hang, out] = items().map((el) => el.getAttribute('style') ?? '')
+      expect(heading).toContain('--li-left: 0pt')
+      expect(heading).toContain('--li-hang: 0pt')
+      expect(hang).toContain('--li-left: 21pt')
+      expect(hang).toContain('--li-hang: 21pt')
+      expect(out).toContain('margin-inline-start: -10pt')
+      expect(out).toContain('--li-left: 0pt')
+      editor.destroy()
+    })
+
+    it('in a table cell the number is not clipped and takes no indent either', async () => {
+      const { editor, items, style } = await open(
+        DECIMAL,
+        '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>' +
+          `<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>${item()}</w:tc></w:tr></w:tbl>`,
+      )
+      expect(style()).toContain('--li-left: 0pt')
+      expect(style()).toContain('--li-hang: 0pt')
+      expect(items()[0].hasAttribute('data-marker-clip')).toBe(false)
+      editor.destroy()
+    })
+
+    it('Enter numbers the next paragraph, Backspace leaves a plain paragraph, and a save keeps w:numPr and w:ind', async () => {
+      const { editor, parsed, source, items } = await open(
+        DECIMAL + NO_SUFFIX,
+        item('<w:ind w:firstLine="480"/>'),
+      )
+      const originals = parsed.blocks
+        .filter((block) => !block.hidden && block.docxIndex !== null)
+        .map((block) => ({ kind: 'original' as const, docxIndex: block.docxIndex! }))
+      expect(await saveDocx(parsed, originals)).toEqual(source)
+
+      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1)
+      const press = (key: string) =>
+        editor.view.someProp('handleKeyDown', (f) =>
+          f(editor.view, new KeyboardEvent('keydown', { key, bubbles: true })),
+        )
+      expect(press('Enter')).toBe(true)
+      expect(items().map((el) => el.getAttribute('data-marker'))).toEqual(['1.', '2.'])
+      expect(items()[0].textContent).toBe('item')
+      editor.commands.insertContent('next')
+
+      const plan = pmDocToSavePlan(editor.getJSON() as never, parsed.blocks)
+      const reparsed = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      const saved = reparsed.blocks.filter((b) => b.list)
+      expect(saved.map((b) => b.list)).toEqual([
+        { kind: 'ordered', numId: '1', ilvl: 0 },
+        { kind: 'ordered', numId: '1', ilvl: 0 },
+      ])
+      expect(saved.map((b) => b.format?.indentFirstLine)).toEqual([480, 480])
+      expect(saved.map((b) => b.format?.indentLeft ?? null)).toEqual([null, null])
+      expect(reparsed.numbering.get('1')?.levels[0]).not.toHaveProperty('indentLeft')
+
+      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + 1)
+      expect(press('Backspace')).toBe(true)
+      const second = editor.state.doc.child(1)
+      expect(second.type.name).toBe('docParagraph')
+      expect(second.attrs.indentLeft).toBeNull()
+      editor.destroy()
+    })
+
+    it("a numbered text box anchor takes the style's left indent like any item, and keeps it out of its boxes", async () => {
+      const host =
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+        '<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="s1" type="#_x0000_t202" ' +
+        'style="position:absolute;margin-left:300pt;margin-top:1pt;width:77pt;height:15pt">' +
+        '<v:textbox><w:txbxContent><w:p><w:r><w:t>box</w:t></w:r></w:p></w:txbxContent></v:textbox>' +
+        '</v:shape></w:pict></w:r><w:r><w:t>host</w:t></w:r></w:p>'
+      const { editor } = await open(DECIMAL, host + item(), [
+        styleOf('Normal', { indentLeftTwips: 400 }, true),
+      ])
+      const wrapper = editor.view.dom.querySelector<HTMLElement>('[data-stray-marker]')!
+      const li = editor.view.dom.querySelector<HTMLElement>('.doc-li')!
+      // "1." (240 twips) from 400 -> the 720 stop, on the anchor line as on the item
+      for (const el of [wrapper, li]) {
+        expect(el.style.getPropertyValue('--li-left')).toBe('20pt')
+        expect(el.style.getPropertyValue('--li-tab')).toBe('16pt')
+      }
+      expect(wrapper.querySelector('.doc-li-stray')?.parentElement).toBe(wrapper)
+      expect(wrapper.querySelector('.doc-textbox')?.closest('.doc-li-stray')).toBeNull()
+
+      const css = readFileSync(
+        join(dirname(fileURLToPath(import.meta.url)), '../src/renderer/styles.css'),
+        'utf8',
+      )
+      const reset = /\.doc-page \[data-stray-marker\] > :not\(\.doc-li-stray\) \{([^}]*)\}/.exec(
+        css,
+      )!
+      expect(reset[1]).toContain('text-indent: 0;')
+      for (const name of ['hang', 'tab', 'marker-font', 'marker-size', 'marker-lh', 'marker-va'])
+        expect(reset[1]).toContain(`--li-${name}: initial;`)
+      expect(reset[1]).toContain('--li-marker-color: initial;')
+      editor.destroy()
+    })
+
+    it('a level with the usual 720/360 indents renders as before', async () => {
+      const { editor, style } = await open(
+        DECIMAL + '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>',
+        item(),
+      )
+      expect(style()).toBe(
+        'direction: ltr; --doc-line-factor: var(--doc-line-factor-latin,1.2); --li-left: 36pt; --li-marker-size: 10pt; --li-hang: 18pt;',
+      )
+      editor.destroy()
+    })
   })
 })

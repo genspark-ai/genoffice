@@ -4,11 +4,12 @@ import { useI18n, type TFunc } from '../locale'
 import { voiceUiStrings } from './i18n/strings-voice-ui'
 import { shortcutLabel } from '../../../shared/voice-prefs'
 import { VoiceModelsSettings } from './VoiceModelsSettings'
+import { VoiceOwnVoiceSettings } from './VoiceOwnVoiceSettings'
 import { VoicePrefsSettings } from './VoicePrefsSettings'
 import './shell-entry.css'
 
-// Experimental voice control, as the shell window sees it: a switch in
-// Settings and, while it is on, a microphone button in the tab bar.
+// Voice, as the shell window sees it: the Settings page (the user's own voice, then voice
+// control) and, while voice control is on, a microphone button in the tab bar.
 
 const api = (): VoiceShellApi | undefined =>
   (window as unknown as { genofficeVoiceShell?: VoiceShellApi }).genofficeVoiceShell
@@ -31,18 +32,25 @@ function useVoiceEnabled(): [boolean, (on: boolean) => void] {
   return [enabled, (on) => void api()?.setEnabled(on).then(setEnabled)]
 }
 
-export function VoiceSettingsSection({ t }: { t: TFunc }) {
+export function VoiceSettingsSection({
+  t,
+  languages,
+}: {
+  t: TFunc
+  /** the app's languages by their own names: the passage for the user's own voice is read in one */
+  languages: ReadonlyArray<{ value: string; label: string }>
+}) {
   const [enabled, setEnabled] = useVoiceEnabled()
   if (!api()) return null
   return (
     <>
-      <h4 className="set-pane-subtitle">{t('setGrpExperimental')}</h4>
+      <VoiceOwnVoiceSettings api={api()!} languages={languages} />
+      <div className="set-pane-subhead set-voice-models-head">
+        <h4 className="set-pane-subtitle">{t('setVoiceControl')}</h4>
+      </div>
       <div className="set-field">
         <div className="set-field-text">
-          <div className="set-field-stack">
-            <div className="set-field-label">{t('setVoiceControl')}</div>
-            <div className="set-field-desc">{t('setVoiceControlDesc')}</div>
-          </div>
+          <div className="set-field-desc">{t('setVoiceControlDesc')}</div>
         </div>
         <button
           className="set-switch"

@@ -1,7 +1,7 @@
 import type { zh } from './zh'
 
 export const en = {
-  windowTitle: 'Voice control (experimental)',
+  windowTitle: 'Voice control',
   takeoverBadge: 'Voice control is operating · Esc to stop',
   takeoverPaused: 'Waiting while you use the mouse or keyboard · Esc to stop',
   micTurnOn: 'Turn microphone on',
@@ -15,11 +15,11 @@ export const en = {
   micOffState: 'Microphone off — click to start',
   noDocument: 'No document open',
   fastNotReady:
-    'The fast model is not set up. Sign in to Genspark, or fill it in under Settings \u203a General \u203a Voice control models.',
+    'The fast model is not set up. Sign in to Genspark, or fill it in under Settings \u203a Voice \u203a Voice control models.',
   asrNotReady:
-    'Speech recognition is not set up, so only typed commands work. Sign in to Genspark, or fill it in under Settings \u203a General \u203a Voice control models.',
+    'Speech recognition is not set up, so only typed commands work. Sign in to Genspark, or fill it in under Settings \u203a Voice \u203a Voice control models.',
   ttsNotReady:
-    'Spoken replies are not set up, so replies show as text only. Sign in to Genspark, or fill them in under Settings \u203a General \u203a Voice control models.',
+    'Spoken replies are not set up, so replies show as text only. Sign in to Genspark, or fill them in under Settings \u203a Voice \u203a Voice control models.',
   micDenied: 'Microphone access was denied.',
   micMissing: 'No microphone was found. Connect one, then try again.',
   micBusy: 'The microphone could not be opened. Another app may be using it.',
@@ -37,6 +37,7 @@ export const en = {
   send: 'Send',
   stop: 'Stop current task',
   clear: 'Clear conversation',
+  openSettings: 'Voice control settings',
   stopped: 'Stopped.',
   done: 'Done.',
   nothingDone: 'Nothing was changed. Try saying it another way.',
@@ -89,4 +90,34 @@ export const en = {
   notes: 'Keep in mind',
   notesHint:
     'Followed in every command: what to call you, the language to answer in, the apps you prefer. Say “remember…” to add a line by voice.',
+  ownVoice: 'My voice',
+  ownVoiceDesc:
+    'Record yourself reading the passage below, and Genspark makes a voice of your own from it, for spoken replies and slide narration.',
+  ownVoiceReady: 'Your voice is ready for spoken replies and slide narration.',
+  ownVoiceLost:
+    'Your voice is no longer available, so the default voice is used for now. Please record it again.',
+  ownVoiceSignIn: 'Sign in to Genspark to record a voice of your own.',
+  ownVoiceUse: 'Speak replies in my voice',
+  ownVoiceCurrent: 'Current voice',
+  ownVoiceListen: 'Listen',
+  ownVoiceStopListening: 'Stop',
+  ownVoiceReplace: 'Record again',
+  ownVoiceDelete: 'Delete',
+  ownVoiceReadThis: 'In a quiet place, read this aloud at your usual pace:',
+  ownVoiceScript:
+    'Hello everyone, it is very nice to meet you. I like reading and going for walks, and I enjoy having coffee and a chat with friends. The weather is lovely today, the sun is out, and there are more people on the street than yesterday. I have a meeting at three this afternoon, and after that I plan to buy some fruit and milk at the supermarket. I hope you have a wonderful day. See you next time.',
+  ownVoiceNew: 'Record a new voice',
+  ownVoiceCost: 'Use only your own voice. Making a voice uses Genspark credits.',
+  ownVoiceRecord: 'Start recording',
+  ownVoiceLanguage: 'Reading language',
+  ownVoiceRecording: 'Recording, {seconds} s',
+  ownVoiceStop: 'Stop recording',
+  ownVoiceSample: 'Recording ready',
+  ownVoiceMaking: 'Making your voice…',
+  ownVoiceAgain: 'Start over',
+  ownVoiceMake: 'Make my voice',
+  ownVoiceTooShort: 'The recording is too short. It needs at least 10 seconds.',
+  ownVoiceBadFile: 'This audio could not be read.',
+  ownVoiceNoPreview: 'The voice cannot be played right now. Please try again later.',
+  ownVoicePreviewText: 'Hello, this is my voice. Does it sound like me?',
 } satisfies Record<keyof typeof zh, string>

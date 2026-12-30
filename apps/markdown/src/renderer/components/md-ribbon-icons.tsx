@@ -130,7 +130,7 @@ const MD_GLYPHS = {
   // Tags: the "#" a tag is written with
   tags: {
     box: 16,
-    body: () => <path d="M6.5 2 5 14M11 2 9.5 14M2.5 5.5h11M2 10.5h11" />,
+    body: () => <path d="M6.5 1.5 5 14.5M11 1.5 9.5 14.5M1.5 5.5h13M1.5 10.5h13" />,
   },
   // Graph view: three notes joined, one of them in the accent blue
   graph: {
@@ -164,6 +164,19 @@ const MD_GLYPHS = {
         <rect x="6.5" y="9.5" width="6" height="3" rx="1.5" />
         <rect x="9.5" y="11.5" width="6" height="3" rx="1.5" />
       </g>
+    ),
+  },
+
+  // ---- menu rows (16) ----
+
+  // Open themes folder: a tabbed folder
+  themesFolder: {
+    box: 16,
+    body: () => (
+      <>
+        <path className="wd-f-paper" d="M1.5 13.5v-11h4.5l1.5 2h7v9z" />
+        <path d="M1.5 6.5h13" />
+      </>
     ),
   },
 } satisfies Record<string, Glyph>

@@ -13,6 +13,9 @@
     "./slides/prompts": "./src/slides/prompts.ts",
     "./slides/page-patch": "./src/slides/page-patch.ts",
     "./slides/deck-style": "./src/slides/deck-style.ts",
+    "./slides/narration-prompts": "./src/slides/narration-prompts.ts",
+    "./slides/film-prompts": "./src/slides/film-prompts.ts",
+    "./slides/video-questions": "./src/slides/video-questions.ts",
     "./slides/outline": "./src/slides/outline.ts",
     "./slides/font-resolve": "./src/slides/font-resolve.ts"
   },

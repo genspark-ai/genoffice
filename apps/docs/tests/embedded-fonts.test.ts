@@ -3,7 +3,11 @@ import type { EmbeddedFont } from '@genoffice/docx-engine'
 import { adoptEmbeddedFonts } from '../src/renderer/embedded-fonts'
 
 const setEmbeddedLineMetrics = vi.fn()
-vi.mock('../src/renderer/line-metrics', () => ({ noteEmbeddedFontsChanged: () => {} }))
+const setEmbeddedGlyphCoverage = vi.fn()
+vi.mock('../src/renderer/line-metrics', () => ({
+  noteEmbeddedFontsChanged: () => {},
+  setEmbeddedGlyphCoverage: (faces: unknown) => setEmbeddedGlyphCoverage(faces),
+}))
 vi.mock('../src/renderer/text-layout/font-rules', () => ({
   setEmbeddedLineMetrics: (faces: unknown) => setEmbeddedLineMetrics(faces),
 }))
@@ -67,6 +71,22 @@ describe('adoptEmbeddedFonts', () => {
       { styled: false, family: 'Serif', ...box },
       { styled: true, family: 'Serif', ascent: 1, descent: 0.3, lineGap: 0 },
     ])
+  })
+
+  it('hands over the glyph coverage of the faces that loaded', async () => {
+    vi.stubGlobal(
+      'FontFace',
+      class extends FakeFontFace {
+        load(): Promise<this> {
+          return this.family === 'Broken' ? Promise.reject(new Error('bad face')) : super.load()
+        }
+      },
+    )
+    const codePoints: Array<[number, number]> = [[0x2611, 0x2611]]
+    const p = adoptEmbeddedFonts([font('Broken', { codePoints }), font('Subset', { codePoints })])
+    FakeFontFace.gate['Subset']()
+    await p
+    expect(setEmbeddedGlyphCoverage).toHaveBeenLastCalledWith([font('Subset', { codePoints })])
   })
 
   it('drops a superseded adoption instead of leaking its faces', async () => {

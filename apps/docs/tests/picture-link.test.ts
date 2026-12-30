@@ -262,8 +262,41 @@ describe('a link on a picture text wraps around', () => {
 })
 
 describe('a link on a picture paragraph', () => {
-  it('links the picture of the file and keeps its size and alternative text', async () => {
+  it('links the picture alone in its paragraph as the character it is', async () => {
     const { editor, parsed } = await open(alone(inline()))
+    const before = pictureNode(editor)
+    expect(before.type.name).toBe('docInlineImage')
+    expect(editor.state.doc.child(0).childCount).toBe(1)
+    const target = picked(editor)
+    expect(target).toMatchObject({ inline: true, link: null })
+    setPictureLink(target, LINK)
+    expect(unlinked(pictureNode(editor).attrs)).toEqual(unlinked(before.attrs))
+    editor.commands.undo()
+    expect(pictureNode(editor).attrs).toEqual(before.attrs)
+    editor.commands.redo()
+
+    const out = await save(editor, parsed)
+    expect(out.xml).not.toContain('aidocs-hlink:')
+    expect(out.clickTarget).toBe('https://example.com/?a=1&b=2')
+    expect(out.block).toBeUndefined()
+    expect(out.image?.hyperlink).toEqual(LINK)
+    expect(out.image).toMatchObject({ widthPx: 100, heightPx: 50 })
+    for (const kept of ['descr="A logo"', '<a:srcRect l="10000" r="5000"/>', '<wp:inline '])
+      expect(out.xml).toContain(kept)
+    const again = editorOf(out.reparsed)
+    expect(picked(again.editor).link).toEqual(LINK)
+    setPictureLink(picked(again.editor), null)
+    const removed = await save(again.editor, out.reparsed)
+    expect(removed.xml).not.toContain('hlinkClick')
+    expect(removed.xml).toContain('descr="A logo"')
+    expect(removed.image).toMatchObject({ widthPx: 100, heightPx: 50 })
+    expect(removed.image?.hyperlink).toBeUndefined()
+    editor.destroy()
+    again.editor.destroy()
+  })
+
+  it('links the floating picture block of the file and keeps its size and alternative text', async () => {
+    const { editor, parsed } = await open(alone(anchored))
     const before = pictureNode(editor)
     expect(before.type.name).toBe('docProtected')
     const target = picked(editor)
@@ -279,16 +312,17 @@ describe('a link on a picture paragraph', () => {
     expect(out.clickTarget).toBe('https://example.com/?a=1&b=2')
     expect(out.block).toMatchObject({
       imageHlink: LINK,
-      imageAlt: 'A logo',
+      imageAlt: 'A photo',
       imageWidthPx: 100,
       imageHeightPx: 50,
+      imageWrap: before.attrs.imageWrap,
     })
     const again = editorOf(out.reparsed)
     expect(picked(again.editor).link).toEqual(LINK)
     setPictureLink(picked(again.editor), null)
     const removed = await save(again.editor, out.reparsed)
     expect(removed.xml).not.toContain('hlinkClick')
-    expect(removed.block).toMatchObject({ imageAlt: 'A logo', imageWidthPx: 100 })
+    expect(removed.block).toMatchObject({ imageAlt: 'A photo', imageWidthPx: 100 })
     expect(removed.block?.imageHlink).toBeUndefined()
     editor.destroy()
     again.editor.destroy()

@@ -11,6 +11,7 @@ import {
   type SaveBlock,
 } from '../src/index'
 import { TINY_PNG_BASE64, buildKitchenSinkDocx } from './helpers/build-docx'
+import { lonePictureOf } from './helpers/lone-picture'
 
 const GEN_CTX: GenerateContext = {
   headingStyleIds: new Map(),
@@ -93,8 +94,7 @@ describe('inserting new images', () => {
     expect(xml).toContain(`<wp:extent cx="${100 * 9525}" cy="${60 * 9525}"/>`)
     const reparsed = await parseDocx(saved)
     const last = reparsed.blocks.filter((b) => !b.hidden).at(-1)!
-    expect(last.type).toBe('image')
-    expect(last.imageDataUrl).toMatch(/^data:image\/png;base64,/)
+    expect(lonePictureOf(last)?.dataUrl).toMatch(/^data:image\/png;base64,/)
   })
 
   it('records in effectExtent what a turn adds to the sides Word lays out', async () => {
@@ -122,8 +122,7 @@ describe('inserting new images', () => {
     expect(xml).toContain('flipH="1"')
     const reparsed = await parseDocx(saved)
     const last = reparsed.blocks.filter((b) => !b.hidden).at(-1)!
-    expect(last.imageRotDeg).toBe(90)
-    expect(last.imageFlipH).toBe(true)
+    expect(lonePictureOf(last)).toMatchObject({ rotDeg: 90, flipH: true })
   })
 })
 

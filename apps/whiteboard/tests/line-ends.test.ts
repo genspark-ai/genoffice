@@ -100,16 +100,34 @@ describe('the ends of a line', () => {
     expect(lineEnds(to as ArrowShape)).toEqual({ start: 'hollowDiamond', end: 'none' })
   })
 
-  it('stops the line short of a hollow mark, and only of a hollow one', () => {
+  it('stops the line short of a hollow mark and of a cross, and of no other', () => {
     const tip = { x: 100, y: 0 }
     const from = { x: 0, y: 0 }
-    for (const kind of ['open', 'triangle', 'oval', 'diamond', 'one', 'onlyOne', 'many'] as const)
+    for (const kind of [
+      'open',
+      'triangle',
+      'oval',
+      'diamond',
+      'bar',
+      'one',
+      'onlyOne',
+      'many',
+    ] as const)
       expect(endMark(kind, tip, from, 10).inset).toBe(0)
     const hollow = endMark('hollowTriangle', tip, from, 10)
     expect(hollow.polygon?.hollow).toBe(true)
     // the line ends on the head's back edge
     expect(hollow.polygon!.points[1].x).toBeCloseTo(100 - hollow.inset)
     const ring = endMark('zeroOrMany', tip, from, 10)
+    const round = endMark('hollowOval', tip, from, 10)
+    expect(round.circle).toMatchObject({ hollow: true, x: 100 - round.inset / 2 })
+    // a bar stands across the tip, a cross short of it
+    expect(endMark('bar', tip, from, 10).strokes[0].map((point) => point.x)).toEqual([100, 100])
+    // the line stops in the middle of a cross, which reaches the tip
+    const cross = endMark('cross', tip, from, 10)
+    expect(cross.strokes).toHaveLength(2)
+    expect(Math.max(...cross.strokes.flat().map((point) => point.x))).toBeCloseTo(100)
+    expect((cross.strokes[0][0].x + cross.strokes[0][1].x) / 2).toBeCloseTo(100 - cross.inset)
     expect(ring.circle).toMatchObject({ hollow: true, y: 0 })
     expect(ring.circle!.x - ring.circle!.r).toBeCloseTo(100 - ring.inset)
     // the ring's near side is joined to the tip again
@@ -140,6 +158,8 @@ describe('the ends of a line', () => {
       'startArrow=ERzeroToOne;endArrow=ERoneToMany',
       'startArrow=ERmandOne;endArrow=ERzeroToMany',
       'startArrow=oval;endArrow=classic',
+      'startArrow=oval;startFill=0;endArrow=cross',
+      'startArrow=dash;endArrow=circle',
     ]
       .map((style, index) => edge(style, index * 50))
       .join('')}</root></mxGraphModel>`
@@ -153,6 +173,8 @@ describe('the ends of a line', () => {
       { start: 'zeroOrOne', end: 'oneOrMany' },
       { start: 'onlyOne', end: 'zeroOrMany' },
       { start: 'oval', end: 'open' },
+      { start: 'hollowOval', end: 'cross' },
+      { start: 'bar', end: 'oval' },
     ])
   })
 
@@ -183,6 +205,22 @@ describe('the ends of a line', () => {
       { beginArrow: true, endArrow: true, beginHead: 'hollowDiamond', endHead: 'hollowTriangle' },
       { beginArrow: true, endArrow: true, beginHead: 'one', endHead: 'many' },
       { beginArrow: true, endArrow: false, beginHead: 'oval', endHead: undefined },
+    ])
+    // a mark Visio has none of is written as its nearest
+    const [near] = boardToVisio(
+      onePage(
+        [
+          line({ id: 'a', head: 'cross', tail: 'hollowOval' }),
+          line({ id: 'b', y: 50, head: 'bar' }),
+        ],
+        'near',
+      ),
+    ).pages
+    expect(
+      near.items.flatMap((item) => ('beginArrow' in item ? [[item.beginHead, item.endHead]] : [])),
+    ).toEqual([
+      ['oval', undefined],
+      [undefined, 'one'],
     ])
     const marks: [ArrowShape['head'], ArrowShape['tail']][] = [
       ['hollowTriangle', 'hollowDiamond'],

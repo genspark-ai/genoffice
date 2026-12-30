@@ -10,7 +10,7 @@ import { shownPictures } from './doc-utils'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
-import { storablePictureUrl, type StoredPictureMime } from '../editor/picture-decode'
+import { storablePicture, type StoredPictureMime } from '../editor/picture-decode'
 import { withAiScopeEnforced } from '../editor/ai-scope-guard'
 import {
   DEFAULT_TEXT_WIDTH_TWIPS,
@@ -1099,9 +1099,8 @@ export async function embeddablePicture(
 ): Promise<{ base64: string; mime: StoredPictureMime } | null> {
   const mime = sniffImageMime(base64)
   if (!mime) return null
-  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif')
-    return { base64, mime }
-  const url = await storablePictureUrl(`data:${mime};base64,${base64}`)
+  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif') return { base64, mime }
+  const url = (await storablePicture(`data:${mime};base64,${base64}`))?.dataUrl
   if (!url) return null
   return { base64: url.slice(url.indexOf(',') + 1), mime: 'image/png' }
 }

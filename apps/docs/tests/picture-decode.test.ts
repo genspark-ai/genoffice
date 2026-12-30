@@ -1,7 +1,9 @@
 /** Pictures the file does not hold as they are (BMP, WebP, TIFF) are taken as the PNG they are drawn again as. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { clipboardHasPicture, readClipboardPicture } from '../src/renderer/editor/paste-actions'
-import { storablePictureUrl } from '../src/renderer/editor/picture-decode'
+import { storablePicture } from '../src/renderer/editor/picture-decode'
+
+const storablePictureUrl = async (url: string) => (await storablePicture(url))?.dataUrl ?? null
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEElEQVR42mNkYGD4z8DAwAAABQABAfmB5wAAAABJRU5ErkJggg=='
@@ -55,7 +57,6 @@ describe('a picture in a form the file can hold', () => {
     expect(await storablePictureUrl(`data:image/bmp;base64,${btoa('broken')}`)).toBeNull()
     expect(await storablePictureUrl('data:image/bmp;base64,***')).toBeNull()
     expect(await storablePictureUrl(`data:image/tiff;base64,${btoa('not a tiff')}`)).toBeNull()
-    expect(await storablePictureUrl(`data:image/svg+xml;base64,${btoa('<svg/>')}`)).toBeNull()
     expect(await storablePictureUrl(`data:image/heic;base64,${btoa('ftyp')}`)).toBeNull()
   })
 })
@@ -78,13 +79,13 @@ describe('Change Picture from the clipboard', () => {
     standInCanvas()
     offer('image/bmp', 'BM..')
     expect(await clipboardHasPicture()).toBe(true)
-    expect(await readClipboardPicture()).toBe(`data:image/png;base64,${PNG}`)
+    expect(await readClipboardPicture()).toEqual({ dataUrl: `data:image/png;base64,${PNG}` })
   })
 
   it('takes a PNG as it is, and nothing from a picture that cannot be read', async () => {
     standInCanvas()
     offer('image/png', bytes(PNG))
-    expect(await readClipboardPicture()).toBe(`data:image/png;base64,${PNG}`)
+    expect(await readClipboardPicture()).toEqual({ dataUrl: `data:image/png;base64,${PNG}` })
     expect(drawn).toEqual([])
     offer('image/webp', 'broken')
     expect(await readClipboardPicture()).toBeNull()

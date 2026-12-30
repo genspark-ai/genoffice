@@ -77,11 +77,11 @@ export function chartTypeChoice(info: ChartStyleInfo | null | undefined): {
   return { current, entries: KINDS.filter((k) => kinds.includes(k.kind)), categories }
 }
 
-const C1 = '#4472C4'
-const C2 = '#ED7D31'
+export const C1 = '#4472C4'
+export const C2 = '#ED7D31'
 const C3 = '#A5A5A5'
-const AXIS = '#B9BEC6'
-const GRID = '#E4E7EB'
+export const AXIS = '#B9BEC6'
+export const GRID = '#E4E7EB'
 
 /** Front, top and side colour of an extruded mark, per series */
 const FACES_3D = [

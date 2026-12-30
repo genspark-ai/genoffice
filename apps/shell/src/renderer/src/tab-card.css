@@ -50,8 +50,8 @@ body {
 .tab-card {
   box-sizing: border-box;
   width: max-content;
-  max-width: 340px;
-  padding: 9px 12px 10px;
+  max-width: 280px;
+  padding: 7px 10px 8px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-8);
   background: var(--surface);
@@ -59,13 +59,13 @@ body {
   color: var(--text-primary);
 }
 
-/* the name is what the card is for: a size up from the strip and a weight
- * heavier, whole on up to three lines (tab-card.ts cuts a longer one in the
- * middle, so the end and the extension stay) */
+/* a size down from the strip and no heavier: the card is a note beside the
+ * tab, not a heading. The name is whole on up to three lines (tab-card.ts cuts
+ * a longer one in the middle, so the end and the extension stay) */
 .tab-card-title {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
   overflow-wrap: anywhere;
 }
 
@@ -73,10 +73,10 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-top: 5px;
+  margin-top: 3px;
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 15px;
 }
 
 .tab-card-folder[hidden] {

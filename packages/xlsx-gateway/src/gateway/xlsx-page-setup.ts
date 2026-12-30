@@ -41,6 +41,12 @@ export interface SheetPageSetupState {
   readonly printTitles?: string | null | undefined
   readonly frozenRows?: number | undefined
   readonly frozenColumns?: number | undefined
+  /// Where the sheet is left: the cell at the top left of the area that
+  /// scrolls (below and right of frozen panes), the selection, and whether
+  /// this is the tab the workbook opens on.
+  readonly topLeftCell?: string | undefined
+  readonly selection?: { readonly activeCell: string; readonly sqref: string } | undefined
+  readonly tabSelected?: boolean | undefined
   /// Printed header/footer; null clears that half, undefined keeps it.
   readonly header?: HeaderFooterParts | null | undefined
   readonly footer?: HeaderFooterParts | null | undefined
@@ -222,6 +228,142 @@ function setFrozenPane(xml: string, rows: number, columns: number): string {
   return result.slice(0, at) + pane + result.slice(at)
 }
 
+function withAttr(tag: string, name: string, value: string | null): string {
+  const present = new RegExp(`\\s${name}="[^"]*"`)
+  if (value === null) return tag.replace(present, '')
+  if (present.test(tag)) return tag.replace(present, ` ${name}="${value}"`)
+  return tag.replace(/^<[\w:]+/, (opening) => `${opening} ${name}="${value}"`)
+}
+
+const PANE = /<pane\b[^>]*?(?:\/>|>\s*<\/pane>)/
+const A1_CELL = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/
+const SQREF =
+  /^[A-Z]{1,3}[1-9][0-9]{0,6}(?::[A-Z]{1,3}[1-9][0-9]{0,6})?(?: [A-Z]{1,3}[1-9][0-9]{0,6}(?::[A-Z]{1,3}[1-9][0-9]{0,6})?)*$/
+
+function cellOf(reference: string): { row: number; column: number } {
+  const match = A1_CELL.exec(reference)
+  if (!match) throw new PageSetupError(`"${reference}" is not a cell reference.`)
+  return { row: Number(match[2]) - 1, column: columnIndex(match[1] ?? '') }
+}
+
+/// The pane of a frozen sheet a cell is in, as `<pane activePane>` names it.
+function frozenPaneOf(cell: { row: number; column: number }, rows: number, columns: number) {
+  const below = rows > 0 && cell.row >= rows
+  const right = columns > 0 && cell.column >= columns
+  return below ? (right ? 'bottomRight' : 'bottomLeft') : right ? 'topRight' : 'topLeft'
+}
+
+/// A frozen sheet scrolls from its pane's own top-left cell; a split that is
+/// not frozen keeps its scroll positions and only gets the selection.
+function setViewPosition(xml: string, state: SheetPageSetupState): string {
+  const { topLeftCell, selection, tabSelected } = state
+  if (topLeftCell === undefined && selection === undefined && tabSelected === undefined) return xml
+  if (selection && !SQREF.test(selection.sqref)) {
+    throw new PageSetupError(`"${selection.sqref}" is not a selection reference.`)
+  }
+  let source = xml
+  if (!/<sheetView\b/.test(source)) {
+    const anchor = /<sheetFormatPr\b|<cols\b|<sheetData\b/.exec(source)
+    if (!anchor) throw new PageSetupError('Worksheet has no sheetData element.')
+    source =
+      source.slice(0, anchor.index) +
+      '<sheetViews><sheetView workbookViewId="0"/></sheetViews>' +
+      source.slice(anchor.index)
+  }
+  const found = /<sheetView\b[^>]*?(\/?)>/.exec(source)
+  if (!found) return xml
+  const selfClosing = found[1] === '/'
+  const innerStart = found.index + found[0].length
+  const close = selfClosing ? innerStart : source.indexOf('</sheetView>', innerStart)
+  if (close < 0) throw new PageSetupError('Worksheet has an unclosed sheetView element.')
+  let open = selfClosing ? `${found[0].slice(0, -2)}>` : found[0]
+  let inner = source.slice(innerStart, close)
+
+  if (tabSelected !== undefined) open = withAttr(open, 'tabSelected', tabSelected ? '1' : null)
+
+  let pane = PANE.exec(inner)?.[0] ?? null
+  const frozen = pane !== null && /\sstate="frozen(?:Split)?"/.test(pane)
+  const split = (name: string): number =>
+    Math.trunc(Number(new RegExp(`\\s${name}="([^"]*)"`).exec(pane ?? '')?.[1] ?? 0)) || 0
+  const frozenRows = frozen ? split('ySplit') : 0
+  const frozenColumns = frozen ? split('xSplit') : 0
+
+  if (topLeftCell !== undefined) {
+    const cell = cellOf(topLeftCell)
+    if (pane !== null && frozen) {
+      const row = Math.max(cell.row, frozenRows)
+      const column = Math.max(cell.column, frozenColumns)
+      pane = withAttr(pane, 'topLeftCell', `${paneColumnLabel(column)}${row + 1}`)
+    } else if (pane === null) {
+      open = withAttr(open, 'topLeftCell', topLeftCell === 'A1' ? null : topLeftCell)
+    }
+  }
+
+  let selectionXml = ''
+  if (selection) {
+    const active = cellOf(selection.activeCell)
+    let paneName: string | null = null
+    if (pane !== null && frozen) {
+      paneName = frozenPaneOf(active, frozenRows, frozenColumns)
+      pane = withAttr(pane, 'activePane', paneName)
+    } else if (pane !== null) {
+      paneName = /\sactivePane="([^"]*)"/.exec(pane)?.[1] ?? 'topLeft'
+    }
+    inner = inner.replace(/<selection\b[^>]*?(?:\/>|>\s*<\/selection>)/g, (element) => {
+      if (paneName === null) return ''
+      return (/\spane="([^"]*)"/.exec(element)?.[1] ?? 'topLeft') === paneName ? '' : element
+    })
+    const atOrigin = selection.activeCell === 'A1' && selection.sqref === 'A1'
+    if (paneName !== null || !atOrigin) {
+      selectionXml =
+        '<selection' +
+        (paneName === null || paneName === 'topLeft' ? '' : ` pane="${paneName}"`) +
+        ` activeCell="${selection.activeCell}" sqref="${selection.sqref}"/>`
+    }
+  }
+
+  inner = pane === null ? selectionXml + inner : inner.replace(PANE, () => pane + selectionXml)
+  const element = inner === '' ? `${open.slice(0, -1)}/>` : `${open}${inner}</sheetView>`
+  const end = selfClosing ? innerStart : close + '</sheetView>'.length
+  return source.slice(0, found.index) + element + source.slice(end)
+}
+
+const VIEW_POSITION_KEYS = new Set(['sheetName', 'topLeftCell', 'selection', 'tabSelected'])
+
+export function isViewPositionOnly(state: SheetPageSetupState): boolean {
+  return Object.keys(state).every((key) => VIEW_POSITION_KEYS.has(key))
+}
+
+/// A chart sheet has no cells to scroll or select: only the open-tab flag applies.
+export function applyOpenTabFlag(sheetXml: string, tabSelected: boolean | undefined): string {
+  const view = /<sheetView\b[^>]*?\/?>/.exec(sheetXml)
+  if (!view || tabSelected === undefined) return sheetXml
+  const element = withAttr(view[0], 'tabSelected', tabSelected ? '1' : null)
+  return sheetXml.slice(0, view.index) + element + sheetXml.slice(view.index + view[0].length)
+}
+
+/// Points the workbook at the tab it opens on. A hidden sheet is never that tab.
+export function applyActiveTab(workbookXml: string, sheetName: string): string {
+  const sheets = parseSheetElements(workbookXml)
+  const index = sheets.findIndex((sheet) => sheet.name === sheetName)
+  if (index < 0 || sheets[index]?.hidden) return workbookXml
+  const view = /<workbookView\b[^>]*?\/?>/.exec(workbookXml)
+  if (view) {
+    const element = withAttr(view[0], 'activeTab', index === 0 ? null : String(index))
+    return (
+      workbookXml.slice(0, view.index) + element + workbookXml.slice(view.index + view[0].length)
+    )
+  }
+  if (index === 0) return workbookXml
+  const anchor = /<sheets\b/.exec(workbookXml)
+  if (!anchor) return workbookXml
+  return (
+    workbookXml.slice(0, anchor.index) +
+    `<bookViews><workbookView activeTab="${index}"/></bookViews>` +
+    workbookXml.slice(anchor.index)
+  )
+}
+
 /// A lone `&` that does not start an Excel code (`&&` literal, section,
 /// field, formatting, font size, font spec, `&[Page]` named code) is written
 /// as `&&`, the way Excel's own dialog does; anything else stays verbatim.
@@ -355,6 +497,7 @@ export function applyPageSetupState(worksheetXml: string, state: SheetPageSetupS
   if (state.frozenRows !== undefined || state.frozenColumns !== undefined) {
     xml = setFrozenPane(xml, state.frozenRows ?? 0, state.frozenColumns ?? 0)
   }
+  xml = setViewPosition(xml, state)
 
   if (state.showGridlines !== undefined) {
     // showGridLines defaults to true; write "0" to hide, drop the attribute

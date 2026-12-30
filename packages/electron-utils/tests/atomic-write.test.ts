@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   constants,
   existsSync,
   fsyncSync,
@@ -649,3 +650,138 @@ describe('restrictFileToOwner', () => {
     expect(existsSync(target)).toBe(false)
   })
 })
+
+// Windows has no folder mode to refuse a new file with, and root is refused nothing.
+describe.skipIf(onWindowsHost || process.getuid?.() === 0)(
+  'a folder that takes no new file, around a document that takes a write',
+  () => {
+    const lockedFolder = (): string => {
+      dir = mkdtempSync(join(tmpdir(), 'eu-ro-'))
+      const target = join(dir, 'a.docx')
+      writeFileSync(target, 'old')
+      chmodSync(dir, 0o555)
+      return target
+    }
+    const stagedLeft = () => readdirSync(tmpdir()).filter((n) => n.startsWith('genoffice-save-'))
+
+    afterEach(() => {
+      if (dir) chmodSync(dir, 0o755)
+    })
+
+    it('atomicWriteFile writes into the document', async () => {
+      const target = lockedFolder()
+      const staged = stagedLeft()
+      await atomicWriteFile(target, Buffer.from('new'))
+      expect(readFileSync(target, 'utf8')).toBe('new')
+      expect(readdirSync(dir)).toEqual(['a.docx'])
+      expect(stagedLeft()).toEqual(staged)
+    })
+
+    it('atomicWriteVia completes the output elsewhere, then writes it into the document', async () => {
+      const target = lockedFolder()
+      const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+      await atomicWriteVia(target, async (tempPath) => {
+        expect(dirname(tempPath)).not.toBe(dir)
+        expect(readFileSync(target, 'utf8')).toBe('old')
+        await actual.writeFile(tempPath, 'new')
+      })
+      expect(readFileSync(target, 'utf8')).toBe('new')
+    })
+
+    it('atomicCopyFile copies into the document', async () => {
+      const target = lockedFolder()
+      const sourceDir = mkdtempSync(join(tmpdir(), 'eu-ro-src-'))
+      try {
+        writeFileSync(join(sourceDir, 's'), 'new')
+        await atomicCopyFile(join(sourceDir, 's'), target)
+      } finally {
+        rmSync(sourceDir, { recursive: true, force: true })
+      }
+      expect(readFileSync(target, 'utf8')).toBe('new')
+    })
+
+    it('a writer that dies part-way leaves the document as it was and nothing staged', async () => {
+      const target = lockedFolder()
+      const staged = stagedLeft()
+      await expect(
+        atomicWriteVia(target, async () => {
+          throw new Error('stream died')
+        }),
+      ).rejects.toThrow('stream died')
+      expect(readFileSync(target, 'utf8')).toBe('old')
+      expect(stagedLeft()).toEqual(staged)
+    })
+
+    it('a copy that fails keeps the staged file, one per document however often it fails', async () => {
+      const target = lockedFolder()
+      const staged = stagedLeft()
+      await refuseWriteOpen((path) => path === target, 'EIO')
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(atomicWriteFile(target, Buffer.from(`new ${attempt}`))).rejects.toMatchObject({
+          code: 'EIO',
+        })
+      }
+      const kept = stagedLeft().filter((name) => !staged.includes(name))
+      expect(kept).toHaveLength(1)
+      expect(readFileSync(join(tmpdir(), kept[0]!, 'a.docx'), 'utf8')).toBe('new 1')
+      vi.mocked(open).mockReset()
+      const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+      vi.mocked(open).mockImplementation(actual.open)
+      await atomicWriteFile(target, Buffer.from('lands'))
+      expect(readFileSync(target, 'utf8')).toBe('lands')
+      expect(stagedLeft()).toEqual(staged)
+    })
+
+    it('a copy that fails part-way puts back what the document held', async () => {
+      const target = lockedFolder()
+      const staged = stagedLeft()
+      const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+      let failed = false
+      vi.mocked(open).mockImplementation(async (...args) => {
+        const handle = await actual.open(...(args as Parameters<typeof actual.open>))
+        if (String(args[0]) === target && args[1] === 'w' && !failed) {
+          failed = true
+          handle.write = (async () => {
+            throw errnoError('ENOSPC')
+          }) as typeof handle.write
+        }
+        return handle
+      })
+      await expect(atomicWriteFile(target, Buffer.from('new'))).rejects.toMatchObject({
+        code: 'ENOSPC',
+      })
+      expect(failed).toBe(true)
+      expect(readFileSync(target, 'utf8')).toBe('old')
+      expect(stagedLeft()).toEqual(staged)
+    })
+
+    it('saves of one document at the same time land one after another', async () => {
+      const target = lockedFolder()
+      const staged = stagedLeft()
+      const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+      const order: string[] = []
+      const slow = atomicWriteVia(target, async (tempPath) => {
+        order.push('first staged')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        await actual.writeFile(tempPath, 'first')
+      })
+      const fast = atomicWriteVia(target, async (tempPath) => {
+        order.push('second staged')
+        await actual.writeFile(tempPath, 'second')
+      })
+      await Promise.all([slow, fast])
+      expect(order).toEqual(['first staged', 'second staged'])
+      expect(readFileSync(target, 'utf8')).toBe('second')
+      expect(stagedLeft()).toEqual(staged)
+    })
+
+    it('a document that refuses the write too fails as before', async () => {
+      const target = lockedFolder()
+      chmodSync(target, 0o444)
+      await expect(atomicWriteFile(target, Buffer.from('new'))).rejects.toMatchObject({
+        code: 'EACCES',
+      })
+      expect(readFileSync(target, 'utf8')).toBe('old')
+    })
+  },
+)

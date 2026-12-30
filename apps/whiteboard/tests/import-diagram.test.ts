@@ -6,12 +6,14 @@ import { followConnectors } from '../src/renderer/connectors'
 import { extent } from '../src/renderer/geometry'
 import { sectionsOf } from '../src/renderer/shape-layout'
 import { withPools } from '../src/renderer/swimlanes'
-import { drawioShapes, type PictureCell } from '../src/renderer/import/drawio'
+import { drawioPages, drawioShapes, type PictureCell } from '../src/renderer/import/drawio'
 import { excalidrawShapes } from '../src/renderer/import/excalidraw'
 import {
   DIAGRAM_FILE_RE,
   importDiagram,
+  importDiagramPages,
   pastedDiagram,
+  withDiagramPages,
 } from '../src/renderer/import/import-diagram'
 import { hexColor } from '../src/renderer/import/look'
 import { mermaidShapes, typed } from '../src/renderer/import/mermaid'
@@ -54,6 +56,25 @@ describe('xml', () => {
     expect(parseXml('<a>')).toBeUndefined()
     expect(parseXml('</a>')).toBeUndefined()
     expect(parseXml('plain')).toBeUndefined()
+  })
+
+  it('gives nothing for a comment, a section or a tag that never ends', () => {
+    for (const doc of [
+      '<a><!-- x</a>',
+      '<a><![CDATA[x</a>',
+      '<a><?x</a>',
+      '<a>1 < 2</a>',
+      '<a><b c/></a>',
+    ])
+      expect(parseXml(doc)).toBeUndefined()
+  })
+
+  it('gives up at once on a file of openers that never close', () => {
+    for (const opener of ['<!--', '<![CDATA[>', '<?', '<a', '</x', '<a b="']) {
+      const started = performance.now()
+      expect(parseXml(`<map><node TEXT="a">${opener.repeat(200_000)}`)).toBeUndefined()
+      expect(performance.now() - started).toBeLessThan(2000)
+    }
   })
 
   it('takes the words of an HTML label, a line per block', () => {
@@ -220,6 +241,21 @@ flowchart LR
     ])
   })
 
+  it('draws the circle and the cross a flowchart link ends in', () => {
+    const shapes = mermaidShapes(
+      'flowchart LR\n  a --o b\n  b x--x c\n  c o--> d\n  d -- no --x e\n  e --> order',
+      ids(),
+    )!
+    valid(shapes)
+    expect(arrows(shapes).map((arrow) => lineEnds(arrow))).toEqual([
+      { start: 'none', end: 'oval' },
+      { start: 'cross', end: 'cross' },
+      { start: 'oval', end: 'open' },
+      { start: 'none', end: 'cross' },
+      { start: 'none', end: 'open' },
+    ])
+  })
+
   it('cuts text and labels to what the board holds', () => {
     const long = 'x'.repeat(21000)
     const chart = mermaidShapes(`flowchart TD\n  a["${long}"] -->|${long}| b`, ids())!
@@ -337,6 +373,52 @@ describe('draw.io', () => {
     expect(named(shapes, 'Other page')).toBeUndefined()
   })
 
+  it('reads every page of a file, plain or compressed, under its name', async () => {
+    const page = (name: string, text: string, pack = false) => {
+      const cells = model(box(text, 0, 0))
+      const body = pack
+        ? deflateRawSync(Buffer.from(encodeURIComponent(cells))).toString('base64')
+        : cells
+      return `<diagram id="${text}" name="${name}">${body}</diagram>`
+    }
+    const empty = `<diagram name="Empty">${model('')}</diagram>`
+    const file = `<mxfile>${page('Overview', 'a')}${empty}${page(' Detail ', 'b', true)}<diagram>!!</diagram>${page('', 'c')}</mxfile>`
+    const read = (await drawioPages(file, ids()))!
+    expect(read.more).toBe(false)
+    // a page with nothing on it, or one that cannot be read, is left out
+    expect(read.pages.map((item) => [item.name, textOf(item.shapes[0])])).toEqual([
+      ['Overview', 'a'],
+      ['Detail', 'b'],
+      [undefined, 'c'],
+    ])
+    // an object's id is its own across the pages
+    expect(new Set(read.pages.map((item) => item.shapes[0].id)).size).toBe(3)
+    const two = (await drawioPages(file, ids(), undefined, 2))!
+    expect([two.pages.length, two.more]).toEqual([2, true])
+    // only a page that holds something is one more
+    const three = (await drawioPages(`${file.slice(0, -9)}${empty}</mxfile>`, ids(), undefined, 3))!
+    expect([three.pages.length, three.more]).toEqual([3, false])
+    expect((await drawioPages(model(box('a', 0, 0)), ids()))!.pages).toHaveLength(1)
+    expect(await drawioPages(`<mxfile>${empty}</mxfile>`, ids())).toBeUndefined()
+  })
+
+  it('counts what the compressed pages of a file unpack to together', async () => {
+    const padded = (text: string) =>
+      deflateRawSync(
+        Buffer.from(
+          model(box(text, 0, 0)).replace('<root>', `<root>${' '.repeat(30 * 1024 * 1024)}`),
+        ),
+      ).toString('base64')
+    const file = `<mxfile><diagram>${padded('a')}</diagram><diagram>${padded('b')}</diagram></mxfile>`
+    const read = (await drawioPages(file, ids()))!
+    expect(read.pages.map((item) => textOf(item.shapes[0]))).toEqual(['a'])
+    // a page that unpacks to something unreadable has used its share all the same
+    const junk = deflateRawSync(Buffer.alloc(30 * 1024 * 1024, 0x25)).toString('base64')
+    const spent = `<mxfile><diagram>${junk}</diagram><diagram>${padded('a')}</diagram><diagram>${model(box('c', 0, 0))}</diagram></mxfile>`
+    const rest = (await drawioPages(spent, ids()))!
+    expect(rest.pages.map((item) => textOf(item.shapes[0]))).toEqual(['c'])
+  })
+
   it('reads a page kept compressed, and a bare graph model', async () => {
     const model = `<mxGraphModel>${cells}</mxGraphModel>`
     const packed = deflateRawSync(Buffer.from(encodeURIComponent(model))).toString('base64')
@@ -348,6 +430,28 @@ describe('draw.io', () => {
     `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${inner}</root></mxGraphModel>`
   const box = (id: string, x: number, y: number, style = '') =>
     `<mxCell id="${id}" value="${id}" style="${style}" vertex="1" parent="1"><mxGeometry x="${x}" y="${y}" width="100" height="60" as="geometry"/></mxCell>`
+
+  it('keeps the family a cell names, the first of a list, and none it cannot write', async () => {
+    const shapes = (await drawioShapes(
+      model(
+        box('a', 0, 0, 'fontFamily=Georgia;') +
+          box('b', 200, 0, 'fontFamily=Helvetica Neue,Arial;') +
+          box('c', 400, 0, 'fontFamily=&lt;b&gt;;') +
+          box('d', 600, 0) +
+          box('e', 800, 0, 'fontFamily=&quot;Segoe UI&quot;,sans-serif;') +
+          box('f', 1000, 0, "fontFamily='Fira Sans';"),
+      ),
+      ids(),
+    ))!
+    expect(['a', 'b', 'c', 'd', 'e', 'f'].map((text) => named(shapes, text).font)).toEqual([
+      'Georgia',
+      'Helvetica Neue',
+      undefined,
+      undefined,
+      'Segoe UI',
+      'Fira Sans',
+    ])
+  })
 
   it('turns a line round when its only head is at the start', async () => {
     const shapes = (await drawioShapes(
@@ -1075,7 +1179,8 @@ describe('excalidraw', () => {
     expect((call as ArrowShape).ends).toBeUndefined()
     expect(arrows(followConnectors(shapes))[0].points).toHaveLength(3)
     expect((line as ArrowShape).ends).toBe('none')
-    expect([(loose as ArrowShape).ends, (loose as ArrowShape).to]).toEqual(['both', undefined])
+    expect(lineEnds(loose as ArrowShape)).toEqual({ start: 'oval', end: 'open' })
+    expect((loose as ArrowShape).to).toBeUndefined()
     expect(pen).toMatchObject({ x: 600, y: 600, width: 30, height: 20, color: '#2f9e44' })
     expect(frame).toMatchObject({ text: 'Stage', x: -50 })
   })
@@ -1112,8 +1217,116 @@ describe('excalidraw', () => {
     const [back] = arrows(stroke({ ...bound, startArrowhead: 'arrow', endArrowhead: null }))
     expect([back.from, back.to, back.ends]).toEqual(['n2', 'n1', undefined])
     expect([back.x + back.points[0].x, back.x + back.points[1].x]).toEqual([300, 100])
-    expect(arrows(stroke({ startArrowhead: 'dot', endArrowhead: 'arrow' }))[0].ends).toBe('both')
+    expect(arrows(stroke({ startArrowhead: 'arrow', endArrowhead: 'arrow' }))[0].ends).toBe('both')
     expect(arrows(stroke({}))[0].ends).toBe('none')
+  })
+
+  it('keeps how the words are set, how much of the fill shows and what the element opens', () => {
+    const box = (id: string, extra: object, words: object = {}) => [
+      {
+        id,
+        type: 'rectangle',
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 100,
+        backgroundColor: '#a5d8ff',
+        ...extra,
+      },
+      { id: `${id}t`, type: 'text', text: id, containerId: id, ...words },
+    ]
+    const shapes = excalidrawShapes(
+      JSON.stringify({
+        type: 'excalidraw',
+        elements: [
+          ...box(
+            'hand',
+            { opacity: 40, link: 'example.com/a' },
+            { fontFamily: 5, textAlign: 'left', verticalAlign: 'top' },
+          ),
+          ...box('code', { opacity: 100 }, { fontFamily: 3, verticalAlign: 'middle' }),
+          ...box('own', { backgroundColor: 'transparent', opacity: 30 }, { fontFamily: 'Georgia' }),
+          ...box('none', { link: 'javascript:alert(1)' }, { fontFamily: 4 }),
+          ...box('bad', {}, { fontFamily: 'a"b', verticalAlign: 'bottom' }),
+          {
+            id: 'w',
+            type: 'text',
+            x: 0,
+            y: 300,
+            width: 80,
+            height: 20,
+            text: 'words',
+            fontFamily: 2,
+            link: 'https://example.com',
+          },
+        ],
+      }),
+      ids(),
+    )!
+    valid(shapes)
+    const look = (text: string) => {
+      const { font, align, valign, fillOpacity, link } = named(shapes, text) as Shape & {
+        valign?: string
+      }
+      return { font, align, valign, fillOpacity, link }
+    }
+    expect(look('hand')).toEqual({
+      font: 'Excalifont',
+      align: 'left',
+      valign: 'top',
+      fillOpacity: 0.4,
+      link: 'https://example.com/a',
+    })
+    expect(look('code')).toEqual({ font: 'Cascadia Code' })
+    // a hollow box has no fill to show less of
+    expect(look('own')).toEqual({ font: 'Georgia' })
+    expect(look('none')).toEqual({})
+    // a box without a link takes that of the words it holds; its own comes first
+    const linked = excalidrawShapes(
+      JSON.stringify({
+        type: 'excalidraw',
+        elements: [
+          ...box('inner', {}, { link: 'https://example.com/words' }),
+          ...box(
+            'both',
+            { link: 'https://example.com/box' },
+            { link: 'https://example.com/words' },
+          ),
+          ...box('unsafe', { link: 'javascript:alert(1)' }, { link: 'mailto:a@example.com' }),
+        ],
+      }),
+      ids(),
+    )!
+    valid(linked)
+    expect(['inner', 'both', 'unsafe'].map((text) => named(linked, text).link)).toEqual([
+      'https://example.com/words',
+      'https://example.com/box',
+      'mailto:a@example.com',
+    ])
+    expect(look('bad')).toEqual({ valign: 'bottom' })
+    expect(look('words')).toEqual({ font: 'Helvetica', link: 'https://example.com' })
+  })
+
+  it('keeps the head each end of an arrow has', () => {
+    const ends = (startArrowhead: unknown, endArrowhead: unknown) =>
+      lineEnds(arrows(stroke({ startArrowhead, endArrowhead }))[0])
+    expect(ends('circle_outline', 'triangle_outline')).toEqual({
+      start: 'hollowOval',
+      end: 'hollowTriangle',
+    })
+    expect(ends('bar', 'diamond_outline')).toEqual({ start: 'bar', end: 'hollowDiamond' })
+    expect(ends('cardinality_zero_or_one', 'cardinality_one_or_many')).toEqual({
+      start: 'zeroOrOne',
+      end: 'oneOrMany',
+    })
+    expect(ends('crowfoot_one', 'cardinality_exactly_one')).toEqual({
+      start: 'one',
+      end: 'onlyOne',
+    })
+    // a head the board has no like of, and a name that is no head's
+    expect(ends('constructor', 'spear')).toEqual({ start: 'open', end: 'open' })
+    expect(ends(7, '')).toEqual({ start: 'none', end: 'none' })
+    for (const shape of stroke({ startArrowhead: 'bar', endArrowhead: 'circle' })) valid([shape])
   })
 
   it('turns a line, an arrow and a freehand stroke by their angle', () => {
@@ -1198,6 +1411,86 @@ describe('excalidraw', () => {
 })
 
 describe('importing a diagram', () => {
+  const sheet = (inner: string, name: string) =>
+    `<diagram name="${name}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${inner}</root></mxGraphModel></diagram>`
+  const cell = (id: string, x: number) =>
+    `<mxCell id="${id}" value="${id}" vertex="1" parent="1"><mxGeometry x="${x}" y="40" width="80" height="40" as="geometry"/></mxCell>`
+
+  it('gives a page for each page of a draw.io file, each with its corner at the point', async () => {
+    const file = `<mxfile>${sheet(cell('a', 300), 'One')}${sheet(cell('b', 900) + cell('c', 1200), 'Two')}</mxfile>`
+    const read = (await importDiagramPages(file, { x: 10, y: 20 }, ids()))!
+    expect(read.pages.map((item) => item.name)).toEqual(['One', 'Two'])
+    expect(read.pages.map((item) => [item.shapes[0].x, item.shapes[0].y])).toEqual([
+      [10, 20],
+      [10, 20],
+    ])
+    // as objects for one page, the file is its first page
+    expect((await importDiagram(file, { x: 10, y: 20 }, ids()))!.map(textOf)).toEqual(['a'])
+    const flow = (await importDiagramPages('flowchart TD\n a-->b', { x: 0, y: 0 }, ids()))!
+    expect([flow.pages.length, flow.more]).toEqual([1, false])
+  })
+
+  it('adds the first page to the page shown and the rest after it', async () => {
+    const file = `<mxfile>${sheet(cell('a', 0), 'One')}${sheet(cell('b', 0), 'Two')}${sheet(cell('c', 0), 'Three')}</mxfile>`
+    const { pages } = (await importDiagramPages(file, { x: 0, y: 0 }, ids()))!
+    const next = ids()
+    const page = (id: string, shapes: Shape[] = [], name?: string) => ({
+      id,
+      ...(name ? { name } : {}),
+      shapes,
+    })
+    const names = (board: { pages: { name?: string; shapes: Shape[] }[] }) =>
+      board.pages.map((item) => `${item.name ?? '-'}:${item.shapes.map(textOf).join('')}`)
+
+    const blank = { ...onePage(), pages: [page('p1'), page('p2', [], 'Last')] }
+    const filled = withDiagramPages(blank, blank.pages[0], pages, next)!
+    expect(names(filled.board)).toEqual(['One:a', 'Two:b', 'Three:c', 'Last:'])
+    expect([filled.page, filled.left, filled.shapes.map(textOf)]).toEqual(['p1', 0, ['a']])
+    expect(boardSchema.safeParse(filled.board).success).toBe(true)
+    // a name the page has stays
+    const named = { ...onePage(), pages: [page('p1', [], 'Mine')] }
+    expect(names(withDiagramPages(named, named.pages[0], pages, next)!.board)[0]).toBe('Mine:a')
+
+    // one page joins what the page shown holds; several stay apart from it, after it
+    const own = { ...pages[0].shapes[0], id: 'own', text: 'z' } as Shape
+    const used = { ...onePage(), pages: [page('p1', [own]), page('p2', [], 'Last')] }
+    const joined = withDiagramPages(used, used.pages[0], pages.slice(0, 1), next)!
+    expect(names(joined.board)).toEqual(['-:za', 'Last:'])
+    const apart = withDiagramPages(used, used.pages[0], pages, next)!
+    expect(names(apart.board)).toEqual(['-:z', 'One:a', 'Two:b', 'Three:c', 'Last:'])
+    expect(apart.page).toBe(apart.board.pages[1].id)
+    expect(apart.shapes.map(textOf)).toEqual(['a'])
+    expect(apart.board.pages[0]).toBe(used.pages[0])
+
+    // no more pages than a board holds
+    const filler = (count: number, shapes: Shape[] = []) => ({
+      ...onePage(),
+      pages: Array.from({ length: count }, (_, index) => page(`p${index}`, index ? [] : shapes)),
+    })
+    const room = filler(199)
+    const kept = withDiagramPages(room, room.pages[0], pages, next)!
+    expect([kept.board.pages.length, kept.left]).toEqual([200, 1])
+    // a full board takes none of several onto a page with objects, rather than joining the first to it
+    const none = filler(200, [own])
+    expect(withDiagramPages(none, none.pages[0], pages, next)).toBeUndefined()
+
+    // nor more objects on the page shown; a page too full on its own is left out
+    const many = Array.from({ length: 5000 }, (_, index) => ({ ...own, id: `m${index}` }))
+    const packed = { ...onePage(), pages: [page('p1', many)] }
+    expect(withDiagramPages(packed, packed.pages[0], pages.slice(0, 1), next)).toBeUndefined()
+    const heavy = [pages[0], { shapes: [...many, own] }, pages[2]]
+    const light = withDiagramPages(blank, blank.pages[0], heavy, next)!
+    expect([names(light.board).slice(0, 2), light.left]).toEqual([['One:a', 'Three:c'], 1])
+    // too full a first page is left out as any other is: the next one fills the empty page
+    const led = withDiagramPages(blank, blank.pages[0], [heavy[1], pages[1], pages[2]], next)!
+    expect([names(led.board).slice(0, 2), led.left, led.page]).toEqual([
+      ['Two:b', 'Three:c'],
+      1,
+      'p1',
+    ])
+    expect(withDiagramPages(blank, blank.pages[0], [heavy[1], heavy[1]], next)).toBeUndefined()
+  })
+
   it('tells the formats apart by what the text holds, and puts the corner at the point', async () => {
     const at = { x: 1000, y: -500 }
     const corner = (shapes: Shape[]) => [

@@ -37,14 +37,20 @@ function auth(endpoint: {
   }
 }
 
+/** The endpoint does not have the voice it was asked to speak in. */
+export class UnknownVoiceError extends Error {}
+
 async function failure(response: Response, what: string): Promise<Error> {
   const body = (await response.json().catch(() => null)) as {
-    error?: { message?: unknown } | string
+    error?: { message?: unknown; param?: unknown } | string
   } | null
-  const detail = typeof body?.error === 'string' ? body.error : body?.error?.message
-  return new Error(
-    typeof detail === 'string' && detail ? detail : `${what} failed (HTTP ${response.status}).`,
-  )
+  const error = typeof body?.error === 'string' ? { message: body.error } : body?.error
+  const detail = error?.message
+  const message =
+    typeof detail === 'string' && detail ? detail : `${what} failed (HTTP ${response.status}).`
+  return response.status === 400 && error?.param === 'voice'
+    ? new UnknownVoiceError(message)
+    : new Error(message)
 }
 
 export async function completeOpenAi(

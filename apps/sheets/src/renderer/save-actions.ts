@@ -42,13 +42,15 @@ import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-r
 /// The slicerState member of a save request (zod: non-strict object shape).
 type WorkbookSlicerSaveState = NonNullable<WorkbookSaveRequest['slicerState']>
 import type { ExternalLinkOps } from '../shared/desktop-api'
+import { isWriteRefused, SAVE_REFUSED_LABELS } from '@genoffice/ui'
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { isErrorResult, verifiedFormulaValues } from './formula-values'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
-import { t } from './i18n/locale'
+import { getLang, t } from './i18n/locale'
 import { abortStagedEditsTransfer, stageEditsForSave, type StagedEdits } from './save-edits-staging'
 import { EXCEL_MAX_ROW_HEIGHT_PT } from './axis-size-limit'
 import { captureWorkbookView, type WorkbookView } from './save-view-carry'
+import { viewPositionStates, withViewPositions } from './sheet-view-position'
 import { showToast } from './toast-bus'
 import { captureUndoCarry, hasPendingUndoCarry, stashUndoCarry } from './undo-carry'
 import {
@@ -516,6 +518,18 @@ export async function handleSave(
       verified: true,
     }))
   const pageSetupStates = toSavePageSetupStates(state.editJournal)
+  // Not pending work of their own: they ride whatever this save writes.
+  const viewPositions = viewPositionStates(
+    state.file,
+    viewAtSave,
+    new Set([
+      ...structuralOps.map((ops) => ops.sheetId),
+      ...pageSetupStates
+        .filter((setup) => setup.frozenRows !== undefined || setup.frozenColumns !== undefined)
+        .map((setup) => setup.sheetId),
+    ]),
+    sheetOps.some((op) => op.kind !== 'set-sheet-tab-color'),
+  )
   const noteStates = collectNoteStates(ctx.univerRef.current, state)
   const pivotCacheRefreshPaths = [...state.editJournal.pivotCacheRefresh]
   // Output-area expansion after layout growth (location ref write-back); the
@@ -861,7 +875,7 @@ export async function handleSave(
       hyperlinkEdits,
       cfStates,
       dvStates,
-      pageSetupStates,
+      pageSetupStates: withViewPositions(pageSetupStates, viewPositions),
       noteStates,
       pivotCacheRefreshPaths,
       pivotRefreshUpdates,
@@ -1079,5 +1093,6 @@ const SAVE_ERROR_PATTERNS = [
 
 export function localizeSaveError(message: string): string | null {
   const hit = SAVE_ERROR_PATTERNS.find(([pattern]) => message.includes(pattern))
-  return hit ? t(hit[1]) : null
+  if (hit) return t(hit[1])
+  return isWriteRefused(message) ? SAVE_REFUSED_LABELS[getLang()] : null
 }

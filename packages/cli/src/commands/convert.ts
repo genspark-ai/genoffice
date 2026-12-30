@@ -11,6 +11,12 @@ import { convertLegacyPpt } from '../formats/legacy-ppt'
 import { convertOdp, convertOdt } from '../formats/odf'
 import { convertPdf, type PdfTarget } from '../formats/pdf'
 import { convertLegacyWorkbook, sheetToCsv } from '../formats/xlsx'
+import {
+  BOARD_TARGETS,
+  DRAWING_SOURCES,
+  boardToDrawing,
+  drawingToBoard,
+} from '../formats/whiteboard-convert'
 import { exportViaApp, type AppExportTarget } from '../formats/app-export'
 import { htmlToMarkdown, markdownToDocx, markdownToHtml } from '../formats/markdown'
 import { closeDocument, documentHtml, openDocument } from '../formats/docx'
@@ -42,6 +48,9 @@ const NODE_ROUTES: Record<string, readonly string[]> = {
   docx: ['md'],
   xlsx: ['csv'],
   xlsm: ['csv'],
+  ...Object.fromEntries(DRAWING_SOURCES.map((from) => [from, ['board']])),
+  board: BOARD_TARGETS,
+  whiteboard: BOARD_TARGETS,
 }
 
 /**
@@ -61,6 +70,8 @@ const APP_ROUTES: Record<string, readonly AppExportTarget[]> = {
   pptx: ['pdf'],
   html: ['pdf', 'docx'],
   htm: ['pdf', 'docx'],
+  board: ['pdf'],
+  whiteboard: ['pdf'],
 }
 
 const ROUTES: Record<string, readonly string[]> = Object.fromEntries(
@@ -69,6 +80,8 @@ const ROUTES: Record<string, readonly string[]> = Object.fromEntries(
     [...(NODE_ROUTES[from] ?? []), ...(APP_ROUTES[from] ?? [])],
   ]),
 )
+
+const PICTURE_TARGETS = new Set(['png', 'jpg', 'jpeg', 'svg'])
 
 function appTarget(from: string, to: string): AppExportTarget | null {
   const target = APP_ROUTES[from]?.find((t) => t === to)
@@ -113,7 +126,13 @@ export const convertCommand: CommandDef = {
         EXIT.usage,
         `cannot convert .${from} to .${to}`,
         { supported: describeRoutes() },
-        { reason: 'unsupported', suggestion: 'pick a route from detail.supported' },
+        {
+          reason: 'unsupported',
+          suggestion:
+            (from === 'board' || from === 'whiteboard') && PICTURE_TARGETS.has(to)
+              ? 'a picture of each page of a board comes from `genoffice render <file> --out <dir>`'
+              : 'pick a route from detail.supported',
+        },
       )
     }
     // before run(): the sidecar and app routes write the output themselves
@@ -170,6 +189,11 @@ async function run(
   const password = flagString(args, 'password')
   if (from === 'pdf' && (to === 'md' || to === 'html')) {
     return convertPdfViaDocx(input, to, output, password, ctx)
+  }
+  if (to === 'board') return drawingToBoard(readInput(input), input, from)
+  if (from === 'board' || from === 'whiteboard') {
+    const drawing = BOARD_TARGETS.find((target) => target === to)
+    if (drawing) return boardToDrawing(readInput(input), input, drawing)
   }
   const viaApp = appTarget(from, to)
   if (viaApp) {

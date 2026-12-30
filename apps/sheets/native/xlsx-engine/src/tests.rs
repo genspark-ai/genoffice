@@ -339,6 +339,7 @@ fn rejects_oversized_ranges() {
         show_row_col_headers: true,
         right_to_left: false,
         zoom_scale: None,
+        view_position: None,
         outline_level_row: 0,
         outline_level_col: 0,
         outline_summary_below: true,
@@ -909,6 +910,7 @@ fn omits_empty_sparklines_field_from_metadata_json() {
         show_row_col_headers: true,
         right_to_left: false,
         zoom_scale: None,
+        view_position: None,
         outline_level_row: 0,
         outline_level_col: 0,
         outline_summary_below: true,
@@ -1703,6 +1705,95 @@ fn parses_sheet_view_right_to_left() {
     let metadata = sessions.open(&path).unwrap();
     assert!(metadata.sheets[0].right_to_left);
     assert!(!metadata.sheets[1].right_to_left);
+}
+
+fn view_position_of(sheet_xml: &str) -> Option<SheetViewPosition> {
+    let (_dir, path) = open_fixture(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        ("xl/worksheets/sheet1.xml", sheet_xml),
+    ]);
+    let mut sessions = WorkbookSessions::new();
+    sessions.open(&path).unwrap().sheets.remove(0).view_position
+}
+
+fn worksheet_with(views: &str, tail: &str) -> String {
+    format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{views}<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>{tail}</worksheet>"#
+    )
+}
+
+#[test]
+fn reads_where_a_sheet_was_left() {
+    let plain = view_position_of(&worksheet_with(
+        r#"<sheetViews><sheetView tabSelected="1" topLeftCell="C41" workbookViewId="0"><selection activeCell="F46" sqref="F46:G48"/></sheetView></sheetViews>"#,
+        "",
+    ))
+    .unwrap();
+    assert_eq!(plain.top_left_cell.as_deref(), Some("C41"));
+    assert_eq!(plain.active_cell.as_deref(), Some("F46"));
+    assert_eq!(plain.sqref.as_deref(), Some("F46:G48"));
+    assert!(plain.tab_selected);
+
+    assert_eq!(
+        view_position_of(&worksheet_with(
+            r#"<sheetViews><sheetView workbookViewId="0"/></sheetViews>"#,
+            ""
+        )),
+        None
+    );
+    assert_eq!(view_position_of(&worksheet_with("", "")), None);
+
+    let long = vec!["A1"; 900].join(" ");
+    let oversized = view_position_of(&worksheet_with(
+        &format!(
+            r#"<sheetViews><sheetView workbookViewId="0"><selection activeCell="A1" sqref="{long}"/></sheetView></sheetViews>"#
+        ),
+        "",
+    ))
+    .unwrap();
+    assert_eq!(oversized.active_cell.as_deref(), Some("A1"));
+    assert_eq!(oversized.sqref, None);
+}
+
+#[test]
+fn frozen_panes_give_the_scrolling_pane_and_its_selection() {
+    let frozen = view_position_of(&worksheet_with(
+        r#"<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="D30" activePane="bottomRight" state="frozen"/><selection pane="topRight" activeCell="B1" sqref="B1"/><selection pane="bottomLeft" activeCell="A3" sqref="A3"/><selection pane="bottomRight" activeCell="E35" sqref="E35:F36"/></sheetView></sheetViews>"#,
+        "",
+    ))
+    .unwrap();
+    assert_eq!(frozen.top_left_cell.as_deref(), Some("D30"));
+    assert_eq!(frozen.active_cell.as_deref(), Some("E35"));
+    assert_eq!(frozen.sqref.as_deref(), Some("E35:F36"));
+    assert!(!frozen.tab_selected);
+
+    // a split that is not frozen scrolls its top-left pane from the sheetView's own cell
+    let split = view_position_of(&worksheet_with(
+        r#"<sheetViews><sheetView topLeftCell="B7" workbookViewId="0"><pane ySplit="2000" topLeftCell="A40" activePane="bottomLeft" state="split"/><selection activeCell="B8" sqref="B8"/><selection pane="bottomLeft" activeCell="C44" sqref="C44"/></sheetView></sheetViews>"#,
+        "",
+    ))
+    .unwrap();
+    assert_eq!(split.top_left_cell.as_deref(), Some("B7"));
+    assert_eq!(split.active_cell.as_deref(), Some("C44"));
+}
+
+#[test]
+fn only_the_first_sheet_view_says_where_the_sheet_was_left() {
+    let position = view_position_of(&worksheet_with(
+        r#"<sheetViews><sheetView topLeftCell="A9" workbookViewId="0"/><sheetView topLeftCell="Z99" workbookViewId="1"><selection activeCell="Z99" sqref="Z99"/></sheetView></sheetViews>"#,
+        r#"<customSheetViews><customSheetView guid="{00000000-0000-0000-0000-000000000001}"><pane ySplit="1" topLeftCell="A77" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A77" sqref="A77"/></customSheetView></customSheetViews>"#,
+    ))
+    .unwrap();
+    assert_eq!(position.top_left_cell.as_deref(), Some("A9"));
+    assert_eq!(position.active_cell, None);
+    assert_eq!(position.sqref, None);
 }
 
 /// OpenXML-SDK writers leave a stale single-row dimension (A1:G1) behind;

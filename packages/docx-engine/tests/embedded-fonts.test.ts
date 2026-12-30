@@ -1,6 +1,13 @@
 /** word/fonts/*.odttf: fontTable embed slots, ECMA-376 17.8.1 de-obfuscation, face listing. */
 import { describe, expect, it } from 'vitest'
-import { deobfuscateOdttf, isSfnt, parseDocx, parseFontTable, sfntLineMetrics } from '../src/index'
+import {
+  deobfuscateOdttf,
+  isSfnt,
+  parseDocx,
+  parseFontTable,
+  sfntCodePoints,
+  sfntLineMetrics,
+} from '../src/index'
 import { buildDocx } from './helpers/build-docx'
 
 const W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -110,6 +117,64 @@ describe('sfntLineMetrics', () => {
     expect(sfntLineMetrics(fakeSfnt(1))).toBeNull()
     expect(sfntLineMetrics(metricSfnt(0, 1, -1, 0))).toBeNull()
     expect(sfntLineMetrics(new Uint8Array([0, 1, 0, 0, 0, 40]))).toBeNull()
+  })
+})
+
+/** sfnt holding only a cmap: one (3,1) format 4 subtable, or a (3,10) format 12 one beside it */
+function cmapSfnt(withFormat12: boolean): Uint8Array {
+  const f4 = [
+    ...[4, 48, 0, 6, 4, 2, 0],
+    ...[0x41, 0x2611, 0xffff, 0],
+    ...[0x41, 0x2610, 0xffff],
+    ...[0x10000 - 0x40, 0, 1],
+    ...[0, 4, 0],
+    ...[0, 7],
+  ]
+  const records = withFormat12 ? 2 : 1
+  const f4At = 4 + 8 * records
+  const b = new Uint8Array(28 + f4At + 2 * f4.length + (withFormat12 ? 40 : 0))
+  const dv = new DataView(b.buffer)
+  dv.setUint32(0, 0x00010000)
+  dv.setUint16(4, 1)
+  b.set([0x63, 0x6d, 0x61, 0x70], 12)
+  dv.setUint32(20, 28)
+  dv.setUint32(24, b.length - 28)
+  dv.setUint16(30, records)
+  dv.setUint16(32, 3)
+  dv.setUint16(34, 1)
+  dv.setUint32(36, f4At)
+  f4.forEach((v, i) => dv.setUint16(28 + f4At + 2 * i, v))
+  if (withFormat12) {
+    const at = f4At + 2 * f4.length
+    dv.setUint16(40, 3)
+    dv.setUint16(42, 10)
+    dv.setUint32(44, at)
+    dv.setUint16(28 + at, 12)
+    dv.setUint32(28 + at + 12, 2)
+    ;[0x41, 0x41, 1, 0x1f600, 0x1f601, 5].forEach((v, i) => dv.setUint32(28 + at + 16 + 4 * i, v))
+  }
+  return b
+}
+
+describe('sfntCodePoints', () => {
+  it('lists the code points a format 4 cmap maps to a glyph', () => {
+    expect(sfntCodePoints(cmapSfnt(false))).toEqual([
+      [0x41, 0x41],
+      [0x2611, 0x2611],
+    ])
+  })
+
+  it('prefers the full-repertoire format 12 subtable', () => {
+    expect(sfntCodePoints(cmapSfnt(true))).toEqual([
+      [0x41, 0x41],
+      [0x1f600, 0x1f601],
+    ])
+  })
+
+  it('returns null for a face without a readable cmap', () => {
+    expect(sfntCodePoints(metricSfnt(2048, 1854, -434, 67))).toBeNull()
+    expect(sfntCodePoints(cmapSfnt(false).subarray(0, 60))).toBeNull()
+    expect(sfntCodePoints(new Uint8Array(4))).toBeNull()
   })
 })
 

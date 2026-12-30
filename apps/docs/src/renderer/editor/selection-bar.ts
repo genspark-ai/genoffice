@@ -4,6 +4,7 @@ import { AllSelection, TextSelection, type Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { CellSelection } from '@tiptap/pm/tables'
 import { getActiveSubEditor } from './active-editor'
+import { dragAutoscroll, type DragAutoscroll } from './drag-autoscroll'
 
 /**
  * Word's selection bar: the left page margin beside the text column. A click
@@ -157,10 +158,9 @@ export function installSelectionBar(editor: Editor): () => void {
     band: Band
     unit: Unit
     anchor: Range
-    pane: HTMLElement | null
+    scroll: DragAutoscroll | null
     clientY: number
   } | null = null
-  let frame = 0
 
   const enabled = () => !getActiveSubEditor() && !dom.closest('.page-wrap.hf-editing')
 
@@ -204,38 +204,17 @@ export function installSelectionBar(editor: Editor): () => void {
     const pane = dom.closest('.doc-zoom.multipage')
       ? null
       : dom.closest<HTMLElement>('.editor-scroll')
-    drag = { band, unit, anchor: range, pane, clientY: e.clientY }
+    // Preventing native selection also disables its autoscroll.
+    const scroll = pane && dragAutoscroll(pane, updateDrag)
+    drag = { band, unit, anchor: range, scroll, clientY: e.clientY }
     window.addEventListener('mousemove', onDragMove, true)
     window.addEventListener('mouseup', onDragEnd, true)
     window.addEventListener('blur', onDragEnd)
   }
 
-  // Preventing native selection also disables its autoscroll. Keep probing the
-  // visible edge as new lines scroll under a stationary pointer.
-  const updateDrag = (elapsed = 0) => {
+  const updateDrag = () => {
     if (!drag) return
-    const { pane, anchor } = drag
-    let { clientY } = drag
-    if (pane?.clientHeight) {
-      const top = pane.getBoundingClientRect().top + pane.clientTop
-      const bottom = top + pane.clientHeight
-      clientY = Math.max(top + 1, Math.min(bottom - 1, clientY))
-      // Ramp up over the outer 24 px to about 700 px/s, independent of mouse event rate.
-      const edge = Math.min(24, pane.clientHeight / 2)
-      const distance = clientY - Math.max(top + edge, Math.min(bottom - edge, clientY))
-      if (distance && !frame) {
-        if (elapsed) {
-          const before = pane.scrollTop
-          pane.scrollTop += Math.sign(distance) * Math.ceil((Math.abs(distance) * elapsed) / 32)
-          if (pane.scrollTop === before) return
-        }
-        const start = performance.now()
-        frame = requestAnimationFrame(() => {
-          frame = 0
-          updateDrag(Math.min(50, performance.now() - start))
-        })
-      }
-    }
+    const { anchor, clientY } = drag
     const root = bandOf(dom) ?? drag.band
     const y = Math.min(Math.max(clientY, root.top), root.bottom)
     const cur = unitRangeAt(view, bandAt(view, root, y), y, drag.unit)
@@ -248,12 +227,11 @@ export function installSelectionBar(editor: Editor): () => void {
   }
   const onDragMove = (e: MouseEvent) => {
     if (!drag || !(e.buttons & 1)) return onDragEnd()
-    drag.clientY = e.clientY
+    drag.clientY = drag.scroll ? drag.scroll.track(e.clientY) : e.clientY
     updateDrag()
   }
   const onDragEnd = () => {
-    if (frame) cancelAnimationFrame(frame)
-    frame = 0
+    drag?.scroll?.stop()
     drag = null
     window.removeEventListener('mousemove', onDragMove, true)
     window.removeEventListener('mouseup', onDragEnd, true)
