@@ -1679,6 +1679,7 @@ async function buildBlockOf(
         hostXml.includes('<w:drawing') &&
         (hostXml.includes('<pic:pic') || hostXml.includes('<a:blip'))
       if (anchoredPics || VML_PICT_RID_RE.test(hostXml)) await resolveBlipMedia(detect, ctx)
+      const hostAlign = /<w:jc w:val="([^"]+)"/.exec(hostXml)?.[1]
       const textboxes = ownDrawings(
         extractTextboxes(
           detect,
@@ -1687,6 +1688,7 @@ async function buildBlockOf(
             ? {
                 shapes: true,
                 pictures: true,
+                align: hostAlign,
                 section: ctx.sectionAt?.(el.start),
                 docOffset: el.start,
                 firstPage:
@@ -2130,6 +2132,7 @@ async function buildBlockOf(
       extractTextboxes(detect, ctx, {
         shapes: true,
         pictures: true,
+        align: /<w:jc w:val="([^"]+)"/.exec(stripTextboxes(detect))?.[1],
         section: ctx.sectionAt?.(el.start),
         docOffset: el.start,
         // page-pinning needs content ABOVE the anchor paragraph to matter: a
@@ -4163,6 +4166,26 @@ function extractTextboxes(
     const extentCx = parseInt(/<wp:extent[^>]*cx="(\d+)"/.exec(frag)?.[1] ?? '', 10)
     const inlineExtentWidthPx =
       inlineExtentPx > 0 && frags.length === 1 && extentCx > 0 ? emuToPx(extentCx) : 0
+    // An inline wpg group's children carry group-local EMU offsets starting at 0.
+    // Word places the whole group according to the host paragraph's w:jc, while
+    // our floating boxes measure from the column's left edge: shift them by the
+    // centring/right-alignment margin of the group within the column (#3535 C08-07).
+    const align = opts?.align
+    let groupShiftEmu = 0
+    if (
+      !meta.anchored &&
+      frags.length === 1 &&
+      opts?.section &&
+      (align === 'center' || align === 'right' || align === 'end') &&
+      extentCx > 0
+    ) {
+      const colWEmu =
+        (opts.section.pageWidth - opts.section.marginLeft - opts.section.marginRight) * EMU_PER_TWIP
+      if (colWEmu > extentCx) {
+        groupShiftEmu =
+          align === 'center' ? Math.round((colWEmu - extentCx) / 2) : Math.round(colWEmu - extentCx)
+      }
+    }
     const fragRelSize = drawingRelSizeOf(frag)
     const groupPath: number[] = []
     const loneShape = (frag.match(/<wps:wsp[\s>]/g) ?? []).length === 1
@@ -4180,7 +4203,7 @@ function extractTextboxes(
         const off = attrsOf(findChild(xfrm ?? {}, 'a:off') ?? {})
         const x = parseInt(off['x'] ?? '', 10)
         const y = parseInt(off['y'] ?? '', 10)
-        if (Number.isFinite(x)) box.offsetXEmu = Math.round(ctm.tx + x * ctm.sx)
+        if (Number.isFinite(x)) box.offsetXEmu = Math.round(ctm.tx + x * ctm.sx) + groupShiftEmu
         if (Number.isFinite(y)) box.offsetYEmu = Math.round(ctm.ty + y * ctm.sy)
         const placed = placedInGroups(xfrm, ctm)
         if (placed) placeGroupedBox(box, placed)
@@ -4236,7 +4259,7 @@ function extractTextboxes(
         const off = attrsOf(findChild(xfrm ?? {}, 'a:off') ?? {})
         const x = parseInt(off['x'] ?? '', 10)
         const y = parseInt(off['y'] ?? '', 10)
-        if (Number.isFinite(x)) box.offsetXEmu = Math.round(ctm.tx + x * ctm.sx)
+        if (Number.isFinite(x)) box.offsetXEmu = Math.round(ctm.tx + x * ctm.sx) + groupShiftEmu
         if (Number.isFinite(y)) box.offsetYEmu = Math.round(ctm.ty + y * ctm.sy)
         const placed = placedInGroups(xfrm, ctm)
         if (placed) placeGroupedBox(box, placed)
