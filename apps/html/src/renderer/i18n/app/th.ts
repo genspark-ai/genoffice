@@ -47,6 +47,7 @@ export const th = {
   zoomOut: 'ย่อ',
   undo: 'เลิกทำ',
   redo: 'ทำซ้ำ',
+  versionsHistory: 'ประวัติเวอร์ชัน',
   cursorPos: 'บรรทัด {line} คอลัมน์ {col}',
   charCount: '{n} อักขระ',
   previewNeedsSave: 'รูปภาพและสไตล์แบบพาธสัมพัทธ์จะแสดงในตัวอย่างหลังบันทึกไฟล์',

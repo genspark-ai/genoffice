@@ -3,6 +3,7 @@ import { Home } from './Home'
 import { Onboarding } from './Onboarding'
 import { StarPromptCard } from './StarPromptCard'
 import { TabBar } from './TabBar'
+import { VersionsDrawer } from './VersionsPanel'
 
 interface AppFrameProps {
   /** resolved before first paint (main.tsx) so home never flashes under the overlay */
@@ -70,6 +71,9 @@ export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
       {starPromptDocOpens !== null && !showOnboarding && homeActive && (
         <StarPromptCard docOpens={starPromptDocOpens} onClose={() => setStarPromptDocOpens(null)} />
       )}
+      {/* versions drawer: right gutter beside the document (the editor view
+          shrinks by its width while open), every file type, 2026-12-24 */}
+      <VersionsDrawer />
     </div>
   )
 }

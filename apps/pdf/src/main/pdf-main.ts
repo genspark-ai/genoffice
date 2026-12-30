@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { copyFile, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { BrowserWindow, WebContentsView, app, dialog, ipcMain, shell } from 'electron'
@@ -95,6 +96,7 @@ import type {
   SplitPdfResult,
   SavePdfRequest,
   SavePdfResult,
+  BuildForDiffResult,
   CropPagesRequest,
   CropPagesResult,
   CreateDocumentRequest,
@@ -1605,6 +1607,36 @@ function registerPdfIpc(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
+
+  // Inline diff of the versions panel (design 2026-12-25, round 4): build the
+  // bytes the open document WOULD have with the pending edits applied — the
+  // save pipeline reused whole (savePdfToPath), writing to a temp file that
+  // is removed before returning. The document on disk is never touched; the
+  // shell extracts text from the bytes and diffs against HEAD. Redactions are
+  // excluded: irreversible transactions are not preview material (the panel
+  // falls back to the disk diff for them).
+  ipcMain.handle(
+    PDF_CHANNELS.buildForDiff,
+    async (e, request: SavePdfRequest): Promise<BuildForDiffResult> => {
+      const path = request?.path
+      if (typeof path !== 'string' || !allowedByWc.get(e.sender.id)?.has(path)) {
+        return { ok: false, error: 'pdf: path not granted to this view' }
+      }
+      if (request.redactions !== undefined) {
+        return { ok: false, error: 'pdf: redactions are not previewed' }
+      }
+      const temp = join(tmpdir(), `genoffice-pdf-diff-${randomUUID()}.pdf`)
+      try {
+        await savePdfToPath(path, temp, request)
+        const bytes = new Uint8Array(await readFile(temp))
+        return { ok: true, bytes }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      } finally {
+        await rm(temp, { force: true })
+      }
+    },
+  )
 
   ipcMain.handle(PDF_CHANNELS.requestRedactionCopy, async (e, path: unknown): Promise<boolean> => {
     if (typeof path !== 'string' || !allowedByWc.get(e.sender.id)?.has(path)) return false

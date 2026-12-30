@@ -6,6 +6,7 @@ export type TabMenuStringKey =
   | 'menuTabSave'
   | 'menuTabSaveAs'
   | 'menuTabPrint'
+  | 'menuTabVersions'
   | 'menuTabRename'
   | 'menuTabDuplicate'
   | 'menuTabSplitBeside'
@@ -29,6 +30,8 @@ export interface TabMenuActions {
   save(id: string): void
   saveAs(id: string): void
   print(id: string): void
+  /** open the shell's read-only version-history panel for the tab's file */
+  versions(id: string): void
   openInNewWindow(id: string): void
   splitBeside(id: string): void
   rename(id: string): void
@@ -106,6 +109,12 @@ export function tabMenuTemplate(input: TabMenuInput): MenuItemConstructorOptions
       label: tm('menuTabPrint'),
       enabled: document,
       click: () => actions.print(tab.id),
+    },
+    {
+      id: 'versions',
+      label: tm('menuTabVersions'),
+      enabled: !!file,
+      click: () => actions.versions(tab.id),
     },
     { type: 'separator' },
     {

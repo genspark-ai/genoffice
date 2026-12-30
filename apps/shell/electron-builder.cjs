@@ -824,6 +824,13 @@ const config = {
         target: 'nsis',
         arch: [winArch],
       },
+      // portable build: a single exe that unpacks itself to a temp dir and
+      // leaves nothing behind (no registry, no uninstaller) — for carrying
+      // between machines. Same appOutDir (win-unpacked) feeds both targets.
+      {
+        target: 'portable',
+        arch: [winArch],
+      },
     ],
     extraResources: [
       {

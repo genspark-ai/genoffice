@@ -3,9 +3,9 @@
  * for the bookmarked paragraph, kept in step with the numbering as the document changes.
  */
 import { Extension } from '@tiptap/core'
-import type { Node as PmNode } from '@tiptap/pm/model'
+import type { Node as PmNode, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
-import type { Transform } from '@tiptap/pm/transform'
+import { ReplaceStep, type Transform } from '@tiptap/pm/transform'
 import {
   computeListNumberSites,
   paragraphNumberText,
@@ -266,6 +266,37 @@ const bringsNumberRef = (tr: Transaction): boolean =>
     return found
   })
 
+/** a slice carrying a block boundary or a number-reference mark can change numbering or a ref's text */
+const sliceTouchesNumbering = (slice: Slice): boolean => {
+  let touch = false
+  slice.content.descendants((node) => {
+    if (touch) return false
+    if (!node.isInline || node.marks.some(isNumberRefMark)) touch = true
+    return false
+  })
+  return touch
+}
+
+/**
+ * a plain inline text edit inside one top-level block: paragraph count, list
+ * items, bookmarks and reference results all stand (typing in a bullet does not
+ * renumber it). Every keystroke used to rebuild the whole reference state and
+ * rescan the doc twice (probe: ~130 ms per 20 keys).
+ */
+const plainInlineEdit = (tr: Transaction): boolean => {
+  if (!tr.docChanged || tr.steps.length !== 1) return false
+  const step = tr.steps[0]
+  if (!(step instanceof ReplaceStep)) return false
+  const before = tr.before
+  if (!before || before.childCount !== tr.doc.childCount) return false
+  if (sliceTouchesNumbering(step.slice)) return false
+  try {
+    return !sliceTouchesNumbering(before.slice(step.from, step.to))
+  } catch {
+    return false
+  }
+}
+
 export const NumberRefsExtension = Extension.create({
   name: 'numberRefs',
   addProseMirrorPlugins() {
@@ -282,15 +313,22 @@ export const NumberRefsExtension = Extension.create({
           init: (_, state) => (hasNumberRef(state.doc) ? stateOf(state.doc) : NONE),
           apply: (tr, old) => {
             if (!tr.docChanged) return old
-            return old.has || bringsNumberRef(tr) ? stateOf(tr.doc) : old
+            if (old.has) {
+              if (bringsNumberRef(tr)) return stateOf(tr.doc)
+              if (plainInlineEdit(tr)) return old
+              return stateOf(tr.doc)
+            }
+            return bringsNumberRef(tr) ? stateOf(tr.doc) : old
           },
         },
         appendTransaction(transactions, oldState, newState) {
           const defs = defsOf()
           const redefined = defs !== seenDefs
           seenDefs = defs
-          if (!redefined && !transactions.some((tr) => tr.docChanged)) return null
+          const changed = transactions.filter((tr) => tr.docChanged)
+          if (!redefined && changed.length === 0) return null
           if (!numberRefKey.getState(newState)?.has) return null
+          if (!redefined && changed.every(plainInlineEdit)) return null
           // a reference that agreed with its paragraph before the change follows it
           const trusted = numberRefKey.getState(oldState)?.trusted ?? NONE.trusted
           if (trusted.size === 0) return null

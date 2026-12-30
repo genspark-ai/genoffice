@@ -278,6 +278,16 @@ describe('paragraph-number references a Word file already holds', () => {
     expect(await dirtyFieldParts(out.bytes)).toEqual([])
   })
 
+  it('plain typing inside a numbered item leaves the references standing; a new item still renumbers', async () => {
+    const { editor } = await open(FILE)
+    expect(refTexts(editor)).toEqual(['1.(a)', '2', '7'])
+    // inline text edit in the first list item: no list structure or ref mark touched
+    editor.view.dispatch(editor.state.tr.insertText('X', 2))
+    expect(refTexts(editor)).toEqual(['1.(a)', '2', '7'])
+    insertItemBefore(editor, 0)
+    expect(refTexts(editor)).toEqual(['2.(a)', '3', '7'])
+  })
+
   it('a new reference beside a stale one to the same paragraph follows the numbering on its own', async () => {
     const { editor, parsed } = await open(FILE)
     const end = editor.state.doc.content.size

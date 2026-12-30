@@ -69,34 +69,44 @@ function fieldAround(parent: PmNode, base: number, index: number, mark: Mark): F
 /** Word's Lock Fields: the result stands until the field is unlocked */
 export const isFieldLocked = (mark: Mark): boolean => mark.attrs.locked === true
 
-/** every field in the document, in order */
+/** every field in the document, in order; `onlyTables` limits the scan to the
+ *  named top-level tables (their positions in `doc` content) */
 export function collectFields(
   doc: PmNode,
   markType = doc.type.schema.marks.instrField,
+  onlyTables?: ReadonlySet<number>,
 ): FieldRange[] {
   const out: FieldRange[] = []
   if (!markType) return out
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return
-    let i = 0
-    let offset = pos + 1
-    while (i < node.childCount) {
-      const child = node.child(i)
-      const mark = child.isText ? child.marks.find((m) => m.type === markType) : undefined
-      if (!mark) {
-        offset += child.nodeSize
-        i++
-        continue
+  const scan = (root: PmNode, base: number) => {
+    root.descendants((node, pos) => {
+      if (!node.isTextblock) return
+      const at = base + pos
+      let i = 0
+      let offset = at + 1
+      while (i < node.childCount) {
+        const child = node.child(i)
+        const mark = child.isText ? child.marks.find((m) => m.type === markType) : undefined
+        if (!mark) {
+          offset += child.nodeSize
+          i++
+          continue
+        }
+        const field = fieldAround(node, at + 1, i, mark)
+        out.push(field)
+        while (offset < field.to) {
+          offset += node.child(i).nodeSize
+          i++
+        }
       }
-      const field = fieldAround(node, pos + 1, i, mark)
-      out.push(field)
-      while (offset < field.to) {
-        offset += node.child(i).nodeSize
-        i++
-      }
-    }
-    return false
-  })
+      return false
+    })
+  }
+  if (onlyTables) {
+    doc.forEach((node, offset) => {
+      if (onlyTables.has(offset)) scan(node, offset + 1)
+    })
+  } else scan(doc, 0)
   return out
 }
 

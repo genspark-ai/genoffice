@@ -37,6 +37,14 @@ function isTabStop(el: HTMLElement): boolean {
 /** the open modals, the one opened last on top */
 const openModals: HTMLElement[] = []
 
+/** An app's own registry cannot see these: dialogs built from this library
+ *  (RedactDialog and friends) register here, so an app whose key layer checks
+ *  a registry (docs' isModalOpen) must ask both registries, or a shared dialog
+ *  looks closed and the keys fall through to the page behind it. */
+export function hasOpenSharedModal(): boolean {
+  return openModals.some((el) => el.isConnected)
+}
+
 /** Tab with the focus on the page: the top modal takes it back, ahead of any dialog under it. */
 function onLostTab(e: KeyboardEvent): void {
   const top = openModals.at(-1)

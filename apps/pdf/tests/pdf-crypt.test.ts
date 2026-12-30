@@ -7,12 +7,18 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFStream, PDFString } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { WrongPasswordError, decryptDocument, encryptDocument } from '../src/main/pdf-crypt'
 import { applySaveRequest, savePdfToPath } from '../src/main/save-pdf'
 import type { SavePdfRequest } from '../src/shared/ipc'
+
+vi.mock('electron', () => ({
+  // the save pipeline's git hook (versionCommit) reads userData through it;
+  // the test never inspects the store — a scratch folder keeps it out of the way
+  app: { getPath: () => join(tmpdir(), 'genoffice-pdf-versions-crypt') },
+}))
 
 const fixture = (name: string): Uint8Array =>
   new Uint8Array(readFileSync(join(__dirname, 'fixtures', name)))

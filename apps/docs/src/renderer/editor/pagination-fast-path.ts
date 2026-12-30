@@ -1,5 +1,5 @@
 import type { Transaction } from '@tiptap/pm/state'
-import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
+import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
 import type { BlockBox, PageSlice } from '../pagination-types'
 
 /**
@@ -146,4 +146,44 @@ export function firstChangedTopLevelIndex(tr: Transaction): number | null {
   })
   if (unknown || min === Infinity) return null
   return tr.doc.resolve(Math.max(0, Math.min(min, tr.doc.content.size))).index(0)
+}
+
+/**
+ * Top-level indices of every block an attribute-only transaction touched (a
+ * TOC page refresh rewrites `fieldDisplay` on many tocLine nodes in one
+ * transaction — the fast path re-checks each of them).
+ *
+ * Only size-preserving attribute changes qualify: an `AttrStep` or a
+ * `ReplaceStep` replacing a node with one of the same size. Anything else
+ * (insert, delete, split, wrap) returns null — the caller then runs the
+ * regular whole-document path. Same position mapping as
+ * `firstChangedTopLevelIndex`.
+ */
+export function changedTopLevelIndices(tr: Transaction): number[] | null {
+  const maps = tr.mapping.maps
+  const out = new Set<number>()
+  const add = (pos: number) => {
+    out.add(tr.doc.resolve(Math.max(0, Math.min(pos, tr.doc.content.size))).index(0))
+  }
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i]!
+    const carry = (pos: number) => {
+      let p = pos
+      for (let j = i + 1; j < maps.length; j++) p = maps[j].map(p, -1)
+      return p
+    }
+    if (step instanceof AttrStep) {
+      add(carry(step.pos))
+      continue
+    }
+    if (!(step instanceof ReplaceStep)) return null
+    if (
+      step.slice.openStart !== 0 ||
+      step.slice.openEnd !== 0 ||
+      step.to - step.from !== step.slice.size
+    )
+      return null
+    add(carry(step.from))
+  }
+  return [...out]
 }

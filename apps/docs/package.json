@@ -23,6 +23,8 @@
     "@genoffice/i18n": "*",
     "@genoffice/ai-provider": "*",
     "@genoffice/ai-search": "*",
+    "@genoffice/doc-diff": "*",
+    "@genoffice/doc-versioning": "*",
     "@genoffice/docx-engine": "*",
     "@genoffice/file-parse": "*",
     "@genoffice/project-store": "*",

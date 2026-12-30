@@ -1,5 +1,5 @@
 import { RibbonGroup } from '@genoffice/ui/ribbon-group'
-import { useContext, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { type SectionSettings } from '@genoffice/docx-engine'
 import { MarginDialog, marginsFitPage, type PageMargins } from './MarginDialog'
 import { LengthInput } from './LengthInput'
@@ -162,6 +162,18 @@ export function LayoutTab({
   const enabled = hasDoc && !!section
   const [marginDialog, setMarginDialog] = useState(false)
   const [paperDialog, setPaperDialog] = useState(false)
+  // The memoized ribbon skips selection-only re-renders, but this tab reads
+  // the live editor (paraAttrs, the fields' selection key): follow the
+  // selection, or the fields keep another paragraph's values and a stale key
+  // remounts the focused field mid-typing and drops what was typed into it.
+  const [, setSelTick] = useState(0)
+  useEffect(() => {
+    const onSel = () => setSelTick((n) => n + 1)
+    editor.on('selectionUpdate', onSel)
+    return () => {
+      editor.off('selectionUpdate', onSel)
+    }
+  }, [editor])
   // Word's gallery captions; a mirrored preset reads inside/outside instead of left/right
   const marginCaption = (m: PageMargins & { mirror?: true }) =>
     `${t('ribbonMarginTop')} ${format(m.top)} · ${t('ribbonMarginBottom')} ${format(m.bottom)} · ${t(m.mirror ? 'ribbonMarginInside' : 'ribbonMarginLeft')} ${format(m.left)} · ${t(m.mirror ? 'ribbonMarginOutside' : 'ribbonMarginRight')} ${format(m.right)}`

@@ -5,6 +5,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { rangeSlot } from '../dom-range'
 import {
   DeferredMeasure,
+  SETTLED_MEASURE_DELAY_MS,
   SettledParagraphCache,
   ViewMemories,
   domAtWithin,
@@ -177,6 +178,9 @@ declare module '@tiptap/core' {
 }
 
 export const justifyShrinkPluginKey = new PluginKey<DecorationSet>('justifyShrink')
+/** meta on a convergence-round dispatch: the paginator keeps its pending pass
+ *  debounced instead of spending a follow-up per round */
+export const JUSTIFY_CONVERGE_META = 'justifyConverge'
 
 /** scripts that break lines without spaces or reorder visually (bidi) —
  *  the word-token model does not hold, leave those paragraphs untouched */
@@ -292,12 +296,44 @@ const memories = new ViewMemories<ViewMemory>(() => ({
   domWidth: -1,
 }))
 
+/** ---- diagnostic (GOAL 22): per-call cost + scope of the width listeners ---- */
+function wwDiag(key: string, blocks: number, t0: number): void {
+  if (typeof window === 'undefined') return
+  const d = ((window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??=
+    [])
+  d.push({ key, blocks, ms: Math.round(performance.now() - t0) })
+}
+
 class JustifyShrinkView {
   private lastSig = ''
   private seenSigs = new Set<string>()
-  private afterEdit = new DeferredMeasure(() => this.measure())
+  private afterEdit = new DeferredMeasure(() => this.measure(undefined, 'afterEdit'))
+  /** the settled event's cold delta measure, deferred out of the synchronous
+   *  dispatch so it does not stack on the task that ends the load; a
+   *  pagination pass flushes it before it slices (flushDeferredMeasures) */
+  private afterSettled = new DeferredMeasure(() => {
+    // ---- diagnostic (GOAL 22): the deferred measure's own cost ----
+    const t0 = performance.now()
+    try {
+      this.measure([], 'settled')
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d['js:settled-deferred'] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
+  })
   /** the passes since an edit, until a layout input changes: only what the edit touched is measured */
   private afterTyping = false
+  /** true while measureRun dispatches its own decorations: the plugin view update
+   *  that follows is this loop's next round, not a synchronous re-entry */
+  private selfDispatch = false
+  /** next convergence round (setTimeout 0): each round is a task of its own
+   *  instead of 4-5 nested update measures inside the dispatching task (the
+   *  settle pass carried 1.1-1.8 s of nested convergence) */
+  private convergeTimer = 0
   private frozen = false
   private retryRaf = 0
   private retries = 0
@@ -305,39 +341,106 @@ class JustifyShrinkView {
   private mem: ViewMemory
   private onFontsLoaded = () => {
     this.invalidate()
-    this.measure()
+    this.measure(undefined, 'fonts')
   }
   // style-level w:jc arrives with the doc stylesheet after setContent measured
   private onDocCss = () => {
-    this.invalidate()
-    this.measure()
+    // ---- diagnostic (GOAL 22): the full-clear + measure path ----
+    const t0 = performance.now()
+    try {
+      this.invalidate()
+      this.measure(undefined, 'doc-css')
+    } finally {
+      wwDiag('js:doc-css', -1, t0)
+    }
   }
-  /** a pass over the streaming tail ran; how many of them a layout input then
-   *  threw away. Twice and the widths are still landing with every pagination
-   *  pass (columns): the rest waits for the settled event */
+  /** a landed pass measured; how many full cache clears (fonts / doc css /
+   *  resize) have landed since. Twice and the layout inputs are still moving
+   *  under the stream: the rest waits for the settled event */
   private streamMeasured = false
   private streamWasted = 0
   private stream = -1
+  private cancelConverge() {
+    if (this.convergeTimer) window.clearTimeout(this.convergeTimer)
+    this.convergeTimer = 0
+  }
+  private scheduleConverge() {
+    if (this.convergeTimer) return
+    this.convergeTimer = window.setTimeout(() => {
+      this.convergeTimer = 0
+      this.measure(undefined, 'converge')
+    }, 0)
+  }
   // the paragraphs measured while the tail streamed keep their results
   private onPhasedContent = (event: Event) => {
-    const landed = event.type === PHASED_CONTENT_LANDED_EVENT
-    if (this.stream !== phasedStream()) this.streamWasted = 0
-    this.stream = phasedStream()
-    if (landed && this.streamWasted >= 2) return
-    this.streamMeasured = landed
-    if (!landed) this.mem.results.restartRounds()
-    if (!landed) this.mem.results.forgetLateRewrapped(this.view.state.doc)
-    this.afterTyping = false
-    this.restartConvergence()
-    this.measure()
+    // ---- throwaway instrumentation (GOAL 22): per-listener dispatch cost ----
+    const t0 = performance.now()
+    const wkey = `js:${event.type === PHASED_CONTENT_LANDED_EVENT ? 'landed' : 'settled'}`
+    try {
+      this.cancelConverge()
+      const landed = event.type === PHASED_CONTENT_LANDED_EVENT
+      if (this.stream !== phasedStream()) this.streamWasted = 0
+      this.stream = phasedStream()
+      if (landed && this.streamWasted >= 2) return
+      this.streamMeasured = landed
+      if (!landed) this.mem.results.restartRounds()
+      if (!landed) this.mem.results.forgetLateRewrapped(this.view.state.doc)
+      this.afterTyping = false
+      this.restartConvergence()
+      // The landed events warm the cache only (measure without dispatching):
+      // every chunk's new paragraphs are measured once at the tail size they
+      // landed at, so after a font load invalidated the cache the stream refills
+      // it incrementally instead of the settled pass measuring all ~5200
+      // candidates cold in one task (2.3 s + convergence). The settled event
+      // still does the authoritative measure + decoration dispatch; what it
+      // finds settled and still the same box is skipped.
+      if (landed) this.measure(null, 'landed', true)
+      else this.afterSettled.schedule(SETTLED_MEASURE_DELAY_MS)
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d[wkey] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
   }
   private onWrapWidths = (event: Event) => {
-    const blocks = wrapWidthBlocksOf(event)
-    if (!blocks) return this.onDocCss()
-    this.mem.results.forgetWithin(blocks)
-    this.afterTyping = false
-    this.restartConvergence()
-    this.measure()
+    // ---- diagnostic (GOAL 22): per-listener dispatch cost, per call ----
+    const t0 = performance.now()
+    let blocks: readonly HTMLElement[] | null = null
+    try {
+      blocks = wrapWidthBlocksOf(event)
+      ;((window as unknown as { __wrapBlocks?: number[] }).__wrapBlocks ??= []).push(
+        blocks ? blocks.length : -1,
+      )
+      if (!blocks) {
+        // no blocks named: every block's width may have moved, but the cache's
+        // rectKey gate re-measures exactly what the new widths moved (a
+        // section width shows up in offsetWidth; letter-spacing re-wraps and
+        // shows up in the height). Only a doc-stylesheet change invalidates
+        // results that keep their box, so this path keeps the cache instead
+        // of clearing it (GOAL 22: the clear + full measure cost the startup
+        // final pass 1328ms).
+        this.afterTyping = false
+        this.restartConvergence()
+        this.measure(undefined, 'wrap-widths-full')
+        return
+      }
+      this.mem.results.forgetWithin(blocks)
+      this.afterTyping = false
+      this.restartConvergence()
+      this.measure(blocks, 'wrap-widths')
+    } finally {
+      const ms = performance.now() - t0
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d['js'] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += ms
+      wwDiag('js:wrap-widths', blocks ? blocks.length : -1, t0)
+    }
   }
 
   constructor(
@@ -345,7 +448,7 @@ class JustifyShrinkView {
     private storage: JustifyShrinkStorage,
   ) {
     this.mem = memories.claim(view, this)
-    this.measure()
+    this.measure(undefined, 'init')
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
     document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
@@ -357,7 +460,7 @@ class JustifyShrinkView {
         if (w === this.mem.domWidth) return
         this.mem.domWidth = w
         this.invalidate()
-        this.measure()
+        this.measure(undefined, 'resize')
       })
       this.resizeObserver.observe(view.dom)
     }
@@ -365,6 +468,7 @@ class JustifyShrinkView {
 
   /** layout input changed (resize, fonts): every paragraph re-measures */
   private invalidate() {
+    this.cancelConverge()
     if (this.streamMeasured && isPhasedContentPending()) {
       this.streamMeasured = false
       this.streamWasted++
@@ -385,6 +489,7 @@ class JustifyShrinkView {
   update(view: EditorView, prevState: EditorState) {
     if (view.state.doc !== prevState.doc) {
       // untouched paragraphs keep their settled results (keyed on node identity)
+      this.cancelConverge()
       this.restartConvergence()
       this.afterTyping = true
       // not on the keystroke: once typing pauses, or when a pagination pass asks
@@ -395,10 +500,14 @@ class JustifyShrinkView {
     ) {
       return
     }
-    this.measure()
+    // our own dispatch: measureRun scheduled the next round on a timer so the
+    // rounds are separate tasks, not a nested chain inside one update
+    if (this.selfDispatch) return
+    this.measure(undefined, 'update')
   }
 
   destroy() {
+    this.cancelConverge()
     document.fonts?.removeEventListener('loadingdone', this.onFontsLoaded)
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
     document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
@@ -407,6 +516,7 @@ class JustifyShrinkView {
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
     this.afterEdit.cancel()
+    this.afterSettled.cancel()
     memories.release(this.view, this)
   }
 
@@ -415,11 +525,31 @@ class JustifyShrinkView {
     this.retries++
     this.retryRaf = requestAnimationFrame(() => {
       this.retryRaf = 0
-      this.measure()
+      this.measure(undefined, 'retry')
     })
   }
 
-  private measure() {
+  private measure(scoped?: readonly HTMLElement[] | null, trigger = '?', warm = false): void {
+    // ---- diagnostic (GOAL 22): per-call attribution of the shrink loop ----
+    const t0 = performance.now()
+    const r = this.measureRun(scoped, warm, trigger)
+    if (typeof window !== 'undefined') {
+      const d = ((window as unknown as { __jsDiag?: Array<Record<string, unknown>> }).__jsDiag ??=
+        [])
+      d.push({ trigger, ts: Math.round(t0), ms: Math.round(performance.now() - t0), ...r })
+    }
+    // ---------------------------------------------------------------------------
+  }
+
+  private measureRun(
+    scoped?: readonly HTMLElement[] | null,
+    warm = false,
+    trigger = '?',
+  ): {
+    held: boolean
+    dispatched: boolean
+    sigSame: boolean
+  } {
     this.afterEdit.cancel()
     if (this.retryRaf) {
       cancelAnimationFrame(this.retryRaf)
@@ -427,13 +557,13 @@ class JustifyShrinkView {
     }
     const { view } = this
     // a streamed tail is still landing: measured when the landed and settled events ask
-    if (isPhasedMeasureHeld()) return
+    if (isPhasedMeasureHeld()) return { held: true, dispatched: false, sigSame: false }
     // PDF export parks the editor subtree (.app.pv-exporting); any layout
     // read here would force the parked document to re-lay out per print chunk
     if (view.dom.closest('.app.pv-exporting')) {
       this.retries = 0
       this.scheduleRetry()
-      return
+      return { held: false, dispatched: false, sigSame: false }
     }
     const old = justifyShrinkPluginKey.getState(view.state)
     if (!this.storage.enabled && !this.storage.expandBreakLines) {
@@ -441,11 +571,11 @@ class JustifyShrinkView {
         view.dispatch(
           view.state.tr.setMeta(justifyShrinkPluginKey, []).setMeta('addToHistory', false),
         )
-      return
+      return { held: false, dispatched: false, sigSame: false }
     }
     if (!view.dom.isConnected) {
       this.scheduleRetry()
-      return
+      return { held: false, dispatched: false, sigSame: false }
     }
 
     const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
@@ -457,35 +587,40 @@ class JustifyShrinkView {
 
     const shrinks: MeasuredShrink[] = []
     let measurable = paras.length === 0
-    const measuredAll = this.mem.results.measureAll(
-      view,
-      paras,
-      (para, el) => this.measureParagraph(para.node, para.pos, el),
-      this.afterTyping,
-    )
+    const measurePara = (para: { node: ProseMirrorNode; pos: number }, el: HTMLElement) =>
+      this.measureParagraph(para.node, para.pos, el)
+    // a wrap-widths event that names its blocks measures only those paragraphs;
+    // the rest keep their settled results (measureWithin falls back to null)
+    const measuredAll =
+      (scoped && this.mem.results.measureWithin(view, paras, measurePara, scoped)) ??
+      this.mem.results.measureAll(view, paras, measurePara, this.afterTyping, warm)
     for (const measured of measuredAll) {
       if (!measured) continue
       measurable = true
-      shrinks.push(...measured)
+      if (!warm) shrinks.push(...measured)
     }
     if (!measurable) {
       this.scheduleRetry()
-      return
+      return { held: false, dispatched: false, sigSame: false }
     }
     this.retries = 0
+    // streaming warm-up: fill the cache only; the settled event decides and
+    // dispatches the decorations
+    if (warm) return { held: false, dispatched: false, sigSame: false }
 
     const sig = JSON.stringify(shrinks.map((s) => [s.from, s.to, s.perChar]))
-    if (sig === this.lastSig) return
-    if (this.frozen) return
+    if (sig === this.lastSig) return { held: false, dispatched: false, sigSame: true }
+    if (this.frozen) return { held: false, dispatched: false, sigSame: false }
     if (this.seenSigs.has(sig) || this.seenSigs.size >= MEASURE_SIGS_MAX) {
       this.frozen = true
       console.warn('[docs] justify-shrink layout did not converge; keeping current decorations')
-      return
+      return { held: false, dispatched: false, sigSame: false }
     }
     this.seenSigs.add(sig)
     this.lastSig = sig
 
-    if (shrinks.length === 0 && (!old || old === DecorationSet.empty)) return
+    if (shrinks.length === 0 && (!old || old === DecorationSet.empty))
+      return { held: false, dispatched: false, sigSame: false }
     const decos = shrinks.map((s) =>
       Decoration.inline(s.from, s.to, {
         class: 'doc-jshrink',
@@ -493,9 +628,18 @@ class JustifyShrinkView {
       }),
     )
     planDecorations(old, decos)
-    view.dispatch(
-      view.state.tr.setMeta(justifyShrinkPluginKey, decos).setMeta('addToHistory', false),
-    )
+    this.selfDispatch = true
+    try {
+      const tr = view.state.tr.setMeta(justifyShrinkPluginKey, decos).setMeta('addToHistory', false)
+      if (trigger === 'converge') tr.setMeta(JUSTIFY_CONVERGE_META, true)
+      view.dispatch(tr)
+    } finally {
+      this.selfDispatch = false
+    }
+    // the decorations moved some lines: the next fixed-point round runs on its
+    // own task (skipped when the next measure finds the same list)
+    this.scheduleConverge()
+    return { held: false, dispatched: true, sigSame: false }
   }
 
   /** null = not measurable right now (hidden / not mounted) → retry */

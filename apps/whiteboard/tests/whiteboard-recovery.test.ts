@@ -55,6 +55,12 @@ const electron = vi.hoisted(() => {
     answers,
     asked,
     module: {
+      app: {
+        // versionCommit stores the git history under userData; the recovery
+        // tests never inspect it — a scratch folder keeps the store out of
+        // the board folder the tests list
+        getPath: () => join(tmpdir(), 'genoffice-whiteboard-versions'),
+      },
       WebContentsView,
       BrowserWindow: {
         getFocusedWindow: () => null,

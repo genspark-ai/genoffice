@@ -321,6 +321,9 @@
         "label": "Reveal Formatting"
       },
       {
+        "label": "Version History…"
+      },
+      {
         "label": "Zoom",
         "submenu": [
           {

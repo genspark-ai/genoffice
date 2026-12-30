@@ -735,6 +735,7 @@ export const cs = {
   aiNameFile: 'Pojmenovat pomocí AI…',
   appUndo: 'Zpět',
   appRedo: 'Znovu',
+  versionsHistory: 'Historie verzí',
   appUnsavedEditOne: '● {count} neuložená úprava',
   appUnsavedEditMany: '● {count} neuložených úprav',
   appSavedState: 'Uloženo',

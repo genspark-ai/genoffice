@@ -55,7 +55,7 @@ import type { RevisionFilter, RevisionScope } from '../editor/revision-filters'
 import type { ActionCommandId } from '../../shared/commands'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
 import { TRANSLATE_LANGS, ribbonLangKey } from './translate-langs'
-import { IconCaret } from './icons'
+import { IconCaret, IconClock } from './icons'
 import { WordIcon } from './word-icons'
 
 export { InsertTab, LinkInsertModal, TableInsertModal } from './ribbon-insert-tab'
@@ -1620,6 +1620,15 @@ export function ViewTab({
             >
               <CheckBoxMark on={showNav} />
               <span className="rb-small-label">{t('ribbonNavPane')}</span>
+            </button>
+            <button
+              className="rb-small"
+              disabled={!hasDoc}
+              data-tip={t('ribbonVersionsTip')}
+              onClick={() => runCommand('show-versions')}
+            >
+              <IconClock size={14} />
+              <span className="rb-small-label">{t('ribbonVersions')}</span>
             </button>
           </div>
         </div>

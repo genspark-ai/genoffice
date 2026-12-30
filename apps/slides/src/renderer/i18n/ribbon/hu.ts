@@ -58,6 +58,7 @@ export const hu = {
   ribbonFileExportVideo: 'Exportálás videóként (MP4)…',
   ribbonUnsavedSuffix: ' — Mentetlen',
   ribbonSaveTip: 'Mentés (⌘S)',
+  versionsHistory: 'Verzióelőzmények',
   ribbonAutoSave: 'Automatikus mentés',
   ribbonAutoSaveTip: 'Bekapcsolt állapotban 30 másodpercenként menti a fájlt',
   ribbonUndo: 'Visszavonás',

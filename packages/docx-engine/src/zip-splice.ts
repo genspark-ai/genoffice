@@ -315,16 +315,26 @@ export async function lazyMediaHashesIn(bytes: Buffer): Promise<Set<string>> {
  * one before returning or throwing, including on error paths. Provide a
  * fresh handle per hash (for example `() => openZipFile(path)`) and do not
  * reuse a handle after the call.
+ *
+ * `fallbackSourceFor` (optional) is tried when the primary source is
+ * unavailable or lacks the part's entry (e.g. the on-disk source file was
+ * deleted/locked, or its media parts were renamed between versions): the
+ * caller can serve the media from another copy of the document — the
+ * version store's HEAD blob, which lives independently of the disk file.
+ * A missing entry in BOTH sources still throws: the part's bytes genuinely
+ * do not exist anywhere.
  */
 export async function materializeDocx(
   bytes: Buffer,
   sourceFor: (hash: string) => Promise<ZipFile | null>,
+  opts?: { fallbackSourceFor?: (hash: string) => Promise<ZipFile | null> },
 ): Promise<Buffer> {
   const src = bufferSource(bytes)
   const entries = await readZipEntries(src)
   const out: OutEntry[] = []
   let swapped = false
   const cache = new Map<string, ZipFile | null>()
+  const fallbackCache = new Map<string, ZipFile | null>()
   const owned = new Set<ZipFile>()
   try {
     for (const e of entries) {
@@ -340,11 +350,24 @@ export async function materializeDocx(
         cache.set(hash, source)
         if (source) owned.add(source)
       }
-      const original = source?.entries.get(e.name)
-      if (!source || !original) throw new Error(`lazy media source unavailable for ${e.name}`)
+      let original = source?.entries.get(e.name)
+      let used = source
+      if (!original && opts?.fallbackSourceFor) {
+        let fallback = fallbackCache.get(hash)
+        if (fallback === undefined) {
+          fallback = await opts.fallbackSourceFor(hash)
+          fallbackCache.set(hash, fallback)
+          if (fallback) owned.add(fallback)
+        }
+        if (fallback?.entries.get(e.name)) {
+          original = fallback.entries.get(e.name)
+          used = fallback
+        }
+      }
+      if (!used || !original) throw new Error(`lazy media source unavailable for ${e.name}`)
       out.push({
         meta: { ...original, nameBytes: e.nameBytes },
-        data: await source.read(original.dataOffset, original.csize),
+        data: await used.read(original.dataOffset, original.csize),
       })
       swapped = true
     }

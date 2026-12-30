@@ -758,6 +758,7 @@ export const hu = {
   aiNameFile: 'Névadás AI-val…',
   appUndo: 'Visszavonás',
   appRedo: 'Újra',
+  versionsHistory: 'Verzióelőzmények',
   appUnsavedEditOne: '● {count} mentetlen módosítás',
   appUnsavedEditMany: '● {count} mentetlen módosítás',
   appSavedState: 'Mentve',

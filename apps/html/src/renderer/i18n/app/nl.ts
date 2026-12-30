@@ -48,6 +48,7 @@ export const nl = {
   zoomOut: 'Uitzoomen',
   undo: 'Ongedaan maken',
   redo: 'Opnieuw',
+  versionsHistory: 'Versiegeschiedenis',
   cursorPos: 'Rg {line}, kol {col}',
   charCount: '{n} tekens',
   previewNeedsSave:

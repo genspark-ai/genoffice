@@ -47,6 +47,7 @@ export const tr = {
   zoomOut: 'Uzaklaştır',
   undo: 'Geri Al',
   redo: 'Yinele',
+  versionsHistory: 'Sürüm Geçmişi',
   cursorPos: 'Sat {line}, Süt {col}',
   charCount: '{n} karakter',
   previewNeedsSave: 'Göreli görseller ve stiller dosya kaydedildikten sonra önizlemede görünür',

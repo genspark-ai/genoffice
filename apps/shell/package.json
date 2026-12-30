@@ -24,6 +24,8 @@
     "@genoffice/ai-provider": "*",
     "@genoffice/ai-search": "*",
     "@genoffice/docs": "*",
+    "@genoffice/doc-diff": "*",
+    "@genoffice/doc-versioning": "*",
     "@genoffice/docx-engine": "*",
     "@genoffice/electron-utils": "*",
     "@genoffice/cli": "*",

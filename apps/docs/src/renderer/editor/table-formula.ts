@@ -671,13 +671,14 @@ const MAX_PASSES = 4
 export function refreshTableFormulas(
   tr: Transaction,
   within: (tablePos: number | null) => boolean = () => true,
+  onlyTables?: ReadonlySet<number>,
 ): number {
   const changed = new Set<number>()
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const doc = tr.doc
     const context = bookmarkContext(doc)
     const jobs: Array<{ field: FieldRange; text: string; index: number; differs: boolean }> = []
-    collectFields(doc).forEach((field, index) => {
+    collectFields(doc, undefined, onlyTables).forEach((field, index) => {
       if (!isFormulaInstr(field.instr) || isFieldLocked(field.mark)) return
       const site = formulaSite(doc, field.from)
       if (!within(site ? site.tablePos : null)) return
@@ -812,7 +813,7 @@ export const TableFormulaExtension = Extension.create({
           const tables = editedTables(transactions, newState.doc)
           if (tables.size === 0) return null
           const tr = newState.tr
-          refreshTableFormulas(tr, (pos) => pos !== null && tables.has(pos))
+          refreshTableFormulas(tr, (pos) => pos !== null && tables.has(pos), tables)
           if (!tr.docChanged) return null
           return tr.setMeta(tableFormulaKey, true).setMeta(TRACK_IGNORE, true)
         },

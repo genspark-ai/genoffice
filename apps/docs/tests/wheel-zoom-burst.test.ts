@@ -44,7 +44,7 @@ function harness(initial = 100) {
     value: () => ({ left: 20, top: 30 }),
   })
   let zoom = initial
-  const anchor = { current: null as { vx: number; vy: number } | null }
+  const anchor = { current: null as { vx: number; vy: number; zoom: number } | null }
   const setup = runInNewContext(effectJs, {
     ...docsZoom,
     createZoomWheelClassifier,
@@ -84,7 +84,9 @@ it('retains every fast Ctrl+mouse notch through the installed Docs handler', () 
   const h = harness()
   for (const t of [0, 8, 16, 24]) expect(h.wheel(-120, t).defaultPrevented).toBe(true)
   expect(h.zoom()).toBe(140)
-  expect(h.anchor.current).toEqual({ vx: 130, vy: 150 })
+  // the anchor names the zoom value it was taken for: the canvas applies the
+  // zoom after ZOOM_CANVAS_APPLY_MS and only that value may consume it
+  expect(h.anchor.current).toEqual({ vx: 130, vy: 150, zoom: 140 })
 })
 it('slow and fast notches produce the same zoom change', () => {
   const slow = harness()

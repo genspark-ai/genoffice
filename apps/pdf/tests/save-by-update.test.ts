@@ -2,10 +2,16 @@ import { mkdtempSync, readFileSync as readBuffer, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, StandardFonts } from 'pdf-lib'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openFileBackedDocument } from '../src/main/file-backed-document'
 import { applySaveRequest, savePdfToPath } from '../src/main/save-pdf'
 import type { SavePdfRequest } from '../src/shared/ipc'
+
+vi.mock('electron', () => ({
+  // the save pipeline's git hook (versionCommit) reads userData through it;
+  // the test never inspects the store — a scratch folder keeps it out of the way
+  app: { getPath: () => join(tmpdir(), 'genoffice-pdf-versions-update') },
+}))
 
 const readFileSync = (path: string): Uint8Array => new Uint8Array(readBuffer(path))
 const PAGES = 6

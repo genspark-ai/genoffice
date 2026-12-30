@@ -57,6 +57,9 @@ export interface WhiteboardApi {
   // the page on screen, which is the one a reader or a change from outside the editor gets
   showPage(id: string): void
   save(asCopy?: boolean): Promise<boolean>
+  /** open/refresh the shell versions drawer for the active tab's document
+   *  (rail entry, 2026-12-24); the shell authorizes by active tab */
+  versionsToggle(): Promise<unknown>
   // to the board's own file, without a word; false only when it could not be written
   autoSave(): Promise<boolean>
   getAutoSaveDefault(): Promise<AutoSaveDefault>
@@ -101,6 +104,7 @@ export const WHITEBOARD_CHANNELS = {
   showPage: 'whiteboard:show-page',
   save: 'whiteboard:save',
   autoSave: 'whiteboard:auto-save',
+  versionsBuffer: 'whiteboard:versions-buffer',
   exportPdf: 'whiteboard:export-pdf',
   exportVisio: 'whiteboard:export-visio',
   insertPicture: 'whiteboard:insert-picture',

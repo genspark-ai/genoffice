@@ -4,6 +4,7 @@
 // properties. Stage 1 runs it in shadow next to the DOM scrape in
 // measureBlocks (invariant I9: plan == scrape for every block).
 import type { Node as PmNode } from '@tiptap/pm/model'
+import type { EditorView } from '@tiptap/pm/view'
 import type { EffectivePPr, ParsedDoc, SectionInfo, TableModel } from '@genoffice/docx-engine'
 import type { BlockBox, BlockMetaOf, RowPlan } from './pagination-types'
 import { outerTableRows } from './pagination-lines'
@@ -16,6 +17,7 @@ import {
   type PageRelVTarget,
 } from './editor/anchor-geometry'
 import type { FloatShiftState } from './editor/pagination-gaps'
+import { SettledParagraphCache } from './editor/settled-measure'
 
 export type { RowPlan } from './pagination-types'
 
@@ -560,14 +562,19 @@ export type PlanOf = (el: HTMLElement) => BlockPlan | undefined
 /** the plan keyed by each block's rendered element (view.nodeDOM), for measureBlocks */
 export function planByElement(
   doc: PmNode,
-  view: { nodeDOM(pos: number): Node | null },
+  view: EditorView,
   props: PlanProps,
   shiftOf?: (pos: number) => FloatShiftState | undefined,
 ): PlanOf {
   const byEl = new Map<HTMLElement, BlockPlan>()
+  // one walk of the view descriptors: view.nodeDOM(pos) descends through every
+  // top-level block for each call, so mapping a whole document's blocks cost
+  // N² — the same fix SettledParagraphCache.topLevelDom documents (a node
+  // decoration wrapper answers with its outermost element, as nodeDOM does)
+  const doms = SettledParagraphCache.topLevelDom(view)
   for (const p of buildBlockPlan(doc, props, shiftOf).values()) {
-    const dom = view.nodeDOM(p.pos)
-    if (dom instanceof HTMLElement) byEl.set(dom, p)
+    const dom = doms.get(p.node)
+    if (dom) byEl.set(dom, p)
   }
   return (el) => byEl.get(el)
 }

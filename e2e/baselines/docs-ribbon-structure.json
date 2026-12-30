@@ -1032,6 +1032,10 @@
         {
           "name": "Navigation Pane",
           "tag": "button"
+        },
+        {
+          "name": "Version History",
+          "tag": "button"
         }
       ]
     },

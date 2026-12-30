@@ -33,10 +33,18 @@ import {
 } from './para-border-merge'
 import { rangeSlot } from '../dom-range'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
-import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
+import { TOC_PAGE_REFRESH_META } from './toc-refresh'
+import {
+  DOC_CSS_COMMITTED_EVENT,
+  WRAP_WIDTHS_COMMITTED_EVENT,
+  wrapWidthBlocksOf,
+} from './cjk-punct-shrink'
 import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
 import {
+  DeferredMeasure,
+  SETTLED_MEASURE_DELAY_MS,
   SettledParagraphCache,
+  editedTextblocks,
   noteFloatTransaction,
   noteLateRewrap,
   structureGeneration,
@@ -618,6 +626,27 @@ export function tocLineFreeGap(g: TocLineGeometry): number {
   return tocLeaderGap(titleEnd, start, stop, g.pageWidth, g.minGap)
 }
 
+/**
+ * Refit a cached TOC leader gap after the page number's width changed without
+ * any other layout input moving (the TOC page refresh rewrites the number span
+ * in place). The new, wider number can wrap the tail before the writer runs,
+ * and the justified title then measures to the column edge; carrying the fit
+ * over by the page-width delta keeps a line that fitted on one line, shrinking
+ * the leader by the same width (dropping bare when it no longer fits). Null
+ * when the cached entry cannot be adapted (first measure, other inputs moved).
+ */
+export function tocGapAfterPageWidthChange(
+  cached: { px: number; pageW: number; bodyW: number; zoom: number },
+  next: { pageW: number; bodyW: number; zoom: number },
+): number | null {
+  if (cached.px <= 0) return null
+  if (Math.abs(cached.zoom - next.zoom) >= 1e-4) return null
+  if (Math.abs(cached.bodyW - next.bodyW) >= 0.01) return null
+  if (Math.abs(next.pageW - cached.pageW) <= 0.05) return null
+  const fit = cached.px - (next.pageW - cached.pageW) / next.zoom
+  return fit > 0 ? fit : 0
+}
+
 /** last client rect of a node's contents, taking a wrapped line's trailing fragment */
 function lastLineRect(el: HTMLElement, rtl: boolean): DOMRect | null {
   const range = alignRange()
@@ -650,6 +679,11 @@ const MEASURE_SIGS_MAX = 8
 /** times the tab measurer gave up converging (read by the pagination debug snapshot) */
 export const tabLayoutDiag = { freezes: 0 }
 
+/** the transaction being dispatched is the pass's TOC page-number refresh: its
+ *  page spans changed width, so the leader gaps must be re-fitted (the page
+ *  number growing a digit otherwise wraps the tail onto a second line) */
+let tocPageRefreshPending = false
+
 /**
  * Per paragraph (document order), the page gaps standing inside its text as
  * offsets from its start: tabs are measured with those gaps in place, and a
@@ -679,8 +713,29 @@ class TabLayoutView {
   private lastDomWidth = -1
   /** tab paragraph heights before the last decoration dispatch */
   private heightsBefore = new Map<number, number>()
+  /** the element each height in `heightsBefore` was read from */
+  private heightEls = new Map<number, HTMLElement>()
+  /** serial of the last edited textblock the early-exit check looked at */
+  private tabEditsSeen = 0
   /** only what an edit inside one paragraph touched is measured, until a layout input changes */
   private afterTyping = false
+  /** the settled event's cold measure, deferred out of the synchronous
+   *  dispatch so it does not stack on the task that ends the load; a
+   *  pagination pass flushes it before it slices (flushDeferredMeasures) */
+  private afterSettled = new DeferredMeasure(() => {
+    // ---- diagnostic (GOAL 22): the deferred measure's own cost ----
+    const t0 = performance.now()
+    try {
+      this.measure([])
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d['tabs:settled-deferred'] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
+  })
   private structureSeen = -1
   private results = new SettledParagraphCache<MeasuredTab[]>(
     (r, d) => r.map((t) => ({ ...t, pos: t.pos + d })),
@@ -689,15 +744,51 @@ class TabLayoutView {
   )
   private gapsMeasured = new WeakMap<ProseMirrorNode, string>()
   /** toc entries already sized, keyed by element; the gap they were given */
-  private tocGaps = new WeakMap<HTMLElement, string>()
+  private tocGaps = new WeakMap<
+    HTMLElement,
+    { gap: string; px: number; pageW: number; bodyW: number; zoom: number }
+  >()
   // font swaps change text metrics, which shifts every tab's start x
   private onFontsLoaded = () => {
     this.invalidate()
     this.measure()
   }
-  private onPhasedSettled = () => {
-    this.invalidate()
-    this.measure()
+  private onPhasedSettled = (event?: Event) => {
+    // ---- throwaway instrumentation (GOAL 22): per-listener dispatch cost ----
+    const t0 = performance.now()
+    const type = (event as unknown as { type?: string } | undefined)?.type
+    const wkey = `tabs:${type ?? 'init'}`
+    try {
+      this.afterTyping = false
+      // A default-tab-stop change moves tab positions without resizing the
+      // paragraph, so rectKey cannot see it — the only case that needs the full
+      // cache clear. Wrap widths / settle / doc-css are already invalidated
+      // pointwise inside measure(): a changed wrap width shows up in rectKey
+      // (offsetWidth), a changed gap set is forgotten by gapsInsideParagraphs.
+      // Clearing everything on every convergence pass re-measured every tab
+      // paragraph each time (the WRAP_WIDTHS listener fired ~7x during open).
+      if (type === DEFAULT_TAB_STOP_CHANGED_EVENT) this.results.clear()
+      this.restartConvergence()
+      // settled measures only the delta (what the streaming left unsettled —
+      // settled results keep without a box read), deferred off the synchronous
+      // dispatch: on a large document the delta is the cold measure of the
+      // whole tail, and running it inside the dispatch stacked it on the task
+      // that ends the load. A wrap-widths event that names its blocks measures
+      // only those paragraphs, synchronously.
+      if (type === PHASED_CONTENT_SETTLED_EVENT) {
+        this.afterSettled.schedule(SETTLED_MEASURE_DELAY_MS)
+        return
+      }
+      const scoped = type === WRAP_WIDTHS_COMMITTED_EVENT && event ? wrapWidthBlocksOf(event) : null
+      this.measure(scoped, type !== WRAP_WIDTHS_COMMITTED_EVENT || this.tocInBlocks(scoped))
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d[wkey] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
   }
 
   constructor(
@@ -737,15 +828,43 @@ class TabLayoutView {
     this.frozen = false
   }
 
+  /** whether a scoped wrap-widths measure touches TOC entries: their leaders
+   *  only need re-fitting when a TOC line itself moved, or a global input
+   *  (doc css / fonts / resize / settled) invalidated the layout */
+  private tocInBlocks(blocks: readonly HTMLElement[] | null): boolean {
+    if (!blocks) return true
+    for (const el of blocks)
+      if (el.matches('.doc-toc-line') || el.querySelector('.doc-toc-line')) return true
+    return false
+  }
+
   update(view: EditorView, prevState: EditorState) {
+    let tocDirty = false
     if (view.state.doc !== prevState.doc) {
+      if (tocPageRefreshPending) {
+        tocPageRefreshPending = false
+        this.afterTyping = true
+        this.restartConvergence()
+        // TOC page refresh rewrites page numbers only: no tab-stop paragraph
+        // changed, but the entry leaders must re-fit the new page widths before
+        // the paginator measures the lines again
+        this.layoutTocLines()
+        return
+      }
       // typing inside one paragraph leaves every other paragraph its node, its
       // width and so its tabs; any other edit can move the tabs of paragraphs it
       // did not replace (a list renumbered, a column resized)
       if (structureGeneration() === this.structureSeen) {
         this.afterTyping = true
         this.restartConvergence()
-      } else this.invalidate()
+        // a text edit in paragraphs that carry no tab (before or after) cannot
+        // move a tab decoration nor a TOC leader: skip the enumeration,
+        // gap-position copy and DOM reads of measure() (audit QW-2)
+        if (!this.tabEditTouches(view, prevState)) return
+      } else {
+        this.invalidate()
+        tocDirty = true
+      }
     } else if (
       // selection-only transactions change neither the doc nor tab layout; the
       // plugin-state check keeps the measure→decorate→re-measure convergence alive
@@ -755,17 +874,48 @@ class TabLayoutView {
     } else {
       this.signalReflow()
     }
-    this.measure()
+    this.measure(undefined, tocDirty)
   }
 
-  private paraHeight(pos: number): number | null {
-    const el = this.view.nodeDOM(pos)
-    return el instanceof HTMLElement ? el.getBoundingClientRect().height : null
+  /** whether any textblock edited since the last check has (or had) a tab; the
+   *  edits are structure-preserving, so a block index means the same in the
+   *  previous and the current document */
+  private tabEditTouches(view: EditorView, prevState: EditorState): boolean {
+    const doc = view.state.doc
+    const old = prevState.doc
+    let seen = this.tabEditsSeen
+    let touches = false
+    for (const edit of editedTextblocks()) {
+      if (edit.serial <= this.tabEditsSeen) continue
+      seen = Math.max(seen, edit.serial)
+      if (touches) continue
+      if (edit.pos > doc.content.size) {
+        touches = true
+        continue
+      }
+      const index = doc.resolve(edit.pos).index(0)
+      if (index >= doc.childCount || index >= old.childCount) {
+        touches = true
+        continue
+      }
+      if (paraHasTab(doc.child(index)) || paraHasTab(old.child(index))) touches = true
+    }
+    if (!touches) this.tabEditsSeen = seen
+    return touches
+  }
+
+  /** `el` is the paragraph element when the caller already has it (from the
+   *  settled-measure cache): `view.nodeDOM(pos)` walks every top-level child */
+  private paraHeight(pos: number, el?: HTMLElement | null): number | null {
+    const target = el ?? this.view.nodeDOM(pos)
+    return target instanceof HTMLElement ? target.getBoundingClientRect().height : null
   }
 
   /** decorations are not doc updates: tell the paginator when they re-wrapped a paragraph */
   private signalReflow() {
-    const from = tabReflowStart(this.heightsBefore, (pos) => this.paraHeight(pos))
+    const from = tabReflowStart(this.heightsBefore, (pos) =>
+      this.paraHeight(pos, this.heightEls.get(pos)),
+    )
     if (from === null) return
     const { view } = this
     view.dispatch(view.state.tr.setMeta(tabReflowMeta, from).setMeta('addToHistory', false))
@@ -779,6 +929,7 @@ class TabLayoutView {
     document.removeEventListener(DEFAULT_TAB_STOP_CHANGED_EVENT, this.onPhasedSettled)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
+    this.afterSettled.cancel()
   }
 
   /** initial-load dispatches measure before the DOM is measurable; retry on rAF (bounded) */
@@ -791,7 +942,7 @@ class TabLayoutView {
     })
   }
 
-  private measure() {
+  private measure(scoped?: readonly HTMLElement[] | null, tocDirty = true) {
     if (this.retryRaf) {
       cancelAnimationFrame(this.retryRaf)
       this.retryRaf = 0
@@ -803,8 +954,12 @@ class TabLayoutView {
       this.scheduleRetry()
       return
     }
+    // every edited textblock is looked at by this pass: the early-exit check
+    // starts from the next edit
+    for (const edit of editedTextblocks())
+      if (edit.serial > this.tabEditsSeen) this.tabEditsSeen = edit.serial
 
-    this.layoutTocLines()
+    if (tocDirty) this.layoutTocLines()
 
     const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
     view.state.doc.descendants((node, pos) => {
@@ -821,32 +976,33 @@ class TabLayoutView {
     })
     this.structureSeen = structureGeneration()
     this.heightsBefore = new Map()
+    this.heightEls = new Map()
     const paraRanges: Array<{ from: number; to: number }> = []
     const tabs: MeasuredTab[] = []
     let measurable = false
-    let suspended = false
-    let measuredAll: Array<MeasuredTab[] | null>
-    try {
-      measuredAll = this.results.measureAll(
-        view,
-        paras,
-        (para) => {
-          // Chromium lays tabs out in left-aligned space and only then justifies the
-          // line (Word order too), so justified paragraphs are measured with their
-          // justification suspended: the stretched spaces would otherwise inflate
-          // every later tab's x and segment width and feed back into the targets
-          if (!suspended) view.dom.classList.add('doc-tabs-measuring')
-          suspended = true
-          // only a paragraph measured anew can be given other decorations
-          const h = this.paraHeight(para.pos)
-          if (h !== null) this.heightsBefore.set(para.pos, h)
-          return this.measureParagraph(para.node, para.pos)
-        },
-        this.afterTyping,
-      )
-    } finally {
-      if (suspended) view.dom.classList.remove('doc-tabs-measuring')
+    const measurePara = (para: { node: ProseMirrorNode; pos: number }, el: HTMLElement) => {
+      // Chromium lays tabs out in left-aligned space and only then justifies the
+      // line (Word order too). A justification suspension used to ride a root
+      // class here; the class change dirtied Blink's whole document subtree
+      // (allDescendantsMightBeInvalid — a full-document style recalc per
+      // measurement, ~250k elements), and the loop converges without it: a
+      // paragraph measures under the alignment its line stands in, the
+      // line-shift correction in measureParagraph covers centred/right lines,
+      // and justified lines keep their stretched spacing (Word-order difference
+      // the probe document's gates show as harmless).
+      // only a paragraph measured anew can be given other decorations
+      const h = this.paraHeight(para.pos, el)
+      if (h !== null) {
+        this.heightsBefore.set(para.pos, h)
+        this.heightEls.set(para.pos, el)
+      }
+      return this.measureParagraph(para.node, para.pos, el)
     }
+    // a wrap-widths event that names its blocks measures only those paragraphs;
+    // the rest keep their settled results (measureWithin falls back to null)
+    const measuredAll =
+      (scoped && this.results.measureWithin(view, paras, measurePara, scoped)) ??
+      this.results.measureAll(view, paras, measurePara, this.afterTyping)
     paras.forEach((para, i) => {
       const measured = measuredAll[i]
       if (!measured) return
@@ -930,7 +1086,12 @@ class TabLayoutView {
     const lines = view.dom.querySelectorAll<HTMLElement>('.doc-toc-line')
     if (lines.length === 0) return
     const changed: Array<{ el: HTMLElement; before: number }> = []
-    const pending: Array<{ tail: HTMLElement; gap: string; el: HTMLElement }> = []
+    const pending: Array<{
+      tail: HTMLElement
+      gap: string
+      el: HTMLElement
+      entry: { gap: string; px: number; pageW: number; bodyW: number; zoom: number }
+    }> = []
     // read everything first, then write: alternating would relayout per entry
     for (const el of lines) {
       const body = el.querySelector<HTMLElement>(':scope > .doc-toc-body')
@@ -945,6 +1106,7 @@ class TabLayoutView {
       const rtl = cs.direction === 'rtl'
       const titleLast = lastLineRect(title, rtl)
       if (!titleLast) continue
+      const pageW = page.getBoundingClientRect().width
       // the right tab stop is measured from the column edge (the wrapper's margin box)
       const stopPt = parseFloat(cs.getPropertyValue('--doc-toc-stop'))
       const wrap = el.parentElement
@@ -966,23 +1128,32 @@ class TabLayoutView {
               : wrapRect.left - (parseFloat(wrapCs.marginLeft) || 0) * zoom
             : null,
         stop: Number.isFinite(stopPt) ? ((stopPt * 96) / 72) * zoom : null,
-        pageWidth: page.getBoundingClientRect().width,
+        pageWidth: pageW,
         // Word fills a gap narrower than one leader glyph with nothing but still
         // keeps the number on the line; a tiny positive min keeps it measurable
         minGap: 1 * zoom,
       })
       // a unit sized to the exact free width overflows by sub-pixel rounding and
       // wraps anyway: give back one layout px (Word's number is flush right)
-      const gapPx = free > 0 ? Math.max(0, free / zoom - TOC_GAP_SLACK_PX) : 0
+      let gapPx = free > 0 ? Math.max(0, free / zoom - TOC_GAP_SLACK_PX) : 0
+      const cached = this.tocGaps.get(tail)
+      const adapted = cached
+        ? tocGapAfterPageWidthChange(cached, { pageW, bodyW: bodyRect.width, zoom })
+        : null
+      if (adapted !== null) gapPx = adapted
       const gap = `${gapPx.toFixed(2)}px`
-      if (this.tocGaps.get(tail) === gap) continue
-      pending.push({ tail, gap, el })
+      const entry = { gap, px: gapPx, pageW, bodyW: bodyRect.width, zoom }
+      if (cached?.gap === gap) {
+        this.tocGaps.set(tail, entry)
+        continue
+      }
+      pending.push({ tail, gap, el, entry })
     }
     if (pending.length === 0) return
     for (const p of pending) changed.push({ el: p.el, before: p.el.getBoundingClientRect().height })
     for (const p of pending) {
       p.tail.style.setProperty('--doc-toc-gap', p.gap)
-      this.tocGaps.set(p.tail, p.gap)
+      this.tocGaps.set(p.tail, p.entry)
     }
     let from: number | null = null
     for (const c of changed) {
@@ -995,9 +1166,13 @@ class TabLayoutView {
   }
 
   /** null = paragraph not measurable right now (hidden, not mounted...) */
-  private measureParagraph(node: ProseMirrorNode, pos: number): MeasuredTab[] | null {
+  private measureParagraph(
+    node: ProseMirrorNode,
+    pos: number,
+    knownEl?: HTMLElement | null,
+  ): MeasuredTab[] | null {
     const { view } = this
-    const el = view.nodeDOM(pos)
+    const el = knownEl ?? view.nodeDOM(pos)
     if (!(el instanceof HTMLElement) || el.offsetWidth === 0) return null
     const rect = el.getBoundingClientRect()
     if (rect.width === 0) return null
@@ -1031,8 +1206,9 @@ class TabLayoutView {
     // converges (TOC page numbers scatter). Subtract the line's shift: visual
     // line start minus the layout-space start (content edge, plus the first
     // line's text-indent).
-    // the doc-tabs-measuring suspension forces computed textAlign to left on
-    // already-decorated paragraphs, so the paragraph attr is read first
+    // the paragraph attr is authoritative; the computed textAlign is the
+    // fallback for a paragraph without one, and the line-shift correction
+    // below takes centred/right lines off the shift they stand in
     const align = (node.attrs?.align as string | null) ?? cs.textAlign
     let lineRects: DOMRect[] | null = null
     let firstLineTop = Infinity
@@ -1296,6 +1472,7 @@ export const TabStopExtension = Extension.create({
           init: () => DecorationSet.empty,
           apply(tr, old) {
             noteFloatTransaction(tr)
+            if (tr.getMeta(TOC_PAGE_REFRESH_META)) tocPageRefreshPending = true
             const meta = tr.getMeta(tabStopPluginKey) as Decoration[] | undefined
             if (meta) return DecorationSet.create(tr.doc, meta)
             return old.map(tr.mapping, tr.doc)

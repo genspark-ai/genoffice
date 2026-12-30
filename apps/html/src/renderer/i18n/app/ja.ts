@@ -48,6 +48,7 @@ export const ja = {
   zoomOut: '縮小',
   undo: '元に戻す',
   redo: 'やり直す',
+  versionsHistory: 'バージョン履歴',
   cursorPos: '行 {line}、列 {col}',
   charCount: '{n} 文字',
   previewNeedsSave: 'ファイルを保存すると、相対パスの画像とスタイルがプレビューに表示されます',

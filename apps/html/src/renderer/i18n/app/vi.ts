@@ -47,6 +47,7 @@ export const vi = {
   zoomOut: 'Thu nhỏ',
   undo: 'Hoàn tác',
   redo: 'Làm lại',
+  versionsHistory: 'Lịch sử phiên bản',
   cursorPos: 'Dòng {line}, Cột {col}',
   charCount: '{n} ký tự',
   previewNeedsSave:

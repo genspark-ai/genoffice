@@ -46,6 +46,7 @@ export const hu = {
   zoomOut: 'Kicsinyítés',
   undo: 'Visszavonás',
   redo: 'Újra',
+  versionsHistory: 'Verzióelőzmények',
   cursorPos: 'Sor: {line}, Oszlop: {col}',
   charCount: '{n} karakter',
   previewNeedsSave: 'A relatív képek és stílusok a fájl mentése után jelennek meg az előnézetben',

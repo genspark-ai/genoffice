@@ -58,6 +58,7 @@ export const nl = {
   ribbonFileExportVideo: 'Exporteren als video (MP4)…',
   ribbonUnsavedSuffix: ' — Niet opgeslagen',
   ribbonSaveTip: 'Opslaan (⌘S)',
+  versionsHistory: 'Versiegeschiedenis',
   ribbonAutoSave: 'Automatisch opslaan',
   ribbonAutoSaveTip: 'Indien ingeschakeld, wordt het bestand elke 30 seconden opgeslagen',
   ribbonUndo: 'Ongedaan maken',

@@ -80,6 +80,7 @@ export const hu = {
   addImage: 'Kép hozzáadása',
   historyTools: 'Előzmények és illesztés',
   undo: 'Visszavonás',
+  versionsHistory: 'Verzióelőzmények',
   redo: 'Mégis',
   snapToGrid: 'Rácshoz illesztés',
   hintSelect:

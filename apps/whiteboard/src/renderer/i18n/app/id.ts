@@ -80,6 +80,7 @@ export const id = {
   addImage: 'Tambahkan gambar',
   historyTools: 'Riwayat dan penempelan',
   undo: 'Urungkan',
+  versionsHistory: 'Riwayat Versi',
   redo: 'Ulangi',
   snapToGrid: 'Tempelkan ke kisi',
   hintSelect: 'Pilih dan pindahkan · Klik dua kali untuk menyunting · Spasi untuk menggeser',

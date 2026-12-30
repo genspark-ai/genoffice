@@ -309,6 +309,9 @@ describe('measuring a long document', () => {
     try {
       ;(editor.storage as { justifyShrink: { enabled: boolean } }).justifyShrink.enabled = true
       document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+      // the settled measure is deferred out of the synchronous dispatch: it
+      // lands on its timer (a pass would flush it before slicing)
+      await new Promise((resolve) => setTimeout(resolve, 80))
       expect(starts.mock.calls.length).toBeGreaterThanOrEqual(6)
       expect(fromRoot).not.toHaveBeenCalled()
     } finally {
@@ -403,6 +406,9 @@ describe('measuring while a long document streams in', () => {
       // views were re-created
       tail.land(1)
       expect(tail.pending()).toBe(0)
+      // the settled measure is deferred out of the synchronous dispatch: it
+      // lands on its timer (a pass would flush it before slicing)
+      await new Promise((resolve) => setTimeout(resolve, 80))
       expect(tail.measured()).toBe(12)
     } finally {
       tail.cleanup()
@@ -423,6 +429,9 @@ describe('measuring while a long document streams in', () => {
       expect(tail.measured()).toBe(6 + 9)
       tail.land(1000)
       expect(tail.pending()).toBe(0)
+      // the settled measure is deferred out of the synchronous dispatch: it
+      // lands on its timer (a pass would flush it before slicing)
+      await new Promise((resolve) => setTimeout(resolve, 80))
       expect(tail.measured()).toBe(6 + 9 + 15)
     } finally {
       tail.cleanup()
