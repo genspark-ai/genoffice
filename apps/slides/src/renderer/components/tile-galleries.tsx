@@ -54,10 +54,13 @@ export function ShapeStyleTiles({
   styles,
   isActive,
   onPick,
+  onPreview,
 }: {
   styles: readonly ShapeStylePreset[]
   isActive: (style: ShapeStylePreset) => boolean
   onPick: (style: ShapeStylePreset) => void
+  /** Hover preview of a quick-style cell; null restores the committed look */
+  onPreview?: (style: ShapeStylePreset | null) => void
 }) {
   return (
     <>
@@ -69,7 +72,12 @@ export function ShapeStyleTiles({
           active={isActive(s)}
           // like the fill swatches: the pick leaves the caret in the text being edited
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onPick(s)}
+          onMouseEnter={() => onPreview?.(s)}
+          onMouseLeave={() => onPreview?.(null)}
+          onClick={() => {
+            onPreview?.(null)
+            onPick(s)
+          }}
         >
           <span
             className="rb-style-sample"

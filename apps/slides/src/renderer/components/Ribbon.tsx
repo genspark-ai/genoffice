@@ -886,6 +886,7 @@ function mixHex(from: string, to: string, t: number): string {
 function ShapeFillMenu({
   currentFill,
   onPickFill,
+  onPreviewFill,
   onPickImage,
   onMoreGradient,
   onClose,
@@ -893,6 +894,8 @@ function ShapeFillMenu({
   /** Selected shape's solid fill #RRGGBB, 'none' when the shape has no fill (null = non-solid) */
   currentFill: string | null | undefined
   onPickFill: (fill: string | GradientFillSpec | SchemeFillSpec) => void
+  /** Hover preview of a solid fill / 'none'; null restores the shape's own fill */
+  onPreviewFill?: (fill: string | 'none' | null) => void
   onPickImage:
     ((mode: 'stretch' | 'tile', source?: { base64: string; ext: string }) => void) | undefined
   /** "More Gradients…": opens the format pane's gradient editor */
@@ -938,6 +941,7 @@ function ShapeFillMenu({
   useEffect(() => () => recentSession.current?.close(), [])
   const palette = useContext(ColorPickerThemeContext)
   const pickHex = (hex: string, theme?: ThemeColorPick) => {
+    onPreviewFill?.(null)
     onClose()
     recentSession.current?.commit(hex)
     onPickFill(theme ? { ...theme, hex } : hex)
@@ -954,6 +958,8 @@ function ShapeFillMenu({
       title={title}
       style={{ background: `#${bare}` }}
       onMouseDown={(e) => e.preventDefault()}
+      onMouseEnter={() => onPreviewFill?.(`#${bare}`)}
+      onMouseLeave={() => onPreviewFill?.(null)}
       onClick={() => pickHex(`#${bare}`, theme)}
     />
   )
@@ -980,7 +986,10 @@ function ShapeFillMenu({
         type="button"
         className={`gcp-auto ${isNoFill ? 'selected' : ''}`}
         onMouseDown={(e) => e.preventDefault()}
+        onMouseEnter={() => onPreviewFill?.('none')}
+        onMouseLeave={() => onPreviewFill?.(null)}
         onClick={() => {
+          onPreviewFill?.(null)
           onClose()
           onPickFill('none')
         }}
@@ -1365,6 +1374,7 @@ export function Ribbon({
   onPictureStroke,
   onChangeShape,
   onShapeStyle,
+  onPreviewStyle,
   onShapeFill,
   onShapeFillImage,
   contextShapeFill,
@@ -2001,7 +2011,9 @@ export function Ribbon({
           <ShapeStyleTiles
             styles={RIBBON_SHAPE_STYLES}
             isActive={isShapeStyle}
+            onPreview={(s) => onPreviewStyle?.(s ? { kind: 'shapeStyle', preset: s } : null)}
             onPick={(s) => {
+              onPreviewStyle?.(null)
               setShapeStyleOpen(false)
               onShapeStyle?.(s)
             }}
@@ -2026,6 +2038,7 @@ export function Ribbon({
         <ShapeFillMenu
           currentFill={contextShapeFill ?? null}
           onPickFill={(fill) => onShapeFill?.(fill)}
+          onPreviewFill={(fill) => onPreviewStyle?.(fill === null ? null : { kind: 'fill', fill })}
           onPickImage={onShapeFillImage}
           onMoreGradient={() => {
             if (!formatOpen) onToggleFormat()
@@ -2206,6 +2219,7 @@ export function Ribbon({
     onOpenHeaderFooter,
     onOpenLink,
     onParagraphFormat,
+    onPreviewStyle,
     onPaste,
     onSetLayout,
     onSlideShow,

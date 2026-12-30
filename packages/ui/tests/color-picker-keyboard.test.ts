@@ -86,3 +86,26 @@ describe('ColorPicker keyboard grid', () => {
     expect(stops[0]!.getAttribute('data-pos')).toBe('0-0')
   })
 })
+
+describe('ColorPicker hover preview', () => {
+  it('reports the hovered swatch and clears it on mouse leave and pick', () => {
+    const onPreview = vi.fn()
+    const onPick = vi.fn()
+    const c = mount(null, onPick, { onPreview })
+    const swatch = swatches(c).find((b) => b.getAttribute('aria-label') === 'Red')!
+    act(() => {
+      swatch.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(onPreview).toHaveBeenLastCalledWith('#FF0000', undefined)
+    act(() => {
+      swatch.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    })
+    expect(onPreview).toHaveBeenLastCalledWith(null)
+    onPreview.mockClear()
+    act(() => {
+      swatch.click()
+    })
+    expect(onPreview).toHaveBeenCalledWith(null)
+    expect(onPick).toHaveBeenCalledWith('#FF0000', undefined)
+  })
+})

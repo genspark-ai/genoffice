@@ -29,6 +29,7 @@ import type { InkTool } from '../ink'
 import type { EraserKind } from '../ink-erase'
 import type { InkPreset } from '../ink-presets'
 import type { ThemeColorPick, WordArtPreset } from '@genoffice/ui'
+import type { StylePreview } from '../style-preview'
 import type { EffectPaneSection } from '../effect-presets'
 import type { ChartPresetDef, IconDef, SmartArtDef } from '../insert-presets'
 import type { ZoomMode } from '../zoom-actions'
@@ -797,6 +798,8 @@ export interface Props {
   onChangeShape?: (prst: string) => void
   /** Shape style preset: fill + outline applied together (dash absent = solid) */
   onShapeStyle?: (style: ShapeStylePreset) => void
+  /** Hover preview of a style/colour pick; null clears it (genoffice#3520 item 4) */
+  onPreviewStyle?: (preview: StylePreview | null) => void
   /** Shape fill: color ('none' clears the fill) or gradient */
   onShapeFill?: (fill: string | GradientFillSpec | SchemeFillSpec) => void
   /** Shape picture/texture fill: stretch or tile onto the selection; source = bundled
@@ -931,6 +934,7 @@ export interface RibbonTabCtx extends Pick<
   | 'onOpenHeaderFooter'
   | 'onOpenLink'
   | 'onParagraphFormat'
+  | 'onPreviewStyle'
   | 'onPaste'
   | 'onSetLayout'
   | 'onSlideShow'

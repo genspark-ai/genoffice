@@ -149,6 +149,9 @@ export interface ColorPickerProps {
   /** Named/shade/custom pick emits "#RRGGBB" (uppercase); the auto button emits null.
       A cell of the document's theme grid also gives its theme link. */
   onPick: (hex: string | null, theme?: ThemeColorPick) => void
+  /** Hover preview of a swatch: receives the colour while hovered, null on leave
+      (before the pick is committed). Optional: callers without live preview omit it. */
+  onPreview?: (hex: string | null, theme?: ThemeColorPick) => void
   /** Merged onto the hidden native input; lets callers override onChange (debounce,
       selection restore) or hook onPointerDown (e.g. arming the input). */
   moreInputProps?: InputHTMLAttributes<HTMLInputElement> | undefined
@@ -165,6 +168,7 @@ export function ColorPicker({
   className,
   recentColors,
   onPick,
+  onPreview,
   moreInputProps,
 }: ColorPickerProps): ReactElement {
   const current = value ? normalizeHex(value) : null
@@ -302,9 +306,14 @@ export function ColorPicker({
             title={cell.title}
             style={{ background: `#${cell.hex}` }}
             onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => onPreview?.(`#${cell.hex}`, cell.theme)}
+            onMouseLeave={() => onPreview?.(null)}
             onFocus={() => setFocusPos(pos)}
             onKeyDown={(e) => moveFocus(e, r, c)}
-            onClick={() => onPick(`#${cell.hex}`, cell.theme)}
+            onClick={() => {
+              onPreview?.(null)
+              onPick(`#${cell.hex}`, cell.theme)
+            }}
           />
         )
       })}

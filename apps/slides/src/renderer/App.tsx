@@ -323,6 +323,7 @@ import { TransparentColorOverlay } from './TransparentColorOverlay'
 import { naturalSize, resetSize } from './picture-presets'
 import * as redactActions from './redact-actions'
 import * as arrangeActions from './arrange-actions'
+import { applyStylePreview, type StylePreview } from './style-preview'
 import * as tableActions from './table-actions'
 import { canMergeRange, cellsInRange, wholeTable, type TableRange } from './table-range'
 import { pickTakesFill, recolorPickOp, type ChartSelection } from './chart-pick'
@@ -754,6 +755,8 @@ export function App() {
   const [inkEraser, setInkEraser] = useState<EraserKind>('stroke')
   // Review > Hide Ink: a view setting of this window; the ink stays in the file
   const [inkHidden, setInkHidden] = useState(false)
+  /** hover preview of a ribbon style/colour pick (visual only; dropped on mouse-leave/click) */
+  const [stylePreview, setStylePreview] = useState<StylePreview | null>(null)
   const inkEraserRef = useRef(inkEraser)
   inkEraserRef.current = inkEraser
   const [inkPresets, setInkPresets] = useState<InkPreset[]>(loadInkPresets)
@@ -4829,14 +4832,17 @@ export function App() {
   )
   const inkCount = useMemo(() => (slide ? inkNodesOf(slide).length : 0), [slide])
   const inkTotal = useMemo(() => slides.reduce((n, s) => n + inkNodesOf(s).length, 0), [slides])
-  // what the canvas, the thumbnails and the shows draw while Hide Ink is on
-  const shownSlides = useMemo(
-    () =>
-      inkHidden
-        ? slides.map((s) => ({ ...s, nodes: s.nodes.filter((n) => !isInkNode(n)) }))
-        : slides,
-    [slides, inkHidden],
-  )
+  // Hover preview and Hide Ink are both display-only layers over the committed slides.
+  const shownSlides = useMemo(() => {
+    const previewed = stylePreview
+      ? slides.map((s, i) => (i === current ? applyStylePreview(s, selectedIds, stylePreview) : s))
+      : slides
+    return inkHidden
+      ? previewed.map((s) => ({ ...s, nodes: s.nodes.filter((n) => !isInkNode(n)) }))
+      : previewed
+  }, [slides, inkHidden, stylePreview, current, selectedIds])
+  // A preview belongs to the selection it was hovered for; drop it when that changes.
+  useEffect(() => setStylePreview(null), [current, selectedIds, editing])
   const shownSlide = shownSlides[current]
   const draftAt = pageDraft ? (pageDraft.at ?? slides.length) : -1
   const draftOnCanvas =
@@ -4968,6 +4974,7 @@ export function App() {
         brushMode={brushMode}
         onFormatBrushClick={onFormatBrushClick}
         onFormatBrushDoubleClick={onFormatBrushDoubleClick}
+        onPreviewStyle={setStylePreview}
         onTextColor={onTextColor}
         onAlign={onAlign}
         onStrike={onStrike}
