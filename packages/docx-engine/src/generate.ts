@@ -3002,6 +3002,11 @@ function revisionPPrChangeXml(changeJson: string): string | null {
   const { bidi, bidiOff, ...kept } = Object.fromEntries(
     Object.entries(snapshot).filter(([, value]) => value !== null),
   )
+  // the editor's record holds tab stops and a drop cap as its nodes do, as JSON text
+  for (const field of ['tabStops', 'dropCap']) {
+    const value = kept[field]
+    if (typeof value === 'string') kept[field] = JSON.parse(value)
+  }
   // the editor's record holds the node's bidi, whose false is its default, and says an own
   // off as bidiOff; a record read from a file has no bidiOff and holds false only for an own off
   const ownOff = 'bidiOff' in snapshot ? bidiOff === true : bidi === false

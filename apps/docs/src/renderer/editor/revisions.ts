@@ -186,6 +186,10 @@ export function recordedBidiOff(format: Record<string, unknown>): boolean {
   return 'bidiOff' in format ? format.bidiOff === true : format.bidi === false
 }
 
+/** a recorded property as a node attribute: a record read from a file holds tab stops and a drop cap as values, a node as JSON text */
+const attrValue = (value: unknown): unknown =>
+  value && typeof value === 'object' ? JSON.stringify(value) : (value ?? null)
+
 /** what a paragraph-format change records of a paragraph, from its node type and attrs */
 export function paragraphSnapshotOf(
   type: string,
@@ -193,7 +197,7 @@ export function paragraphSnapshotOf(
 ): ParagraphSnapshot {
   const format: Record<string, unknown> = {}
   for (const field of [...PARAGRAPH_FORMAT_FIELDS, ...PARAGRAPH_FLOW_FIELDS])
-    format[field] = attrs[field] ?? null
+    format[field] = attrValue(attrs[field])
   format.bidiOff = recordedBidiOff(attrs)
   return {
     type,
@@ -832,7 +836,7 @@ export function applyRevisions(
             old.format && typeof old.format === 'object' ? old.format : old
           ) as Record<string, unknown>
           const restore: Record<string, unknown> = {}
-          for (const field of PARAGRAPH_FORMAT_FIELDS) restore[field] = oldFormat[field] ?? null
+          for (const field of PARAGRAPH_FORMAT_FIELDS) restore[field] = attrValue(oldFormat[field])
           restore.bidiOff = recordedBidiOff(oldFormat)
           // a record read from a file lists every property the paragraph had; an older snapshot may not
           const fromFile = oldFormat === old
