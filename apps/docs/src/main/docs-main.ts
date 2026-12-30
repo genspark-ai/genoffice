@@ -267,7 +267,6 @@ import {
   printPaperOption,
   printScaleOption,
   validPrintGeometry,
-  validPrintPaper,
 } from './print-args'
 import { printPdfViaCups } from '@genoffice/electron-utils/print-cups'
 import { printOutcome } from '@genoffice/electron-utils/print-job'
