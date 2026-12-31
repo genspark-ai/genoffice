@@ -221,6 +221,7 @@ export const nl = {
   appPrintPrinter: 'Printer',
   appPrintDefaultPrinter: 'Standaardprinter',
   appPrintSystemDialog: 'Systeemafdrukvenster…',
+  appPrintPreferences: 'Afdrukvoorkeuren…',
   appPrintCopies: 'Exemplaren',
   appPrintCollate: 'Sorteren',
   appPrintDuplex: 'Dubbelzijdig',

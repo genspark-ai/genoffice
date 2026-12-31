@@ -221,6 +221,7 @@ export const fr = {
   appPrintPrinter: 'Imprimante',
   appPrintDefaultPrinter: 'Imprimante par défaut',
   appPrintSystemDialog: 'Boîte de dialogue d’impression système…',
+  appPrintPreferences: 'Préférences d’impression…',
   appPrintCopies: 'Copies',
   appPrintCollate: 'Assembler',
   appPrintDuplex: 'Recto verso',

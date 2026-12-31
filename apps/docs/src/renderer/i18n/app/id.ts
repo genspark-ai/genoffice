@@ -219,6 +219,7 @@ export const id = {
   appPrintPrinter: 'Printer',
   appPrintDefaultPrinter: 'Printer default',
   appPrintSystemDialog: 'Dialog cetak sistem…',
+  appPrintPreferences: 'Preferensi cetak…',
   appPrintCopies: 'Salinan',
   appPrintCollate: 'Susun',
   appPrintDuplex: 'Dua sisi',

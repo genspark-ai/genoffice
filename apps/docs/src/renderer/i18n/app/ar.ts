@@ -213,6 +213,7 @@ export const ar = {
   appPrintPrinter: 'الطابعة',
   appPrintDefaultPrinter: 'الطابعة الافتراضية',
   appPrintSystemDialog: 'مربع حوار الطباعة في النظام…',
+  appPrintPreferences: 'تفضيلات الطباعة…',
   appPrintCopies: 'النسخ',
   appPrintCollate: 'ترتيب النسخ',
   appPrintDuplex: 'طباعة على الوجهين',

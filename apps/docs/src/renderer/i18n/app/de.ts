@@ -222,6 +222,7 @@ export const de = {
   appPrintPrinter: 'Drucker',
   appPrintDefaultPrinter: 'Standarddrucker',
   appPrintSystemDialog: 'Systemdruckdialog…',
+  appPrintPreferences: 'Druckeinstellungen…',
   appPrintCopies: 'Exemplare',
   appPrintCollate: 'Sortieren',
   appPrintDuplex: 'Beidseitig',

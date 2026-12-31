@@ -211,6 +211,7 @@ export const zhTW = {
   appPrintPrinter: '印表機',
   appPrintDefaultPrinter: '預設印表機',
   appPrintSystemDialog: '系統列印對話方塊…',
+  appPrintPreferences: '列印喜好設定…',
   appPrintCopies: '份數',
   appPrintCollate: '逐份列印',
   appPrintDuplex: '雙面列印',

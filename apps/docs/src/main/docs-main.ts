@@ -271,6 +271,7 @@ import {
 } from './print-args'
 import { printPdfViaCups } from '@genoffice/electron-utils/print-cups'
 import { printOutcome } from '@genoffice/electron-utils/print-job'
+import { openPrinterPreferences } from './print-preferences'
 import { addPdfInternalLinks } from './pdf-links'
 import {
   assignStarredGroup,
@@ -9903,6 +9904,10 @@ export function registerDocsIpc(): void {
     const printers = await event.sender.getPrintersAsync()
     return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name }))
   })
+
+  ipcMain.handle('docs:print-preferences', (_event, deviceName?: unknown) =>
+    openPrinterPreferences(typeof deviceName === 'string' ? deviceName : undefined),
+  )
 
   ipcMain.handle('docs:print', async (event, scale?: number, job?: unknown, paper?: unknown) => {
     // print the calling tab's own content; zero margins — the docx page padding provides them.

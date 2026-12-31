@@ -219,6 +219,7 @@ export const ru = {
   appPrintPrinter: 'Принтер',
   appPrintDefaultPrinter: 'Принтер по умолчанию',
   appPrintSystemDialog: 'Системный диалог печати…',
+  appPrintPreferences: 'Настройки печати…',
   appPrintCopies: 'Копии',
   appPrintCollate: 'Разобрать по копиям',
   appPrintDuplex: 'Двусторонняя печать',

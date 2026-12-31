@@ -217,6 +217,7 @@ export const zh = {
   appPrintPrinter: '打印机',
   appPrintDefaultPrinter: '默认打印机',
   appPrintSystemDialog: '系统打印对话框…',
+  appPrintPreferences: '打印首选项…',
   appPrintCopies: '份数',
   appPrintCollate: '逐份打印',
   appPrintDuplex: '双面打印',

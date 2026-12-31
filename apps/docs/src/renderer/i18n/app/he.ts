@@ -211,6 +211,7 @@ export const he = {
   appPrintPrinter: 'מדפסת',
   appPrintDefaultPrinter: 'מדפסת ברירת מחדל',
   appPrintSystemDialog: 'תיבת הדפסה של המערכת…',
+  appPrintPreferences: 'העדפות הדפסה…',
   appPrintCopies: 'עותקים',
   appPrintCollate: 'איסוף עותקים',
   appPrintDuplex: 'הדפסה דו-צדדית',

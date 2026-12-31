@@ -240,6 +240,8 @@ const api: DesktopApi = {
   fontAliases: (names: readonly string[]) => ipcRenderer.invoke('docs:font-aliases', names),
   print: (scale?: number, job?: PrintJobOptions, paper?: PrintPaper) =>
     ipcRenderer.invoke('docs:print', scale, job, paper),
+  printPreferences: (deviceName?: string) =>
+    ipcRenderer.invoke('docs:print-preferences', deviceName),
   listPrinters: () => ipcRenderer.invoke('docs:printers'),
   exportPdf: (
     defaultName: string,

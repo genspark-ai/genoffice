@@ -13670,6 +13670,25 @@ body.docs-crop-active
   color: var(--text);
 }
 
+.print-options .print-preferences {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  margin: -2px 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.print-options .print-preferences:hover {
+  border-color: var(--accent);
+}
+
 .print-options .print-field {
   display: flex;
   flex-wrap: wrap;

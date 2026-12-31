@@ -217,6 +217,7 @@ export const cs = {
   appPrintPrinter: 'Tiskárna',
   appPrintDefaultPrinter: 'Výchozí tiskárna',
   appPrintSystemDialog: 'Systémový dialog tisku…',
+  appPrintPreferences: 'Nastavení tisku…',
   appPrintCopies: 'Kopie',
   appPrintCollate: 'Kompletovat',
   appPrintDuplex: 'Oboustranný tisk',

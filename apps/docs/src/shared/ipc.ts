@@ -716,6 +716,8 @@ export interface DesktopApi {
   ): Promise<{ ok: boolean; error?: string }>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
+  /** open the OS printing preferences for a printer (Windows only) */
+  printPreferences?(deviceName?: string): Promise<{ ok: boolean; error?: string }>
   /** render the document to PDF and ask where to save; size in twips.
    *  outPath is only honored when a previous export dialog chose that exact path */
   exportPdf(
