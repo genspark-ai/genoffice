@@ -56,6 +56,76 @@ const CURRENCY_FMT: Record<string, { int: string; dec: string }> = {
   元: { int: '#,##0"元"', dec: '#,##0.00"元"' },
 }
 
+/** which character a document uses as its decimal mark; 'unknown' when its figures disagree */
+export type DecimalMark = 'dot' | 'comma' | 'unknown'
+
+/** a dotted IPv4 address with three-digit octets has the shape of a grouped figure */
+const isIpv4 = (digits: string): boolean =>
+  /^[0-9]+(?:\.[0-9]+){3}$/.test(digits) && digits.split('.').every((p) => Number(p) <= 255)
+
+/**
+ * What one figure says about the decimal mark. It is `sure` when it can only be
+ * read one way ("1.491.000", "1,491,000.50") and merely likely when it just looks
+ * decimal ("12,5"). Figures with two readings ("1.322") and strings that are not
+ * figures ("01.02.2026") say nothing.
+ */
+function decimalHint(digits: string): { mark: 'dot' | 'comma'; sure: boolean } | null {
+  const marks = digits.replace(/[0-9]/g, '')
+  const last = marks[marks.length - 1]
+  if (last === undefined || isIpv4(digits)) return null
+  const parts = digits.split(/[.,]/)
+  const grouped = (from: string[]): boolean =>
+    /^[1-9][0-9]{0,2}$/.test(from[0]!) && from.slice(1).every((g) => /^[0-9]{3}$/.test(g))
+  const [own, other] = last === '.' ? (['dot', 'comma'] as const) : (['comma', 'dot'] as const)
+  if (marks.length > 1 && [...marks].every((c) => c === last)) {
+    return grouped(parts) ? { mark: other, sure: true } : null
+  }
+  if (marks.length > 1) {
+    // both marks in one figure: the last one is the decimal mark, the rest group thousands
+    if (marks.indexOf(last) !== marks.length - 1) return null
+    return grouped(parts.slice(0, -1)) && parts.at(-1) !== '' ? { mark: own, sure: true } : null
+  }
+  if (parts[0] === '' || parts[1] === '' || grouped(parts)) return null
+  return { mark: own, sure: false }
+}
+
+/**
+ * Decide the decimal mark once for the whole document. Unmistakable figures count
+ * first, wherever they are; failing those, cells that merely look decimal. A "1.2"
+ * in prose is ignored because it is usually a section number. With no evidence the
+ * mark stays the dot, and with contradicting evidence it is 'unknown'.
+ */
+export function detectDecimalMark(cells: Iterable<string>, prose: Iterable<string>): DecimalMark {
+  const sure = new Set<'dot' | 'comma'>()
+  const likely = new Set<'dot' | 'comma'>()
+  const read = (text: string, isFigure: boolean): void => {
+    for (const digits of text.match(/[0-9]+(?:[.,][0-9]+)+/g) ?? []) {
+      const hint = decimalHint(digits)
+      if (hint?.sure) sure.add(hint.mark)
+      else if (hint && isFigure) likely.add(hint.mark)
+    }
+  }
+  for (const c of cells) read(c, /^[-\s$¥￥€£元%0-9.,]+$/.test(c))
+  for (const p of prose) read(p, false)
+  const found = sure.size > 0 ? sure : likely
+  if (found.size === 0) return 'dot'
+  return found.size === 1 ? [...found][0]! : 'unknown'
+}
+
+/**
+ * Rewrite a figure with comma groups and a dot decimal, which is what the patterns
+ * in this file read. Returns null when its value cannot be known.
+ */
+function toDotDecimal(text: string, mark: DecimalMark): string | null {
+  const digits = /^-?([0-9][0-9.,]*)$/.exec(text)?.[1]
+  if (digits === undefined || !/[.,]/.test(digits)) return text
+  const hint = decimalHint(digits)
+  // a figure that merely looks decimal does not override the document's mark
+  const own = hint?.sure ? hint.mark : mark === 'unknown' ? hint?.mark : mark
+  if (own === undefined) return null
+  return own === 'dot' ? text : text.replace(/[.,]/g, (c) => (c === '.' ? ',' : '.'))
+}
+
 /** digits after the decimal point in the source text (0 = integer) */
 function decimalDigits(text: string): number {
   const dot = text.indexOf('.')
@@ -67,25 +137,31 @@ function significantIntegerDigits(text: string): number {
 }
 
 /**
- * the bare numeric part: plain or comma-grouped decimal. Returns null for
+ * the bare numeric part: plain or grouped decimal, plus its text normalized to
+ * comma groups and a dot decimal. Returns null for
  * anything else — leading zeros, misplaced groups, dates, exponents-with-
  * commas all fall through to text.
  */
-function parseBareNumber(text: string): { value: number; grouped: boolean } | null {
+function parseBareNumber(
+  source: string,
+  mark: DecimalMark,
+): { value: number; grouped: boolean; text: string } | null {
+  const text = toDotDecimal(source, mark)
+  if (text === null) return null
   if (PLAIN_NUMBER.test(text)) {
     // >15-digit integers (phone-adjacent serials) would silently round
     if (!text.includes('.') && !/[eE]/.test(text)) {
       if (significantIntegerDigits(text) > MAX_INTEGER_DIGITS) return null
     }
     const value = Number(text)
-    return Number.isFinite(value) ? { value, grouped: false } : null
+    return Number.isFinite(value) ? { value, grouped: false, text } : null
   }
   if (GROUPED_NUMBER.test(text)) {
     if (!text.includes('.')) {
       if (significantIntegerDigits(text) > MAX_INTEGER_DIGITS) return null
     }
     const value = Number(text.replaceAll(',', ''))
-    return Number.isFinite(value) ? { value, grouped: true } : null
+    return Number.isFinite(value) ? { value, grouped: true, text } : null
   }
   return null
 }
@@ -100,21 +176,21 @@ function percentFmt(digits: number): string {
  * returned text (when it stays text) is the caller's original string —
  * classification never rewrites content.
  */
-export function parseCellValue(raw: string): ParsedCell {
+export function parseCellValue(raw: string, mark: DecimalMark = 'dot'): ParsedCell {
   const text = raw.trim()
   const asText: ParsedText = { kind: 'text', text: raw }
   if (text === '') return asText
 
-  const bare = parseBareNumber(text)
+  const bare = parseBareNumber(text, mark)
   if (bare) {
     // a trailing decimal zero is authored precision ("31.10"): keep the
     // display faithful with a fixed-decimal format, or the sheet shows 31.1
-    const dec = /\.([0-9]*0)$/.exec(text)
+    const dec = /\.([0-9]*0)$/.exec(bare.text)
     return {
       kind: 'number',
       value: bare.value,
       numFmt: bare.grouped
-        ? text.includes('.')
+        ? bare.text.includes('.')
           ? '#,##0.00'
           : '#,##0'
         : dec
@@ -125,16 +201,16 @@ export function parseCellValue(raw: string): ParsedCell {
 
   const percent = PERCENT.exec(text)
   if (percent) {
-    const num = parseBareNumber(percent[1]!)
+    const num = parseBareNumber(percent[1]!, mark)
     if (num) {
       // ×100 sources are exact decimals; /100 reintroduces float noise
       // (45.3 / 100 = 0.45299999…) → round to the source's precision
       // toFixed() accepts 0-100 only, and a source may carry more decimals
-      const digits = Math.min(decimalDigits(percent[1]!) + 2, 100)
+      const digits = Math.min(decimalDigits(num.text) + 2, 100)
       return {
         kind: 'number',
         value: Number((num.value / 100).toFixed(digits)),
-        numFmt: percentFmt(decimalDigits(percent[1]!)),
+        numFmt: percentFmt(decimalDigits(num.text)),
       }
     }
     return asText
@@ -144,13 +220,13 @@ export function parseCellValue(raw: string): ParsedCell {
   if (prefix) {
     // a minus on both sides ("-$-45") is noise, not a number
     if (prefix[1] === '-' && prefix[3]!.startsWith('-')) return asText
-    const num = parseBareNumber(prefix[3]!)
+    const num = parseBareNumber(prefix[3]!, mark)
     if (num) {
       const fmt = CURRENCY_FMT[prefix[2] === '￥' ? '¥' : prefix[2]!]!
       return {
         kind: 'number',
         value: prefix[1] === '-' ? -num.value : num.value,
-        numFmt: decimalDigits(prefix[3]!) > 0 ? fmt.dec : fmt.int,
+        numFmt: decimalDigits(num.text) > 0 ? fmt.dec : fmt.int,
       }
     }
     return asText
@@ -158,13 +234,13 @@ export function parseCellValue(raw: string): ParsedCell {
 
   const suffix = CURRENCY_SUFFIX.exec(text)
   if (suffix) {
-    const num = parseBareNumber(suffix[1]!)
+    const num = parseBareNumber(suffix[1]!, mark)
     if (num) {
       const fmt = CURRENCY_FMT[suffix[2]!]!
       return {
         kind: 'number',
         value: num.value,
-        numFmt: decimalDigits(suffix[1]!) > 0 ? fmt.dec : fmt.int,
+        numFmt: decimalDigits(num.text) > 0 ? fmt.dec : fmt.int,
       }
     }
     return asText
