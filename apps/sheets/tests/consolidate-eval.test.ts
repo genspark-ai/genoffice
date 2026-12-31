@@ -23,6 +23,9 @@ const sources: Record<string, readonly SourceRow[]> = {
     ['East*', 100],
     ['>5', 20],
     ['Q?', 30],
+    ['Acme', 100],
+    ['ACME', 50],
+    ['Globex', 100],
   ],
   Q2: [
     ['North', null],
@@ -33,6 +36,8 @@ const sources: Record<string, readonly SourceRow[]> = {
     ['Peak', 5e307],
     ['Eastern', 50],
     ['Q1', 40],
+    ['acme', 30],
+    ['globex', 50],
   ],
 }
 
@@ -48,6 +53,9 @@ const expected = [
   { label: 'East*', sum: 100, count: 1, average: 100 },
   { label: '>5', sum: 20, count: 1, average: 20 },
   { label: 'Q?', sum: 30, count: 1, average: 30 },
+  // one label in several spellings, within an area and across areas
+  { label: 'Acme', sum: 180, count: 3, average: 60 },
+  { label: 'Globex', sum: 150, count: 2, average: 75 },
   { label: 'Lake', sum: 7, count: 1, average: 7 }, // missing from Q1
   { label: 'Eastern', sum: 50, count: 1, average: 50 },
   { label: 'Q1', sum: 40, count: 1, average: 40 },
@@ -112,5 +120,7 @@ describe('consolidate by labels evaluates in the formula engine', () => {
       out.getRange(row, targets[fn] + 1).getCellData()?.v,
     ])
     expect(actual).toEqual(expected.map((row) => [row.label, row[fn]]))
+    // No row past the last label: a second spelling would add one and count its values twice.
+    expect(out.getRange(expected.length, targets[fn]).getCellData()?.v).toBeUndefined()
   })
 })

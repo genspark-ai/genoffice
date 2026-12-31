@@ -105,9 +105,10 @@ const NON_BLANK = '<>'
 const EVERY_NUMBER = ['<0', '>=0'] as const
 
 /// By left-column labels: rows are matched by their first-column value, in
-/// order of first appearance across areas. `areaLabels` holds each area's
-/// label column values, aligned with `areas`. Value columns keep their
-/// by-position offsets (column 1..n of each area).
+/// order of first appearance across areas. "North" and "north" are one label,
+/// as they are to SUMIF and COUNTIFS; the first spelling is shown.
+/// `areaLabels` holds each area's label column values, aligned with `areas`.
+/// Value columns keep their by-position offsets (column 1..n of each area).
 export function buildLabelMatrix(
   fn: ConsolidateFn,
   areas: readonly ConsolidateArea[],
@@ -124,12 +125,14 @@ export function buildLabelMatrix(
   const seen = new Set<string>()
   for (const areaLabelList of areaLabels) {
     for (const label of areaLabelList) {
-      if (label === '' || seen.has(label)) continue
-      seen.add(label)
+      const key = label.toLowerCase()
+      if (label === '' || seen.has(key)) continue
+      seen.add(key)
       labels.push(label)
     }
   }
   if (labels.length === 0) return t('appConsolidateNoLabels')
+  const areaKeys = areaLabels.map((list) => new Set(list.map((label) => label.toLowerCase())))
   const valueColumns = Math.max(...areas.map((area) => area.columns)) - 1
   const matrix: OutputCell[][] = []
   labels.forEach((label, index) => {
@@ -147,7 +150,7 @@ export function buildLabelMatrix(
       const parts = areas
         .map((area, areaIndex) => ({
           area,
-          hasLabel: areaLabels[areaIndex]?.includes(label) ?? false,
+          hasLabel: areaKeys[areaIndex]?.has(label.toLowerCase()) ?? false,
         }))
         .filter(({ area, hasLabel }) => hasLabel && column + 1 < area.columns)
         .map(({ area }) => ({

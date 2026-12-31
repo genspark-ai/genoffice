@@ -81,6 +81,19 @@ describe('buildLabelMatrix', () => {
     expect(matrix[2]?.[1]).toEqual({ f: '=SUMIF(Q2!$D$2:$D$3,$G3,Q2!E2:E3)' })
   })
 
+  it('keeps one row, in the first spelling, for labels that differ only in case', () => {
+    const spellings = [
+      ['East', 'EAST', 'West'],
+      ['west', 'North'],
+    ]
+    const matrix = buildLabelMatrix('sum', areas, spellings, { row: 0, column: 6 })
+    if (typeof matrix === 'string') throw new Error(matrix)
+    expect(matrix.map((line) => line[0]?.v)).toEqual(['East', 'West', 'North'])
+    expect(matrix[1]?.[1]).toEqual({
+      f: '=SUMIF(Q1!$A$2:$A$4,$G2,Q1!B2:B4)+SUMIF(Q2!$D$2:$D$3,$G2,Q2!E2:E3)',
+    })
+  })
+
   it('average divides summed parts by the number of numeric cells', () => {
     const matrix = buildLabelMatrix('average', areas, labels, { row: 0, column: 6 })
     if (typeof matrix === 'string') throw new Error(matrix)
