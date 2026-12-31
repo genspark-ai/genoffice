@@ -2125,6 +2125,11 @@ async function buildBlockOf(
     // picture fills inside shapes (a:blipFill) and sibling/grouped pic:pic
     // blips resolve from pre-fetched media
     if (detect.includes('<a:blip')) await resolveBlipMedia(detect, ctx)
+    const hostXml = stripTextboxes(detect)
+    const strayText = plainText(hostXml).trim()
+    // blanks a run draws on (an underlined rule of spaces) are a line of text too
+    const blanks = strayText === '' && plainText(hostXml) !== '' ? strayParaRuns(detect, ctx) : null
+    const drawnBlanks = blanks?.runs.some((r) => r.underline || r.strike) ? blanks : null
     // shapes on: textless preset shapes (stars, triangles, block arrows,
     // anchored connectors) render instead of degrading to a chip; pictures on:
     // grouped/sibling pic:pic drawings render as photo boxes
@@ -2132,7 +2137,10 @@ async function buildBlockOf(
       extractTextboxes(detect, ctx, {
         shapes: true,
         pictures: true,
-        align: /<w:jc w:val="([^"]+)"/.exec(stripTextboxes(detect))?.[1],
+        // the editor aligns an inline group that has the line to itself
+        // (inlineGroupWidthPx); beside text its shapes carry the offset
+        align:
+          strayText !== '' || drawnBlanks ? /<w:jc w:val="([^"]+)"/.exec(hostXml)?.[1] : undefined,
         section: ctx.sectionAt?.(el.start),
         docOffset: el.start,
         // page-pinning needs content ABOVE the anchor paragraph to matter: a
@@ -2145,7 +2153,6 @@ async function buildBlockOf(
     const boxTexts = textboxes.flatMap((t) =>
       t.paras.map((p) => p.runs.map((r) => r.text).join('')),
     )
-    const strayText = plainText(stripTextboxes(detect)).trim()
     // Anchored decorative shape (underline rule, background box...) in a
     // paragraph that also carries real text: parse it as a normal paragraph so
     // the text stays readable/editable. The shape lives in runs we do not
@@ -2182,16 +2189,8 @@ async function buildBlockOf(
           (f) =>
             !f.includes('<wp:anchor') && f.includes('<pic:pic') && !f.includes('<w:txbxContent'),
         )
-      // blanks a run draws on (an underlined rule of spaces) are a line of text too
-      const drawnBlanks = (): ReturnType<typeof strayParaRuns> => {
-        if (plainText(stripTextboxes(detect)) === '') return null
-        const blanks = strayParaRuns(detect, ctx)
-        return blanks?.runs.some((r) => r.underline || r.strike) ? blanks : null
-      }
       const stray =
-        strayText !== '' || inlineRunPics
-          ? strayParaRuns(detect, ctx, inlineRunPics)
-          : drawnBlanks()
+        strayText !== '' || inlineRunPics ? strayParaRuns(detect, ctx, inlineRunPics) : drawnBlanks
       const meta = imageMeta(detect, ctx)
       // Word sizes the anchor paragraph's own line by its paragraph mark, so an
       // empty spacer paragraph (w:sz 2-6 carrying only a divider rule) keeps

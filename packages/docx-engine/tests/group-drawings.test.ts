@@ -651,7 +651,7 @@ describe('a group paragraph taken apart into paragraphs', () => {
 })
 
 describe('centred inline wpg group (#3535 C08-07)', () => {
-  it('shifts group members by the paragraph centring margin', async () => {
+  it('leaves a group with the line to itself to the editor, which centers it as a whole', async () => {
     // A4: 11906 - 2*1440 = 9026 twips = 5731510 EMU column; group 4320000 EMU wide
     const expectedShift = Math.round((5731510 - 4320000) / 2)
     const member = (id: number, x: number, cx: number, text: string): string =>
@@ -672,15 +672,35 @@ describe('centred inline wpg group (#3535 C08-07)', () => {
       member(1, 0, 1440000, 'A') +
       member(2, 1620000, 1260000, 'B') +
       `</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
-    const parsed = await parseDocx(await buildDocx({ bodyXml: group }))
-    const boxes = parsed.blocks.find((b) => b.textboxes?.length)!.textboxes!
+    const bytes = await buildDocx({ bodyXml: group })
+    const parsed = await parseDocx(bytes)
+    const block = parsed.blocks[0]
+    const boxes = block.textboxes!
     expect(boxes).toHaveLength(2)
-    expect(boxes.map((b) => b.offsetXEmu)).toEqual([expectedShift, 1620000 + expectedShift])
+    expect(boxes.map((b) => b.offsetXEmu)).toEqual([0, 1620000])
     expect(boxes.every((b) => b.grouped && b.floating)).toBe(true)
+    // what the editor centers it by
+    expect(block.imageAlign).toBe('center')
+    expect(boxes[0].inlineExtentWidthPx).toBeCloseTo(4320000 / EMU)
+    expect(await saveDocx(parsed, [{ kind: 'original', docxIndex: 0 }])).toEqual(bytes)
+
+    // beside text, or blanks drawn as a line to fill in, the shapes carry the margin
+    for (const run of [
+      '<w:r><w:t>Note</w:t></w:r>',
+      '<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">      </w:t></w:r>',
+    ]) {
+      const beside = await parseDocx(
+        await buildDocx({ bodyXml: group.slice(0, -'</w:p>'.length) + run + '</w:p>' }),
+      )
+      expect(beside.blocks[0].strayRuns).toHaveLength(1)
+      expect(beside.blocks[0].textboxes!.map((b) => b.offsetXEmu)).toEqual([
+        expectedShift,
+        1620000 + expectedShift,
+      ])
+    }
   })
 
-  it('shifts inline group members to the right for a right-aligned paragraph', async () => {
-    const expectedShift = 5731510 - 4320000
+  it('leaves a right-aligned inline group to the editor too', async () => {
     const shape =
       `<wps:wsp><wps:cNvPr id="1" name="S1"/><wps:cNvSpPr/><wps:spPr>` +
       `<a:xfrm><a:off x="0" y="0"/><a:ext cx="4320000" cy="900000"/></a:xfrm>` +
@@ -697,7 +717,7 @@ describe('centred inline wpg group (#3535 C08-07)', () => {
       `<a:chOff x="0" y="0"/><a:chExt cx="4320000" cy="900000"/></a:xfrm></wpg:grpSpPr>` +
       `${shape}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
     const parsed = await parseDocx(await buildDocx({ bodyXml: group }))
-    const boxes = parsed.blocks.find((b) => b.textboxes?.length)!.textboxes!
-    expect(boxes[0].offsetXEmu).toBe(expectedShift)
+    expect(parsed.blocks[0].imageAlign).toBe('right')
+    expect(parsed.blocks[0].textboxes![0].offsetXEmu).toBe(0)
   })
 })
