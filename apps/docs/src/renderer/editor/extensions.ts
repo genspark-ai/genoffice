@@ -39,6 +39,7 @@ import {
 } from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
 import { resizeDragOf, sizesAboutCentre, snappedDragPointer, snappedResize } from './drawing-grid'
+import { boxSectionAt, droppedBoxPlace, movedBoxAttrs } from './moved-box'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
 import { typeIntoShapePlugin } from './type-into-shape'
 import { boxWithSize } from './shape-size'
@@ -5323,6 +5324,11 @@ function shapeRotatorStyle(box: TextboxDisplay): string {
   return parts.join(';')
 }
 
+/** text flows around it: its move handle goes with the box as drawn, not to its paragraph's corner */
+const handleAtBox = (box: TextboxDisplay): boolean =>
+  !!box.wrapSide ||
+  (!!box.floating && !box.noWrap && !box.behind && !box.grouped && !box.pagePinned)
+
 /**
  * The chrome layer of a single shape: a div that mirrors the box rect and
  * carries the rotation transform (the box spec itself renders unturned in the
@@ -5339,6 +5345,7 @@ function shapeRotatorSpec(box: TextboxDisplay, boxSpec: DomSpec): DomSpec {
     boxSpec,
     ['span', { class: 'box-resize-handle', contenteditable: 'false' }],
     ['span', { class: 'box-rotate-handle', contenteditable: 'false' }],
+    ...(handleAtBox(box) ? [moveHandleSpec(t('editorMoveTextbox'))] : []),
   ]
 }
 
@@ -5445,7 +5452,13 @@ function protectedDomSpec(node: PmNode): DomSpec {
   // (a side-wrapped picture's line is a sibling widget with its own data-style)
   const lineStyle = (node.attrs.anchorLine as { styleId?: unknown } | null)?.styleId
   const lineBeside = anchorLineBeside(node.attrs)
-  if (lineStyle && !node.attrs.styleId && !lineBeside) attrs['data-line-style'] = String(lineStyle)
+  // the empty line of a side-wrapped box is carried, not drawn: the float stands in for it
+  const lineHidden =
+    !node.attrs.strayRuns?.length &&
+    textboxes?.length === 1 &&
+    !!(textboxes[0] as TextboxDisplay).wrapSide
+  if (lineStyle && !node.attrs.styleId && !lineBeside && !lineHidden)
+    attrs['data-line-style'] = String(lineStyle)
   if (node.attrs.pageBreakBefore) {
     attrs.class += ' page-break-before'
     attrs['data-page-break-label'] = t('editorPageBreak')
@@ -5729,7 +5742,8 @@ function protectedDomSpec(node: PmNode): DomSpec {
       const spec = renderFieldSpec(fieldDisplay as FieldDisplay)
       if (spec) children.push(spec)
     }
-    return ['div', attrs, moveHandleSpec(t('editorMoveTextbox')), ...children]
+    const own = singleBox && handleAtBox(boxes[0])
+    return ['div', attrs, ...(own ? [] : [moveHandleSpec(t('editorMoveTextbox'))]), ...children]
   }
   // empty section-break paragraphs (page-per-section converter output): Word
   // shows nothing here, so render a near-invisible strip (hover reveals it)
@@ -8238,7 +8252,8 @@ export function findFloatImageAt(x: number, y: number): HTMLElement | null {
  * Behind-text drawing box (a cover photo rendered as a filled box, a behindDoc
  * shape) under a press that hit nothing but the paper: its z-index -1 puts it
  * under the page-gap widget filling the page's unused remainder, so the
- * DOM target is the gap, never the box.
+ * DOM target is the gap, never the box. A side-wrapped box likewise lies under
+ * the frames of the paragraphs that flow beside it.
  */
 export function findBehindBoxAt(x: number, y: number): HTMLElement | null {
   if (pointOnTextGlyph(x, y)) return null
@@ -8247,8 +8262,8 @@ export function findBehindBoxAt(x: number, y: number): HTMLElement | null {
     const box = el.closest('.doc-textbox') as HTMLElement | null
     if (
       box &&
-      box.closest('.doc-protected-floating') &&
-      parseInt(getComputedStyle(box).zIndex, 10) < 0
+      (box.closest('.doc-textbox-side') ||
+        (box.closest('.doc-protected-floating') && parseInt(getComputedStyle(box).zIndex, 10) < 0))
     ) {
       return box
     }
@@ -8489,6 +8504,26 @@ export function settleDroppedImage(
     [yKey]: y,
   })
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+}
+
+/**
+ * The attrs of a text box or shape that text flows around, dropped (dx, dy)
+ * document px from where it shows: laid out as the saved file will be. Null
+ * for an object this does not move.
+ */
+function droppedBoxAttrs(
+  view: EditorView,
+  pos: number,
+  dx: number,
+  dy: number,
+  zoom: number,
+): Record<string, unknown> | null {
+  const node = view.state.doc.nodeAt(pos)
+  const dom = view.nodeDOM(pos)
+  const section = boxSectionAt(view.state.doc, pos)
+  if (!node || !section || !(dom instanceof HTMLElement)) return null
+  const to = droppedBoxPlace(node.attrs, section, dom, zoom, dx, dy)
+  return to && movedBoxAttrs(node.attrs, to.x, to.y, section)
 }
 
 /**
@@ -8998,7 +9033,14 @@ function floatingObjectDragPlugin(): Plugin {
           // read-only box: it is a picture, so grab it like one
           const isPictureBox = !!pressedBox?.picture
           const isShapeBody = isTextbox && (!!boxes[0]?.prst || isPictureBox)
-          if (!handle && !isShapeBody && !(imgBody && isImage)) return false
+          if (!handle && !isShapeBody && !(imgBody && isImage)) {
+            // a text box under a paragraph's frame: selected, it comes to the front for the next press
+            if (!body?.closest('.doc-textbox-side') || body.contains(target)) return false
+            event.preventDefault()
+            view.dispatch(selectBoxAt(view.state.tr, pos, 0))
+            view.focus()
+            return true
+          }
 
           event.preventDefault()
           event.stopPropagation()
@@ -9211,7 +9253,11 @@ function floatingObjectDragPlugin(): Plugin {
               follow?.drop(pos)
               return
             }
-            if (isTextbox) {
+            const dropped = isTextbox ? droppedBoxAttrs(view, pos, dx, dy, zoom) : null
+            if (dropped) {
+              view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, dropped))
+              follow?.drop(pos)
+            } else if (isTextbox) {
               // a floating box is drawn at its own offsets
               const shown = currentNode.attrs.textboxes as TextboxDisplay[]
               const byX = newX - Math.round(startPxX * EMU_PER_PX)

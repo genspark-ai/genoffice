@@ -26,7 +26,7 @@ export function shapeWrapOf(box: TextboxDisplay): ImageWrap | null {
 }
 
 /** Wrap is the only thing this edits: geometry, position, text and fill stay untouched. */
-function withWrapFields(box: TextboxDisplay, wrap: ImageWrap | null): TextboxDisplay {
+export function withWrapFields(box: TextboxDisplay, wrap: ImageWrap | null): TextboxDisplay {
   const next: TextboxDisplay = { ...box }
   delete next.floating
   delete next.behind

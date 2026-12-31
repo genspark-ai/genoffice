@@ -169,7 +169,7 @@ export {
   setCaptionNumberingXml,
   type CaptionNumbering,
 } from './caption-numbering'
-export { anchorWrapOf } from './anchor-wrap'
+export { anchorWrapOf, sideAtOffset } from './anchor-wrap'
 export {
   TABLE_HEADER_FILL,
   applyImageWrap,
@@ -443,7 +443,7 @@ export {
   resolveThemeColor,
   type ThemeFormat,
 } from './theme'
-export { glowPresetColor } from './parse-drawing-geometry'
+export { glowPresetColor, placeWrappedBox, textColumnEmu } from './parse-drawing-geometry'
 export { OFFICE_THEMES, OFFICE_THEME_COLORS, OFFICE_THEME_FONTS } from './office-themes-data'
 export {
   buildThmx,

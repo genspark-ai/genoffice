@@ -2989,8 +2989,13 @@ export function pmDocToSavePlan(
           // an inline shape has no position: a drag that preceded the inline
           // choice must not rebuild the anchor applyShapeWrapAt just removed
           if (textboxPositionChanged && mirrored !== SHAPE_INLINE_WRAP) {
-            const firstBox = (node.attrs?.textboxes as TextboxDisplay[] | undefined)?.[0]
+            const boxes = node.attrs?.textboxes as TextboxDisplay[] | undefined
+            const firstBox = boxes?.[0]
+            // a box alone in its paragraph keeps the wrap its anchor names, however it
+            // fits its column there; the paragraph's wrap says nothing of several drawings
+            const named = boxes?.length === 1 && !firstBox?.grouped && !firstBox?.behind
             const wrap =
+              (named ? mirrored : null) ??
               (firstBox ? shapeWrapOf(firstBox) : null) ??
               mirrored ??
               original.imageWrap ??
@@ -4297,6 +4302,8 @@ interface ShapeWrapChange {
   zChanged: boolean
 }
 
+const wrapKindOf = (wrap: unknown): string => String(wrap ?? '').replace(/-(?:left|right)$/, '')
+
 /** Per-box wrap/rank changes of a shape node vs its parsed original. */
 function shapeWrapPatchOf(
   node: { attrs?: Record<string, unknown> } | null,
@@ -4312,7 +4319,12 @@ function shapeWrapPatchOf(
     const origMode = shapeWrapOf(originals[i])
     const z = boxes[i].z ?? 0
     const origZ = originals[i].z ?? 0
-    const wrapChanged = mode !== origMode
+    // a moved box can fit its column another way under the wrap it had
+    const refitted =
+      boxes.length === 1 &&
+      wrapKindOf(node?.attrs?.imageWrap) === wrapKindOf(original.imageWrap) &&
+      !!original.imageWrap
+    const wrapChanged = mode !== origMode && !refitted
     const zChanged = z !== origZ
     if (wrapChanged || zChanged) {
       out.push({

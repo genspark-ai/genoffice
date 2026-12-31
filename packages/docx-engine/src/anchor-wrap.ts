@@ -2,6 +2,15 @@ import { drawingAnchorMeta, sideStripOf } from './parse-drawing-geometry'
 import type { ImageWrap } from './types'
 
 /**
+ * The side an object at an offset hugs when text may wrap on both sides of it:
+ * the object's CENTER past mid-body (~4680 twips usable half on Letter/A4) means
+ * the right side. A left-edge test misclassifies wide pictures whose X sits
+ * before the midline but whose body fills the right half (public issue #118).
+ */
+export const sideAtOffset = (xEmu: number, widthEmu: number): 'left' | 'right' =>
+  xEmu + widthEmu / 2 > 4680 * 635 ? 'right' : 'left'
+
+/**
  * The wrap a picture's wp:anchor reads as: the reader and every writer that
  * changes a wrap go by this one decision. `undefined` without an anchor (in line).
  * A picture `block` in a side-margin strip hugs the side its strip is on.
@@ -30,23 +39,20 @@ export function anchorWrapOf(xml: string, block = false): ImageWrap | undefined 
   // centered object wrapping both sides: no both-side wrap in the
   // renderer, so approximate with the topBottom centered slot
   if (alignCenter) return 'topBottom'
-  // wrapText names the side the text goes on — the object floats opposite;
-  // with bothSides, the object's CENTER past mid-body (~4680 twips usable
-  // half on Letter/A4) means it hugs the right side: a left-edge test
-  // misclassifies wide pictures whose X sits before the midline but whose
-  // body fills the right half (public issue #118)
+  // wrapText names the side the text goes on — the object floats opposite
   const wrapText = /<wp:wrap(?:Square|Tight|Through)[^>]*wrapText\s*=\s*["']([^"']+)["']/.exec(
     xml,
   )?.[1]
   const posH = /<wp:positionH[^>]*>([\s\S]*?)<\/wp:positionH>/.exec(xml)?.[1] ?? ''
   const offX = Number(/<wp:posOffset>(-?\d+)<\/wp:posOffset>/.exec(posH)?.[1] ?? NaN)
   const extentCx = Number(/<wp:extent[^>]*\bcx\s*=\s*["'](\d+)["']/.exec(xml)?.[1] ?? NaN)
-  const centerX = offX + (Number.isFinite(extentCx) ? extentCx / 2 : 0)
   const side =
     (block ? sideStripOf(drawingAnchorMeta(xml)) : undefined) ??
-    (alignRight || wrapText === 'left' || (wrapText !== 'right' && centerX > 4680 * 635)
+    (alignRight || wrapText === 'left'
       ? 'right'
-      : 'left')
+      : wrapText === 'right'
+        ? 'left'
+        : sideAtOffset(offX, Number.isFinite(extentCx) ? extentCx : 0))
   return kind === 'Tight'
     ? `tight-${side}`
     : kind === 'Through'
