@@ -1,3 +1,4 @@
+import { visibleCellValue } from '@genoffice/xlsx-gateway/domain/cell-picture'
 import {
   columnIndex,
   parseAddress,
@@ -558,8 +559,8 @@ export async function runWorkbookDsl(
           : [],
       ),
     ]),
-    before: snapshot,
-    after,
+    before: withVisibleValues(snapshot),
+    after: withVisibleValues(after),
     file: { ...meta, sheets: payloadFileSheets(meta.sheets, ops, namesById, beforeNames) },
     ctx,
     ...(opts.sourcePath === undefined
@@ -986,6 +987,22 @@ function partPath(target: string): string {
   const t = target.replace(/^\.\//, '')
   if (t.startsWith('/')) return t.slice(1)
   return t.startsWith('xl/') ? t : `xl/${t}`
+}
+
+/** For what reads cell values as text: chart labels, pivot items, table headers. */
+function withVisibleValues(snapshot: WorkbookSnapshot): WorkbookSnapshot {
+  return {
+    ...snapshot,
+    sheets: snapshot.sheets.map((sheet) => ({
+      ...sheet,
+      cells: Object.fromEntries(
+        Object.entries(sheet.cells).map(([address, cell]) => [
+          address,
+          { ...cell, value: visibleCellValue(cell.value) },
+        ]),
+      ),
+    })),
+  }
 }
 
 function diffCells(
