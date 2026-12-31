@@ -73,6 +73,10 @@ describe('extractWikiTargets', () => {
     ])
   })
 
+  it('skips an escaped opening bracket and keeps a link after a literal backslash', () => {
+    expect(extractWikiTargets(String.raw`\[[Note]] and \\[[Real]]`)).toEqual(['Real'])
+  })
+
   it('ignores a doubly-escaped bracket pair and an empty one', () => {
     // `\[\[` escapes both brackets, so what follows is plain text — the same
     // rule the editor's own tokenizer applies

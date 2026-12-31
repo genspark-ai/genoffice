@@ -14,6 +14,9 @@ describe('extractTags', () => {
     ].join('')
     expect(extractTags(text)).toEqual(['work', 'work/urgent'])
   })
+  it('skips an escaped hash and keeps a tag after a literal backslash', () => {
+    expect(extractTags(String.raw`\#draft \\#work #done`)).toEqual(['work', 'done'])
+  })
   it('skips pure numbers after the hash (they are rarely tags)', () => {
     expect(extractTags('issue #123 fixed')).toEqual([])
   })

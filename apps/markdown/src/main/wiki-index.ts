@@ -45,6 +45,12 @@ export function nodeVaultFs(): VaultFs {
   }
 }
 
+function escaped(text: string, at: number): boolean {
+  let start = at
+  while (start > 0 && text[start - 1] === '\\') start--
+  return (at - start) % 2 === 1
+}
+
 /**
  * The wiki targets one document carries, in order, deduplicated. Fenced code
  * blocks and inline code spans are stripped first — they are where a vault
@@ -74,6 +80,7 @@ export function extractWikiTargets(text: string): string[] {
     if (inFence) continue
     const clean = line.replace(/`[^`\n]*`/g, ' ')
     for (const match of clean.matchAll(WIKI_TARGET_RE)) {
+      if (escaped(clean, match.index)) continue
       const target = match[1]!
       if (!seen.has(target)) {
         seen.add(target)
@@ -120,6 +127,7 @@ export function extractTags(text: string): string[] {
       .replace(/<[a-z][a-z0-9+.-]*:[^>\s]*>/gi, ' ')
       .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
     for (const match of clean.matchAll(TAG_RE)) {
+      if (escaped(clean, match.index + match[1]!.length)) continue
       const tag = match[2]!
       if (!seen.has(tag)) {
         seen.add(tag)
