@@ -79,5 +79,40 @@ export function printPaperOption(
   }
 }
 
+/**
+ * Options for the macOS CUPS silent-print route (`webContents.printToPDF` → `lp`).
+ * `printToPDF` takes inches (unlike `printPaperOption`'s microns) and accepts a
+ * `landscape` flag; stating the portrait paper + `landscape: true` for a wide
+ * sheet keeps it oriented the same way as the Windows `webContents.print` route
+ * (genoffice#3434).
+ */
+export function cupsPrintToPdfOptions(
+  paper: unknown,
+  scale?: number,
+): {
+  printBackground: true
+  margins: { top: 0; bottom: 0; left: 0; right: 0 }
+  pageSize?: { width: number; height: number }
+  landscape?: boolean
+  scale?: number
+} {
+  const geometry = validPrintPaper(paper)
+  const TWIPS_PER_INCH = 1440
+  return {
+    printBackground: true,
+    margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    ...(geometry
+      ? {
+          pageSize: {
+            width: Math.min(geometry.widthTwips, geometry.heightTwips) / TWIPS_PER_INCH,
+            height: Math.max(geometry.widthTwips, geometry.heightTwips) / TWIPS_PER_INCH,
+          },
+          ...(geometry.widthTwips > geometry.heightTwips ? { landscape: true } : {}),
+        }
+      : {}),
+    ...printScaleOption(scale),
+  }
+}
+
 export { printJobOptions } from '@genoffice/electron-utils/print-job'
 export type { PrintDuplex, PrintJobOptions } from '@genoffice/electron-utils/print-job'
