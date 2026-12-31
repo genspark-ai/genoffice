@@ -26,6 +26,34 @@ const ANCHOR_SQUARE_RIGHT_XML =
   '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>'
 
 describe('image text wrap (wp:anchor)', () => {
+  it('changes the wrap of one drawing and leaves the others of its paragraph alone', () => {
+    const run = /<w:r>.*<\/w:r>/.exec(ANCHOR_SQUARE_RIGHT_XML)![0]
+    const inline = applyImageWrap(run, null)
+    for (const [before, after] of [
+      ['', run],
+      [inline, ''],
+      [inline, run],
+    ]) {
+      const xml = `<w:p>${before}${run}${after}</w:p>`
+      const moved = applyImageWrap(xml, 'topBottom', { x: 100, y: 200 })
+      expect(moved).toBe(
+        `<w:p>${before}${applyImageWrap(run, 'topBottom', { x: 100, y: 200 })}${after}</w:p>`,
+      )
+      expect(swapAnchorWrap(xml, 'front')).toBe(
+        `<w:p>${before}${swapAnchorWrap(run, 'front')}${after}</w:p>`,
+      )
+    }
+  })
+
+  it('leaves the wrap of a drawing inside its text alone', () => {
+    const inner = ANCHOR_SQUARE_RIGHT_XML
+    const outer = inner.replace('<pic:pic>', `<wps:txbx>${inner}</wps:txbx><pic:pic>`)
+    for (const out of [applyImageWrap(outer, 'topBottom'), swapAnchorWrap(outer, 'topBottom')]) {
+      expect(out).toContain(`<wps:txbx>${inner}</wps:txbx>`)
+      expect(out.match(/<wp:wrapTopAndBottom\/>/g)).toHaveLength(1)
+    }
+  })
+
   it('parses wrap mode from anchored images', async () => {
     const bytes = await buildDocx({ bodyXml: ANCHOR_SQUARE_RIGHT_XML, withImage: true })
     const doc = await parseDocx(bytes)
