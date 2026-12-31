@@ -14,7 +14,8 @@ interface Node {
 function parse(xml: string): Node {
   const root: Node = { name: '', attrs: '', children: [], text: '' }
   const stack: Node[] = [root]
-  const re = /<\/([\w:]+)\s*>|<([\w:]+)([^>]*?)(\/?)>|([^<]+)/g
+  // a tag ends before the next "<", so unclosed tags do not rescan the rest
+  const re = /<\/([\w:]+)\s*>|<([\w:]+)(?![\w:])([^<>]*?)(\/?)>|([^<]+)/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
     const top = stack[stack.length - 1]!
