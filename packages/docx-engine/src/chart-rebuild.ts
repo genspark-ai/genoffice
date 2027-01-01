@@ -3,10 +3,10 @@ import {
   buildChartWorkbookXlsxBase64,
   parseChartPartXml,
   patchChartPartXml,
-  patchChartWorkbookXlsxBase64,
   scatterXValues,
   type ChartPatch,
 } from './chart'
+import { patchChartWorkbook } from './chart-sheet'
 import { buildChartexPartXml } from './chartex-build'
 import { findChartWorkbookPath, readDocxPartBase64, type SaveOptions } from './patch'
 import type { ChartDisplay, NewChart } from './types'
@@ -93,14 +93,13 @@ export async function chartPartEdits(
       continue
     }
     partXml[partPath] = patchChartPartXml(part, patch)
-    const workbook = workbookPath && (await readDocxPartBase64(docxBytes, workbookPath))
-    const display = workbook && parseChartPartXml(partXml[partPath], partPath)
-    if (!workbook || !display) continue
-    const updated = await patchChartWorkbookXlsxBase64(
-      workbook,
-      display.categories,
-      display.series.map((s, i) => ({ name: s.name ?? `Series${i + 1}`, values: s.values })),
-    )
+    // two charts may share a workbook: the second edit goes on top of the first
+    const workbook =
+      workbookPath &&
+      (partBinary[workbookPath] ?? (await readDocxPartBase64(docxBytes, workbookPath)))
+    if (!workbook) continue
+    // a workbook that can't be read stays as it is
+    const updated = await patchChartWorkbook(workbook, part, patch).catch(() => null)
     if (updated) partBinary[workbookPath] = updated
   }
   return { partXml, partBinary }

@@ -283,7 +283,6 @@ export {
   buildChartPartXml,
   scatterXValues,
   buildChartWorkbookXlsxBase64,
-  patchChartWorkbookXlsxBase64,
   parseChartPartXml,
   patchChartPartXml,
   lumHex,
