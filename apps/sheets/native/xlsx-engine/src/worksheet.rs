@@ -1673,11 +1673,15 @@ impl CellBuilder {
 }
 
 /// Excel stores post-2007 functions as `_xlfn.NAME` (worksheet-scope ones as
-/// `_xlfn._xlws.NAME`); its UI never shows the markers. Strip them outside
-/// string literals so the formula bar and engine see the plain names — the
-/// save side restores the markers on edited cells.
+/// `_xlfn._xlws.NAME`) and the names LET and LAMBDA bind as `_xlpm.name`
+/// (`_xlop.name` where declared optional); its UI never shows the markers.
+/// Strip them outside string literals so the formula bar and engine see the
+/// plain names — the save side restores the markers on edited cells.
 pub(crate) fn strip_future_function_markers(formula: &str) -> String {
-    if !formula.contains("_xlfn.") && !formula.contains("_xlws.") {
+    if !["_xlfn.", "_xlws.", "_xlpm.", "_xlop."]
+        .iter()
+        .any(|marker| formula.contains(marker))
+    {
         return formula.to_owned();
     }
     let bytes = formula.as_bytes();
@@ -1706,6 +1710,21 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
         let end = formula_name_end(formula, start);
         if end > start {
             let token = &formula[start..end];
+            // `_xlpm.x` is typed `x`; `_xlop.y`, the declaration of an optional
+            // parameter, is typed `[y]`.
+            let prefix = token.get(..6).map(str::to_ascii_lowercase);
+            if matches!(prefix.as_deref(), Some("_xlpm." | "_xlop.")) && token.len() > 6 {
+                let name = &token[6..];
+                out.push_str(&formula[copied_from..start]);
+                if prefix.as_deref() == Some("_xlop.") {
+                    out.extend(["[", name, "]"]);
+                } else {
+                    out.push_str(name);
+                }
+                copied_from = end;
+                index = end;
+                continue;
+            }
             let marker_len = if token
                 .get(..6)
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case("_xlfn."))

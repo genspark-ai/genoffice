@@ -155,6 +155,21 @@ fn text_nodes_without_preserve_drop_edge_whitespace() {
 }
 
 #[test]
+fn strips_the_markers_of_names_let_and_lambda_bind() {
+    assert_eq!(
+        strip_future_function_markers("_xlfn.LET(_xlpm.bags,B2,_xlpm.bags*4&\"_xlpm.bags\")"),
+        "LET(bags,B2,bags*4&\"_xlpm.bags\")"
+    );
+    assert_eq!(
+        strip_future_function_markers(
+            "_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.a,_xlop.b,_xlpm.a),_xlpm.f(1,2))"
+        ),
+        "LET(f,LAMBDA(a,[b],a),f(1,2))"
+    );
+    assert_eq!(strip_future_function_markers("My_xlpm.x+1"), "My_xlpm.x+1");
+}
+
+#[test]
 fn strips_future_function_markers_outside_strings() {
     assert_eq!(
         strip_future_function_markers("_xlfn.MINIFS(C7:C10,C7:C10,\">0\")"),

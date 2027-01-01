@@ -5,6 +5,8 @@
 /// back into sheet XML — without the marker Excel repairs the call to
 /// #NAME?.
 
+import { withParameterMarkers } from './parameter-markers'
+
 /// Functions Excel 2007 does not know, keyed by the marker they need.
 const XLWS_FUNCTIONS = new Set(['FILTER', 'SORT'])
 
@@ -284,7 +286,8 @@ export function spillsDynamicArray(formula: string): boolean {
 }
 
 /// Prefixes future-function calls with their storage markers, outside
-/// string literals. Marked calls store the canonical uppercase name.
+/// string literals, and the names LET and LAMBDA bind with theirs. Marked
+/// calls store the canonical uppercase name.
 export function withFutureFunctionMarkers(formula: string): string {
   let out = ''
   let cursor = 0
@@ -303,5 +306,5 @@ export function withFutureFunctionMarkers(formula: string): string {
     }
     cursor = call.end
   }
-  return out + formula.slice(cursor)
+  return withParameterMarkers(out + formula.slice(cursor))
 }

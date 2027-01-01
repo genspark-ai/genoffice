@@ -131,6 +131,14 @@ describe('legacy CSE array master on the streamed save path', () => {
     expect(worksheet).toContain('ref="A1:A3"')
   })
 
+  it('stores the names LET binds with their marker beside untouched ones', async () => {
+    const untouched = '<c r="B1"><f>_xlfn.LET(_xlpm.x,2,_xlpm.x*21)</f><v>42</v></c>'
+    const source = await buildWorksheet(`<row r="1"><c r="A1"><v>1</v></c>${untouched}</row>`)
+    const worksheet = await saveWorksheet(source, [editMaster('=LET(bags,B1,bags*4)')])
+    expect(worksheet).toContain('<c r="A1"><f>_xlfn.LET(_xlpm.bags,B1,_xlpm.bags*4)</f></c>')
+    expect(worksheet).toContain(untouched)
+  })
+
   it('still writes a plain formula for a cell that never held an array', async () => {
     const source = await buildWorksheet(
       '<row r="1"><c r="A1"><f>SUM(B1:B3)</f><v>6</v></c></row><row r="2"><c r="B2"><v>2</v></c></row>',
