@@ -128,6 +128,12 @@ describe('formulaKeepsCache', () => {
     expect(usesLocaleDependentFunction('NUMBERSTRING (A1,2)')).toBe(true)
   })
 
+  it('keeps the stored result of a spill reference, whose list may be installed as values', () => {
+    expect(formulaKeepsCache('=SUM(G2#)')).toBe(true)
+    expect(formulaKeepsCache('=SUM(G2#)', false)).toBe(false)
+    expect(formulaKeepsCache('=G2&"G2#"')).toBe(false)
+  })
+
   it('does not flag lookalike names or quoted text as locale-dependent', () => {
     expect(usesLocaleDependentFunction('XDOLLAR(A1)')).toBe(false)
     expect(usesLocaleDependentFunction('DOLLARS(A1)')).toBe(false)

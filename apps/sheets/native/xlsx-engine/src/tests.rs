@@ -172,6 +172,29 @@ fn strips_future_function_markers_outside_strings() {
 }
 
 #[test]
+fn shows_a_stored_spill_reference_as_typed() {
+    for (stored, shown) in [
+        ("SUM(_xlfn.ANCHORARRAY(K2))", "SUM(K2#)"),
+        (
+            "_xlfn.ANCHORARRAY('Sales (2)'!$B$2)&_xlfn.ANCHORARRAY(Other!C3)",
+            "'Sales (2)'!$B$2#&Other!C3#",
+        ),
+        (
+            "_xlfn._xlws.SORT(_xlfn.ANCHORARRAY( Prices ))",
+            "SORT(Prices#)",
+        ),
+        // not one reference, so it has no short form here
+        (
+            "_xlfn.ANCHORARRAY(INDIRECT(\"A1\"))",
+            "ANCHORARRAY(INDIRECT(\"A1\"))",
+        ),
+        ("\"_xlfn.ANCHORARRAY(K2)\"", "\"_xlfn.ANCHORARRAY(K2)\""),
+    ] {
+        assert_eq!(strip_future_function_markers(stored), shown);
+    }
+}
+
+#[test]
 fn preserves_future_function_markers_in_sheet_and_defined_names() {
     assert_eq!(
         strip_future_function_markers("='Data_xlfn.Total'!_xlfn.MINIFS(A1:A3,A1:A3,\">0\")"),

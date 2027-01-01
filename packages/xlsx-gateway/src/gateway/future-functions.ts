@@ -183,6 +183,7 @@ const XLFN_FUNCTIONS = new Set([
 /// the <f> plus `cm="1"` on the cell); an unmarked call is read as `@FILTER`
 /// and returns one value.
 const SPILL_FUNCTIONS = new Set([
+  'ANCHORARRAY',
   'BYCOL',
   'BYROW',
   'CHOOSECOLS',
@@ -280,12 +281,32 @@ function functionCalls(formula: string): FormulaCall[] {
 }
 
 export function spillsDynamicArray(formula: string): boolean {
-  return functionCalls(formula).some((call) => SPILL_FUNCTIONS.has(call.name.toUpperCase()))
+  return functionCalls(withAnchorArrays(formula)).some((call) =>
+    SPILL_FUNCTIONS.has(call.name.toUpperCase()),
+  )
+}
+
+/// Text literals, bracketed names, quoted names and words are matched whole, so
+/// that only a `#` right after a complete reference or name is taken: group 1.
+const SPILL_REFERENCES =
+  /"(?:[^"]|"")*"?|\[(?:[^[\]]|\[[^\]]*\])*\]|((?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+)!)?[\p{L}\p{N}_.\\$]+)#|'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+/gu
+
+/// Excel stores `A1#` as `ANCHORARRAY(A1)`.
+function withAnchorArrays(formula: string): string {
+  return formula.replace(SPILL_REFERENCES, (found: string, anchor?: string) =>
+    anchor === undefined ? found : `ANCHORARRAY(${anchor})`,
+  )
+}
+
+/// Whether the formula reads a spill as `A1#`.
+export function hasSpillReference(formula: string): boolean {
+  return formula.includes('#') && withAnchorArrays(formula) !== formula
 }
 
 /// Prefixes future-function calls with their storage markers, outside
 /// string literals. Marked calls store the canonical uppercase name.
-export function withFutureFunctionMarkers(formula: string): string {
+export function withFutureFunctionMarkers(typed: string): string {
+  const formula = withAnchorArrays(typed)
   let out = ''
   let cursor = 0
   for (const call of functionCalls(formula)) {

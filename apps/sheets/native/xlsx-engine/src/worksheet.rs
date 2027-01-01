@@ -1735,6 +1735,16 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
             let after = formula[end..].trim_start();
             if valid_name && after.starts_with('(') {
                 out.push_str(&formula[copied_from..start]);
+                // `A1#` is stored as ANCHORARRAY(A1).
+                if token[marker_len..].eq_ignore_ascii_case("ANCHORARRAY") {
+                    if let Some((anchor, close)) = spill_anchor(formula, end) {
+                        out.push_str(anchor);
+                        out.push('#');
+                        copied_from = close;
+                        index = close;
+                        continue;
+                    }
+                }
                 out.push_str(&token[marker_len..]);
                 copied_from = end;
                 index = end;
@@ -1750,6 +1760,26 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
     }
     out.push_str(&formula[copied_from..]);
     out
+}
+
+/// The one reference or name, with its sheet, in the brackets that open at
+/// `from`, and where they close. None for anything else, such as a call.
+fn spill_anchor(formula: &str, from: usize) -> Option<(&str, usize)> {
+    let inner = formula[from..]
+        .trim_start()
+        .strip_prefix('(')?
+        .trim_start();
+    let word = formula_name_end(inner, 0);
+    let name = if inner.starts_with('\'') {
+        inner.find("'!")? + 2
+    } else if inner[word..].starts_with('!') {
+        word + 1
+    } else {
+        0
+    };
+    let end = formula_name_end(inner, name);
+    let after = inner[end..].trim_start().strip_prefix(')')?;
+    (end > name).then(|| (&inner[..end], formula.len() - after.len()))
 }
 
 fn formula_name_end(formula: &str, start: usize) -> usize {
