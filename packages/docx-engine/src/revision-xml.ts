@@ -196,7 +196,9 @@ export function isWhollyDeletedParagraph(xml: string): boolean {
     )
   )
     return false
-  const content = children(els, paragraph).filter((el) => el.name !== 'w:pPr')
+  const content = children(els, paragraph)
+    .flatMap((el) => (el.name === 'w:hyperlink' ? children(els, el) : [el]))
+    .filter((el) => el.name !== 'w:pPr')
   if (!content.some((el) => el.name === 'w:del')) return false
   const live = content.find((el) => el.name !== 'w:del')
   if (!live) return true

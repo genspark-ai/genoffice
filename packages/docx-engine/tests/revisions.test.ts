@@ -1,6 +1,14 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { mergePPrFormat, parseDocx, saveDocx, setPPrChange, type SaveBlock } from '../src/index'
+import {
+  dropPictureParagraphRevision,
+  isWhollyDeletedParagraph,
+  mergePPrFormat,
+  parseDocx,
+  saveDocx,
+  setPPrChange,
+  type SaveBlock,
+} from '../src/index'
 import { applyTrackedChangesXml } from '../src/revision-xml'
 import { buildDocx, TABLE_XML } from './helpers/build-docx'
 
@@ -166,6 +174,104 @@ describe('tracked change save fidelity', () => {
     const reopenedTable = await parseDocx(table)
     expect(reopenedTable.blocks[0].type).toBe('table')
     expect(reopenedTable.blocks[0].blockRevision).toMatchObject(revision)
+  })
+
+  describe('a paragraph deleted as a whole', () => {
+    const revision = { kind: 'del' as const, author: 'Ann', date: '2026-07-01T10:00:00Z', id: '7' }
+    const A = 'w:id="7" w:author="Ann" w:date="2026-07-01T10:00:00Z"'
+    const BOB = 'w:id="3" w:author="Bob"'
+    const MARK = `<w:rPr><w:del ${A}/></w:rPr>`
+    const struck = (text: string) => `<w:del ${A}><w:r><w:delText>${text}</w:delText></w:r></w:del>`
+    const live = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`
+    const after = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>After</w:t></w:r></w:p>'
+    const field = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`
+    /** the first block of `body` as it is read, and as it is read and written once deleted */
+    const deleted = async (body: string) => {
+      const doc = await parseDocx(await buildDocx({ bodyXml: body + after }))
+      const bytes = await saveDocx(doc, [
+        { kind: 'xml', xml: body, docxIndex: 0, revision },
+        { kind: 'original', docxIndex: 1 },
+      ])
+      const reopened = await parseDocx(bytes)
+      return {
+        before: doc.blocks[0],
+        block: reopened.blocks[0],
+        xml: reopened.blocks[0].originalXml!,
+      }
+    }
+
+    // Word reads a deletion around the paragraph as its text alone and keeps the empty line
+    it.each([
+      [
+        'its text',
+        `<w:p><w:pPr><w:jc w:val="right"/></w:pPr>${live('Gone')}</w:p>`,
+        `<w:p><w:pPr><w:jc w:val="right"/>${MARK}</w:pPr>${struck('Gone')}</w:p>`,
+      ],
+      ['a blank line', '<w:p/>', `<w:p><w:pPr>${MARK}</w:pPr></w:p>`],
+      [
+        'words somebody else had struck',
+        `<w:p><w:del ${BOB}><w:r><w:delText>Old</w:delText></w:r></w:del>${live('New')}</w:p>`,
+        `<w:p><w:pPr>${MARK}</w:pPr><w:del ${BOB}><w:r><w:delText>Old</w:delText></w:r></w:del>${struck('New')}</w:p>`,
+      ],
+      [
+        'a line somebody else had added',
+        `<w:p><w:pPr><w:rPr><w:ins ${BOB}/><w:b/></w:rPr></w:pPr><w:ins ${BOB}>${live('Added')}</w:ins></w:p>`,
+        `<w:p><w:pPr><w:rPr><w:ins ${BOB}/><w:del ${A}/><w:b/></w:rPr></w:pPr><w:ins ${BOB}>${struck('Added')}</w:ins></w:p>`,
+      ],
+      [
+        'links',
+        `<w:p><w:hyperlink r:id="rId9" w:anchor="sec2">${live('Site')}</w:hyperlink><w:hyperlink w:anchor="a" w:tooltip="Go">${live('Here')}</w:hyperlink></w:p>`,
+        `<w:p><w:pPr>${MARK}</w:pPr><w:hyperlink r:id="rId9" w:anchor="sec2">${struck('Site')}</w:hyperlink><w:hyperlink w:anchor="a" w:tooltip="Go">${struck('Here')}</w:hyperlink></w:p>`,
+      ],
+      [
+        'a caption with its field and bookmark',
+        `<w:p><w:bookmarkStart w:id="1" w:name="a"/>${live('Figure ')}${field('begin')}<w:r><w:instrText> SEQ Figure </w:instrText></w:r>${field('separate')}${live('1')}${field('end')}<w:bookmarkEnd w:id="1"/></w:p>`,
+        null,
+      ],
+    ])('is marked as Word does it and reads back as it was: %s', async (_, body, expected) => {
+      const { before, block, xml } = await deleted(body)
+      if (expected) expect(xml).toBe(expected)
+      const { kind: _kind, ...record } = revision
+      expect(block).toEqual({
+        ...before,
+        originalXml: xml,
+        blockRevision: { kind: 'del', ...record },
+      })
+      expect(dropPictureParagraphRevision(xml, 'del')).toBe(body.replace('<w:p/>', '<w:p></w:p>'))
+    })
+
+    it.each([
+      ['an equation', '<w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>'],
+      ['a section break', `<w:p><w:pPr><w:sectPr/></w:pPr>${live('End')}</w:p>`],
+      [
+        'a phonetic guide',
+        `<w:p>${live('a')}<w:r><w:ruby><w:rt>${live('kan')}</w:rt><w:rubyBase>${live('漢')}</w:rubyBase></w:ruby></w:r></w:p>`,
+      ],
+      ['a simple field', `<w:p><w:fldSimple w:instr="PAGE">${live('1')}</w:fldSimple></w:p>`],
+      ['a move', `<w:p><w:moveTo ${BOB}>${live('Moved')}</w:moveTo></w:p>`],
+      ['a bookmark that goes on', '<w:p><w:bookmarkStart w:id="1" w:name="a"/></w:p>'],
+    ])('keeps one deletion around it with %s', async (_, body) => {
+      const { before, block, xml } = await deleted(body)
+      expect(xml).toMatch(/^<w:del [^>]*><w:p>.*<\/w:p><\/w:del>$/)
+      expect(block.runs).toEqual(before.runs)
+      expect(block.blockRevision).toMatchObject(revision)
+    })
+
+    // in a content control the save drops an accepted paragraph that counts as deleted
+    it('counts a struck link as deleted', () => {
+      const line = `<w:p><w:pPr>${MARK}</w:pPr><w:hyperlink w:anchor="a">${struck('Here')}</w:hyperlink></w:p>`
+      expect(isWhollyDeletedParagraph(line)).toBe(true)
+      expect(isWhollyDeletedParagraph(line.replace(struck('Here'), live('Here')))).toBe(false)
+    })
+
+    it('reads the records Word gives the mark and the words one by one', async () => {
+      const own = struck('Gone').replace('w:id="7"', 'w:id="8"')
+      const body = `<w:p><w:pPr>${MARK}</w:pPr>${own}</w:p>`
+      const [block] = (await parseDocx(await buildDocx({ bodyXml: body + after }))).blocks
+      expect(block.blockRevision).toBeUndefined()
+      expect(block.paraMarkDel).toMatchObject({ id: '7' })
+      expect(block.runs![0].del).toMatchObject({ id: '8' })
+    })
   })
 
   it('deletes a paragraph with a text box and leaves the text in the box live', async () => {

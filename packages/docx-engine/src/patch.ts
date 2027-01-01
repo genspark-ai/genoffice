@@ -50,6 +50,7 @@ import {
   rootAttributes,
   type NoteKind,
 } from './notes'
+import { wholeParagraphDeletion } from './picture-paragraph-revision'
 import {
   INK_MEDIA_PREFIX,
   anchoredInkRunXml,
@@ -2491,28 +2492,39 @@ export async function saveDocx(
       // Word's shape for a whole text paragraph is the run marks plus the
       // record on the paragraph mark (w:pPr/w:rPr) — a w:ins wrapper around
       // w:p is the shape for tables, and neither Word nor LibreOffice
-      // resolves it as a tracked change on a paragraph. A paragraph without
-      // run marks of its own (a deleted image paragraph has none to carry
-      // the strikethrough) stays on the wrapper.
+      // resolves it as a tracked change on a paragraph.
       // a control that opens or closes on this block stays around the record
       const { head, body, tail } = splitContentControlHalves(xml)
-      if (/^<w:p[\s/>]/.test(body) && new RegExp(`<w:${revision.kind}[\\s>]`).test(body)) {
+      // Word does not open a file with live text (w:t) inside a deletion, nor one with
+      // deleted text in a text box
+      const held =
+        revision.kind === 'del'
+          ? body.replace(
+              /<w:txbxContent[\s>][\s\S]*?<\/w:txbxContent>|<(\/?)w:(t|instrText)(?=[\s>/])/g,
+              (whole, slash: string, name?: string) =>
+                name ? `<${slash}w:${name === 't' ? 'delText' : 'delInstrText'}` : whole,
+            )
+          : body
+      const mark = (part: string): string =>
+        wrapRuns(part, `<w:${revision.kind}${attrs}>`, `</w:${revision.kind}>`)
+      // Word keeps the empty line of a paragraph with one deletion around it. It goes with
+      // its mark and each run struck, where what is deleted already stays as it is
+      const struck =
+        revision.kind === 'del' && isLoneParagraph(body)
+          ? held
+              .split(/(<w:del\b[^>]*>[\s\S]*?<\/w:del>)/)
+              .map((part, i) => (i % 2 ? part : mark(part)))
+              .join('')
+          : ''
+      const deleted = struck && markParagraphRevision(struck, 'del', attrs)
+      if (wholeParagraphDeletion(deleted)) {
+        xml = head + deleted + tail
+      } else if (/^<w:p[\s/>]/.test(body) && new RegExp(`<w:${revision.kind}[\\s>]`).test(body)) {
         xml = head + markParagraphRevision(body, revision.kind, attrs) + tail
       } else if (revision.kind === 'ins' && isLoneParagraph(body) && /<w:r[\s>]/.test(body)) {
         // Word stops responding on a table of contents under one insertion around its paragraphs
-        const open = `<w:ins${attrs}>`
-        xml = head + markParagraphRevision(wrapRuns(body, open, '</w:ins>'), 'ins', attrs) + tail
+        xml = head + markParagraphRevision(mark(body), 'ins', attrs) + tail
       } else {
-        // Word does not open a file with live text (w:t) inside a deletion, nor one with
-        // deleted text in a text box
-        const held =
-          revision.kind === 'del'
-            ? body.replace(
-                /<w:txbxContent[\s>][\s\S]*?<\/w:txbxContent>|<(\/?)w:(t|instrText)(?=[\s>/])/g,
-                (whole, slash: string, name?: string) =>
-                  name ? `<${slash}w:${name === 't' ? 'delText' : 'delInstrText'}` : whole,
-              )
-            : body
         xml = `${head}<w:${revision.kind}${attrs}>${held}</w:${revision.kind}>${tail}`
       }
     }
@@ -4448,7 +4460,7 @@ const RUN_TAG = /<(\/?)w:r(?=[\s>/])[^>]*?(\/?)>/g
 
 /** one paragraph with no paragraph inside it */
 export function isLoneParagraph(xml: string): boolean {
-  return /^<w:p[\s>]/.test(xml) && !/<w:p[\s>]/.test(xml.slice(4))
+  return /^<w:p[\s/>]/.test(xml) && !/<w:p[\s/>]/.test(xml.slice(4))
 }
 
 /** each outermost run of a fragment between `open` and `close` */
@@ -4483,9 +4495,9 @@ export function markParagraphRevision(
   attrs: string,
 ): string {
   const record = `<w:${kind}${attrs}/>`
-  const selfClosed = /^<w:p\/>/.test(paragraphXml)
-  const open = selfClosed ? '<w:p>' : paragraphXml.slice(0, paragraphXml.indexOf('>') + 1)
-  const rest = selfClosed ? paragraphXml.slice('<w:p/>'.length) : paragraphXml.slice(open.length)
+  const opened = paragraphXml.replace(/^<w:p((?:\s[^>]*)?)\/>/, '<w:p$1></w:p>')
+  const open = opened.slice(0, opened.indexOf('>') + 1)
+  const rest = opened.slice(open.length)
   const pPrAt = rest.search(/<w:pPr(?:\s|>|\/)/)
   const empty = pPrAt === -1 ? null : /^<w:pPr(?:\s[^>]*)?\/>/.exec(rest.slice(pPrAt))
   if (empty)
@@ -4505,7 +4517,10 @@ export function markParagraphRevision(
     const rPrOpenEnd = rest.indexOf('>', rPrAt) + 1
     if (rest[rPrOpenEnd - 2] === '/')
       return `${open}${rest.slice(0, rPrOpenEnd - 2)}>${record}</w:rPr>${rest.slice(rPrOpenEnd)}`
-    return open + rest.slice(0, rPrOpenEnd) + record + rest.slice(rPrOpenEnd)
+    // and w:ins before w:del
+    const ins = kind === 'del' ? /^<w:ins\b[^>]*>/.exec(rest.slice(rPrOpenEnd))?.[0] : undefined
+    const at = rPrOpenEnd + (ins?.length ?? 0)
+    return open + rest.slice(0, at) + record + rest.slice(at)
   }
   // no rPr yet: it goes before a pPrChange if one is there (CT_PPr order),
   // else right before the pPr closes

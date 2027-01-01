@@ -4,6 +4,7 @@ import { Editor } from '@tiptap/core'
 import type { Fragment, Node as ProseNode } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
 import { CellSelection, addRowAfter, deleteRow } from '@tiptap/pm/tables'
+import { executeOps } from '../src/renderer/ai/ops'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { applyTrackedChangesXml, parseDocx, saveDocx } from '@genoffice/docx-engine'
 import {
@@ -2084,6 +2085,48 @@ describe('recorder: Delete, cross-paragraph cuts, paragraph marks, columns, AI a
     expect(editor.state.doc.firstChild!.child(0).child(0).attrs.colspan).toBe(2)
     expect(editor.state.doc.firstChild!.textContent).toBe('wideB2')
     editor.destroy()
+  })
+})
+
+describe('a paragraph deleted as a whole, saved and opened again', () => {
+  const BOB = 'w:id="3" w:author="Bob" w:date="2026-07-01T10:00:00Z"'
+  const CENTERED =
+    '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:bookmarkEnd w:id="1"/><w:r><w:t>Centered</w:t></w:r></w:p>'
+  const MOVED = (kind: 'From' | 'To') => {
+    const words = '<w:r><w:t>Moved</w:t></w:r>'
+    return `<w:p><w:pPr><w:rPr><w:move${kind} ${BOB}/></w:rPr></w:pPr><w:move${kind} ${BOB}>${words}</w:move${kind}></w:p>`
+  }
+  const FIRST = '<w:p><w:r><w:t>First</w:t></w:r></w:p>'
+
+  it.each([
+    ['somebody else had moved here', MOVED('From') + FIRST + MOVED('To'), 2],
+    [
+      'with a bookmark that goes on',
+      `${FIRST}<w:p><w:bookmarkStart w:id="1" w:name="on"/></w:p>`,
+      1,
+    ],
+  ])('leaves the next line alone when it goes: one %s', async (_, body, index) => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: body + CENTERED }))
+    const editor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks),
+    })
+    editor.storage.trackChanges.enabled = true
+    executeOps(editor, [{ op: 'deleteBlocks', target: { blockIndexes: [index] } }])
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    const again = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(reopened.blocks),
+    })
+    acceptAllRevisions(again)
+    expect(again.state.doc.content.content.map((node) => node.textContent)).toEqual([
+      'First',
+      'Centered',
+    ])
+    expect(again.state.doc.child(1).attrs.align).toBe('center')
+    editor.destroy()
+    again.destroy()
   })
 })
 

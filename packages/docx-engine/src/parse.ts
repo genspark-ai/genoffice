@@ -142,7 +142,11 @@ import {
   readWatermarkShape,
   readWatermarkText,
 } from './watermark'
-import { pictureParagraphRevision } from './picture-paragraph-revision'
+import {
+  dropPictureParagraphRevision,
+  pictureParagraphRevision,
+  wholeParagraphDeletion,
+} from './picture-paragraph-revision'
 import {
   attrsOf,
   boolProp,
@@ -749,13 +753,21 @@ export async function parseDocx(
     elements.push(el)
     buildCtx.inIndexField = inIndexField(xml)
     const marked = linkRewrites.get(el.start)
+    // a paragraph deleted as a whole reads as the text it was, whether the deletion
+    // stands around it or on its runs and its mark
+    const deletion = marked ? null : wholeParagraphDeletion(xml)
+    const source = deletion ? dropPictureParagraphRevision(xml, 'del') : xml
     const block = await buildBlock(
       el,
       i,
-      marked ?? xml,
+      marked ?? source,
       buildCtx,
       zoteroFieldParagraphs.get(el.start),
     )
+    if (deletion) {
+      block.originalXml = xml
+      block.blockRevision = { kind: 'del', ...deletion }
+    }
     if (marked) {
       block.originalXml = xml
       linkMarked.set(i, el)
@@ -769,7 +781,7 @@ export async function parseDocx(
       if (!/<wp:docPr\b/.test(xml)) block.imageNoHlink = true
     }
     if (el.name === 'w:p') attachInlineContentControls(block, xml)
-    attachRevisionRecords(block, xml)
+    attachRevisionRecords(block, source)
     if (permRanges?.paragraphs.has(el.start)) block.permEditable = true
     blocks.push(block)
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))

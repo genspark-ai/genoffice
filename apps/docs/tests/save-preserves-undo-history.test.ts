@@ -21,6 +21,8 @@ import {
   BatchTopLevelAttrStep,
   planAnchorRebase,
 } from '../src/renderer/editor/anchor-rebase'
+import { executeOps } from '../src/renderer/ai/ops'
+import { acceptAllRevisions, collectRevisions } from '../src/renderer/editor/revisions'
 import { inheritFrom, inheritTableFormatting } from '../src/renderer/ai/inherit-formatting'
 import { pictureIntoLine, TABLE_TRAILING_SKIP } from '../src/renderer/editor/extensions'
 import { PERM_REGIONS_LOAD } from '../src/renderer/editor/perm-regions'
@@ -150,6 +152,38 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
       expect(paragraphTexts(editor)).toEqual(['Updated First paragraph', 'Second paragraph'])
       expect(await save(ctx, false, auto)).toBe(true)
       expect(await readTextsOnDisk()).toEqual(['Updated First paragraph', 'Second paragraph'])
+    },
+  )
+
+  const LINKED =
+    '<w:hyperlink w:anchor="a" w:tooltip="Go"><w:r><w:t>Linked</w:t></w:r></w:hyperlink>'
+  it.each(
+    [false, true].flatMap((auto) =>
+      ['<w:r><w:t>Gone</w:t></w:r>', '', LINKED].map((content) => [auto, content] as const),
+    ),
+  )(
+    'keeps Undo and one change after a tracked deletion of a paragraph (auto=%s, %s)',
+    async (auto, content) => {
+      const line = (inner: string) => `<w:p>${inner}</w:p>`
+      const { editor, ctx } = await createDocFixture(
+        line('<w:r><w:t>First</w:t></w:r>') +
+          line(content) +
+          line('<w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Centered</w:t></w:r>'),
+      )
+      const before = paragraphTexts(editor)
+      editor.storage.trackChanges.enabled = true
+      executeOps(editor, [{ op: 'deleteBlocks', target: { blockIndexes: [1] } }])
+      for (let saves = 0; saves < 2; saves++) {
+        expect(await save(ctx, false, auto)).toBe(true)
+        expect(collectRevisions(editor.state.doc)).toHaveLength(1)
+      }
+      expect(editor.commands.undo()).toBe(true)
+      expect(collectRevisions(editor.state.doc)).toEqual([])
+      expect(paragraphTexts(editor)).toEqual(before)
+      expect(editor.commands.redo()).toBe(true)
+      acceptAllRevisions(editor)
+      expect(paragraphTexts(editor)).toEqual(['First', 'Centered'])
+      expect(editor.state.doc.child(1).attrs.align).toBe('center')
     },
   )
 
