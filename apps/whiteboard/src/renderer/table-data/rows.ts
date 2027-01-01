@@ -52,13 +52,14 @@ function cells(source: string, separator: string): string[][] {
   return rows
 }
 
-// commas or semicolons, whichever parts the first line into more cells
+// Prefer tabs outside quoted cells, then whichever of commas and semicolons gives more cells.
 function separatorOf(source: string): string | undefined {
-  if (source.includes('\t')) return '\t'
   const first = source.slice(0, source.search(/[\r\n]|$/))
+  if (first.includes('\t') && first.replace(/(?:^|[,;])"(?:""|[^"])*"/g, '').includes('\t'))
+    return '\t'
   const count = (separator: string) => cells(first, separator)[0]?.length ?? 1
   const [commas, semicolons] = [count(','), count(';')]
-  if (Math.max(commas, semicolons) < 2) return
+  if (Math.max(commas, semicolons) < 2) return source.includes('\t') ? '\t' : undefined
   return semicolons > commas ? ';' : ','
 }
 
@@ -95,5 +96,5 @@ export function pastedTable(text: string): Table | undefined {
       .filter((row) => row.some((cell) => cell.trim()))
       .map((row) => row.length),
   )
-  return widths.size === 1 ? tableOf(body) : undefined
+  return widths.size === 1 && !widths.has(1) ? tableOf(body) : undefined
 }

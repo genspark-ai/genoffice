@@ -50,6 +50,17 @@ ID | Step | Next | Condition | Owner
 `)
 
 describe('tableOf', () => {
+  it('keeps tabs inside CSV cells when reading a table back', () => {
+    const rows = [
+      ['ID', 'Text'],
+      ['1', 'call,\tthen email'],
+    ]
+    expect(tableOf(tableText(rows, ','))!.rows).toEqual(rows)
+    expect(tableOf('ID;"Text\there"\n1;done')!.rows[0]).toEqual(['ID', 'Text\there'])
+  })
+  it('prefers a tab between cells even when one holds several commas', () => {
+    expect(tableOf('Area, unit, floor\tID\nitem\t2')!.rows[0]).toEqual(['Area, unit, floor', 'ID'])
+  })
   it('reads the cells a spreadsheet copies, a quoted cell with its tab and line break', () => {
     expect(tableOf('a\tb\r\n"x\ty\nz"\t"say ""hi"""\r\n')!.rows).toEqual([
       ['a', 'b'],
@@ -73,6 +84,7 @@ describe('tableOf', () => {
   it('takes pasted text for a table only when every row has the same cells', () => {
     expect(pastedTable('a\tb\n1\t2\n')).toBeDefined()
     expect(pastedTable('a,b\n1,2\n')).toBeUndefined()
+    expect(pastedTable('a,b\n"x\ty",2\n')).toBeUndefined()
     expect(pastedTable('a\tb\nwords with\ta tab\tor two\n')).toBeUndefined()
   })
 })
