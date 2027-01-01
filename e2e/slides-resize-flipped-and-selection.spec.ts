@@ -148,6 +148,42 @@ async function dragHandle(page: Page, from: [number, number], dx: number, dy: nu
   }
 }
 
+test('a fractional rotation survives a handle resize and save', async () => {
+  // Keep the press on the shape. Clicking text opens an editor over the handles.
+  const { app, page, dir, pptx } = await openDeck(
+    shape(4, 'Tilted', 'rect', ' rot="1344000"', 1371600).replace(/<p:txBody>.*?<\/p:txBody>/, ''),
+  )
+  try {
+    const [start] = await boxes(page)
+    expect(start.rotationDeg).toBeCloseTo(22.4, 6)
+    const pt = await toWindow(page)
+    const theta = (start.rotationDeg * Math.PI) / 180
+    const along = (fraction: number) =>
+      pt(
+        start.x + start.w / 2 + fraction * start.w * Math.cos(theta),
+        start.y + start.h / 2 + fraction * start.w * Math.sin(theta),
+      )
+    await expect(async () => {
+      await page.mouse.click(...along(0.3))
+      await expect(page.locator('.ribbon')).toContainText('Shape Format', { timeout: 1_500 })
+    }).toPass({ timeout: 20_000 })
+    await dragHandle(page, along(0.5), 90 * Math.cos(theta), 90 * Math.sin(theta))
+    await expect.poll(async () => (await boxes(page))[0].w).toBeGreaterThan(start.w + 20)
+    expect((await boxes(page))[0].rotationDeg).toBeCloseTo(22.4, 6)
+    await page.mouse.up()
+    await expect.poll(async () => (await boxes(page))[0].rotationDeg).toBeCloseTo(22.4, 6)
+    expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)
+    const zip = await JSZip.loadAsync(await readFile(pptx))
+    const xml = await zip.file('ppt/slides/slide1.xml')!.async('string')
+    const xfrm = /<a:xfrm\b[\s\S]*?<\/a:xfrm>/.exec(xml.slice(xml.indexOf('name="Tilted"')))![0]
+    expect(xfrm).toContain('rot="1344000"')
+    expect(Number(/<a:ext\b[^>]*\bcx="(\d+)"/.exec(xfrm)?.[1])).toBeGreaterThan(3200400)
+  } finally {
+    app.process().kill('SIGKILL')
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
 test('a shape flipped left to right is sized by its handle without being turned', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck(
