@@ -3021,6 +3021,11 @@ export function pmDocToSavePlan(
               },
               undefined,
               rank,
+              {
+                shapeId: firstBox?.shapeId,
+                boxIndex: 0,
+                drawingIndex: firstBox?.drawingIndex ?? original.textboxes?.[0]?.drawingIndex,
+              },
             )
           }
           pushBlock({ kind: 'xml', xml })
@@ -3172,7 +3177,7 @@ export function pmDocToSavePlan(
           // a moved shape rebuilds its position from the drag offsets; a pure
           // wrap change keeps the anchor's own position bytes
           xml = posOffset
-            ? applyImageWrap(xml, genWrap, posOffset)
+            ? applyImageWrap(xml, genWrap, posOffset, undefined, undefined, genShape)
             : applyShapeWrapAt(xml, genShape, genWrap)
         }
         const genZ = node.attrs?.imageZOrder != null ? Number(node.attrs.imageZOrder) : undefined

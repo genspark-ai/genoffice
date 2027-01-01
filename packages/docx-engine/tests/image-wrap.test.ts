@@ -866,4 +866,44 @@ describe('what a wrap change leaves of the anchor', () => {
     )
     expect(out).toContain('<wp:positionH relativeFrom="margin"><wp:align>center</wp:align>')
   })
+
+  it('keeps sibling drawings in one paragraph wrapped (genoffice#3565)', async () => {
+    const second = ANCHOR_SQUARE_RIGHT_XML.replace('id="1" name="图片 1"', 'id="2" name="图片 2"')
+      .replace('<wp:align>right</wp:align>', '<wp:align>left</wp:align>')
+      .replace('relativeHeight="1"', 'relativeHeight="2"')
+    const secondDrawing = second.replace(/^<w:p><w:r>/, '').replace(/<\/w:r><\/w:p>$/, '')
+    // Two drawings in the same w:p, no text of its own
+    const two = ANCHOR_SQUARE_RIGHT_XML.replace('</w:p>', `<w:r>${secondDrawing}</w:r></w:p>`)
+    const moved = applyImageWrap(two, 'square-left', { x: 1000, y: 2000 })
+    const anchors = moved.match(/<wp:anchor[\s\S]*?<\/wp:anchor>/g)!
+    expect(anchors).toHaveLength(2)
+    // both keep their own wrap element, the second one untouched
+    expect(anchors[0]).toContain('<wp:wrapSquare')
+    expect(anchors[0]).toContain('<wp:posOffset>1000</wp:posOffset>')
+    expect(anchors[1]).toBe(second.match(/<wp:anchor[\s\S]*?<\/wp:anchor>/)![0])
+    const parsed = await parseDocx(await buildDocx({ bodyXml: moved, withImage: true }))
+    const out = await saveDocx(parsed, [{ kind: 'xml', xml: moved }])
+    const JSZip = (await import('jszip')).default
+    const zip = await JSZip.loadAsync(out)
+    const docXml = await zip.file('word/document.xml')!.async('string')
+    expect(docXml.match(/<wp:wrapSquare/g)).toHaveLength(2)
+  })
+
+  it('addresses a specific drawing by shapeId when a paragraph carries several', () => {
+    const second = ANCHOR_SQUARE_RIGHT_XML.replace(
+      'id="1" name="图片 1"',
+      'id="2" name="图片 2"',
+    ).replace('<pic:pic>', '<pic:pic><pic:cNvPr id="2" name="图片 2"/>')
+    const secondDrawing = second.replace(/^<w:p><w:r>/, '').replace(/<\/w:r><\/w:p>$/, '')
+    const two = ANCHOR_SQUARE_RIGHT_XML.replace('</w:p>', `<w:r>${secondDrawing}</w:r></w:p>`)
+    const out = applyImageWrap(two, 'behind', undefined, undefined, 3, {
+      shapeId: '2',
+      boxIndex: 1,
+    })
+    const anchors = out.match(/<wp:anchor[\s\S]*?<\/wp:anchor>/g)!
+    expect(anchors[0]).toBe(ANCHOR_SQUARE_RIGHT_XML.match(/<wp:anchor[\s\S]*?<\/wp:anchor>/)![0])
+    expect(anchors[1]).toContain('behindDoc="1"')
+    expect(anchors[1]).toContain('<wp:wrapNone/>')
+    expect(anchors[1]).toContain('relativeHeight="251658243"')
+  })
 })

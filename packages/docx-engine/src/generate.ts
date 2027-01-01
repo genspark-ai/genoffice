@@ -370,6 +370,26 @@ export function applyImageWrap(
   },
   marginAlign?: { h: 'left' | 'center' | 'right'; v: 'top' | 'center' | 'bottom' },
   zOrder?: number,
+  /** address one drawing in a paragraph that carries several; defaults to the first */
+  location?: ShapeDrawingLocation,
+): string {
+  // Never strip or inject wrap elements across sibling drawings in one paragraph:
+  // Word rejects an anchor with no wrap element (genoffice#3565).
+  const seg = location
+    ? shapeDrawingSegment(xml, location)
+    : xmlSegments(xml, 'w:drawing', 0, xml.length)[0]
+  if (!seg) return rewriteImageWrap(xml, wrap, posOffset, marginAlign, zOrder)
+  const drawing = xml.slice(seg.start, seg.end)
+  const next = rewriteImageWrap(drawing, wrap, posOffset, marginAlign, zOrder)
+  return xml.slice(0, seg.start) + next + xml.slice(seg.end)
+}
+
+function rewriteImageWrap(
+  xml: string,
+  wrap: ImageWrap | null,
+  posOffset?: Parameters<typeof applyImageWrap>[2],
+  marginAlign?: Parameters<typeof applyImageWrap>[3],
+  zOrder?: number,
 ): string {
   const among = inOneDrawing(xml, (d) => applyImageWrap(d, wrap, posOffset, marginAlign, zOrder))
   if (among !== null) return among
