@@ -1,17 +1,16 @@
 /**
  * WPS-style data comparison actions for genoffice#3556:
- * one-click duplicate/unique highlighting and a two-column comparison that
+ * one-click duplicate/unique highlighting and a two-range comparison that
  * highlights or filters out differences. All edits go through Univer's
- * conditional-formatting / filter / cell-style mutations so they journal and
+ * conditional-formatting / row visibility / cell-style mutations so they journal and
  * round-trip through xlsx save like any other ribbon edit.
  */
 import type { ICellData } from '@univerjs/core'
-import { columnLabel, parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { t } from './i18n/locale'
 import { compareRangeMatrices, compareVisibility } from './compare-ranges'
 import { applyAiConditionalFormat } from './univer-sync'
-import { applyFilterCriteria } from './univer-sync'
 import { reorderVerdict } from './ribbon-actions'
 import type { RibbonCommandContext } from './ribbon-actions'
 import type { UniverWorksheet } from './univer-state'
@@ -51,15 +50,12 @@ export function runHighlightDuplicates(ctx: RibbonCommandContext, unique: boolea
     ctx.setMessage(t('appCompareSelectRange'))
     return
   }
-  const sheetName = workbook.getActiveSheet()?.getSheetName() ?? ''
-  const prefix = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(sheetName)
-    ? sheetName
-    : `'${sheetName.replaceAll("'", "''")}'`
+  const worksheet = workbook.getActiveSheet()
   try {
-    applyAiConditionalFormat(workbook.getActiveSheet(), {
+    applyAiConditionalFormat(worksheet, {
       op: 'add_conditional_format',
-      sheetId: workbook.getActiveSheet().getSheetId(),
-      range: `${prefix}!${range.getA1Notation()}`,
+      sheetId: worksheet.getSheetId(),
+      range: range.getA1Notation(),
       rule: {
         kind: 'duplicate',
         unique,
@@ -170,21 +166,8 @@ export async function runDataCompare(
     return null
   }
 
-  // Exact whole-row filtering: visibility is decided per row from the full-row
-  // comparison, never by a first-column whitelist (which would keep rows whose
-  // key repeats with different other columns). Clear any auto-filter criteria
-  // first so they cannot override the hidden rows we set below.
-  const sheets = [a.worksheet, b.worksheet].filter(
-    (ws, i, list) => list.findIndex((x) => x.getSheetId() === ws.getSheetId()) === i,
-  )
-  for (const sheet of sheets) {
-    const filter = sheet.getFilter()
-    if (!filter) continue
-    const bounds = filter.getRange().getRange()
-    for (let col = bounds.startColumn; col <= bounds.endColumn; col++) {
-      applyFilterCriteria(sheet, columnLabel(col), null)
-    }
-  }
+  // Univer combines raw row visibility with the sheet's AutoFilter. Only change
+  // the former so existing criteria still apply, even inside the compared rows.
   const skipRows = config.hasHeaders ? 1 : 0
   const vis = compareVisibility(
     { sheetId: a.worksheet.getSheetId(), startRow: a.startRow, rows: a.rows, skipRows },
@@ -216,7 +199,11 @@ export async function runDataCompare(
   setRows(a, vis.hideA, true)
   setRows(b, vis.showB, false)
   setRows(b, vis.hideB, true)
-  const shownCount = a.rows - vis.hideA.length + (b.rows - vis.hideB.length)
+  const visibleCount = (r: ResolvedRange, offsets: number[]) => {
+    const sheet = r.worksheet.getSheet()
+    return offsets.reduce((count, i) => count + (sheet.getRowFiltered(r.startRow + i) ? 0 : 1), 0)
+  }
+  const shownCount = visibleCount(a, vis.showA) + visibleCount(b, vis.showB)
   ctx.setMessage(
     t(config.mode === 'filterDiff' ? 'appCompareFilteredDiff' : 'appCompareFilteredCommon', {
       count: shownCount,
