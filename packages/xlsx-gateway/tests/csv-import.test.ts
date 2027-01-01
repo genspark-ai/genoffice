@@ -122,6 +122,35 @@ describe('sniffDelimiter', () => {
     expect(sniffDelimiter('"a;b",c\n"d;e",f')).toBe(',')
   })
 
+  it('reads an unpaired quote inside a field as text', () => {
+    expect(sniffDelimiter('Diagonal (");Price\n24;199\n27;249')).toBe(';')
+    expect(sniffDelimiter('Size (")\tStock\n24\t5\n27\t9')).toBe('\t')
+    expect(sniffDelimiter('24" monitor;199\nkeyboard, mouse;20\nhub, 4 ports;30')).toBe(';')
+    expect(
+      sniffDelimiter('24" monitor,"black; matte; new"\n27" monitor,"white; glossy; old"'),
+    ).toBe(',')
+  })
+
+  it('still ignores delimiters in a quoted field after padding or a BOM', () => {
+    expect(sniffDelimiter('1, "a;b;c"\n2, "d;e;f"')).toBe(',')
+    expect(sniffDelimiter('\uFEFF"a;b;c",1\n"d;e;f",2')).toBe(',')
+  })
+
+  it('still ignores delimiters in a quotation inside a field', () => {
+    expect(sniffDelimiter('1,see "a;b;c"\n2,see "d;e;f"')).toBe(',')
+    expect(sniffDelimiter('1\tsaid "yes, sure, ok"\n2\tsaid "no, never, bye"')).toBe('\t')
+    expect(sniffDelimiter('24", 27";199\n32", 40";299')).toBe(';')
+    expect(sniffDelimiter('1\tHe said "yes," and left\n2\tShe said "no," and stayed')).toBe('\t')
+    expect(sniffDelimiter('1,<p style="color:red;top:0;">\n2,<p style="color:blue;top:1;">')).toBe(
+      ',',
+    )
+  })
+
+  it('still ignores delimiters after an escaped quote or a line break in a quoted field', () => {
+    expect(sniffDelimiter('"24"" a;b;c",1\n"27"" d;e;f",2')).toBe(',')
+    expect(sniffDelimiter('"a\nb;c;d",1\n"e\nf;g;h",2')).toBe(',')
+  })
+
   it('honors a sep declaration line', () => {
     expect(sniffDelimiter('sep=;\na,b;c')).toBe(';')
     expect(sniffDelimiter('SEP=,\na;b,c')).toBe(',')
@@ -149,6 +178,15 @@ describe('resolveImportDelimiter', () => {
 
   it('keeps semicolon for a multi-field table', () => {
     expect(resolveImportDelimiter('a;b\n1;2\n3;4')).toBe(';')
+  })
+
+  it('splits a semicolon table whose header holds an inch mark', () => {
+    const text = 'Diagonal (");Price\n24;199\n27;249'
+    expect(parseCsv(text, resolveImportDelimiter(text))).toEqual([
+      ['Diagonal (")', 'Price'],
+      ['24', '199'],
+      ['27', '249'],
+    ])
   })
 
   it('treats prose with stray separators as a single comma column', () => {

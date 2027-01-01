@@ -130,28 +130,44 @@ export function sniffDelimiter(input: string): string {
   // Quote state carries across lines: a quoted field may span line breaks,
   // and delimiters inside it must never be counted.
   let quoted = false
+  // As in csvRows, a quote opens a quoted field only at the start of one.
+  let atFieldStart = true
   for (const [lineIndex, line] of lines.slice(0, 20).entries()) {
     if (!quoted && line === '') continue
     for (let index = 0; index < line.length; index += 1) {
       const character = line[index]
       if (character === undefined) continue
       if (character === '"') {
-        // An escaped quote ("") stays inside the quoted field; only a lone
-        // quote toggles quoting, mirroring parseCsv below.
-        if (quoted && line[index + 1] === '"') {
-          index += 1
+        if (quoted) {
+          // An escaped quote ("") stays inside the quoted field; a lone one ends it.
+          if (line[index + 1] === '"') index += 1
+          else quoted = false
+        } else if (atFieldStart) {
+          quoted = true
         } else {
-          quoted = !quoted
+          // Text: skip a quotation (see "a;b"), but let an unpaired mark
+          // (24" monitor) hide nothing. A mark right after a letter or digit
+          // does not pair with a quote that opens the next field.
+          const end = line.indexOf('"', index + 1)
+          let before = end - 1
+          while (line[before] === ' ') before -= 1
+          const opensNextField = counts.has(line[before]!) && /[\p{L}\p{N}]/u.test(line[index - 1]!)
+          if (end !== -1 && !opensNextField) index = end
         }
+        atFieldStart = false
       } else if (!quoted && counts.has(character)) {
         counts.set(character, (counts.get(character) ?? 0) + 1)
         row.set(character, (row.get(character) ?? 0) + 1)
+        atFieldStart = true
+      } else if (character !== ' ' && character !== '\uFEFF') {
+        atFieldStart = false
       }
     }
     if (quoted) continue
     // The character limit may cut the last sampled record in half.
     if (lineIndex < lines.length - 1 || sample.length === text.length) rows.push(row)
     row = new Map()
+    atFieldStart = true
   }
   const consistent = DELIMITERS.filter((d) => {
     const width = rows[0]?.get(d)
