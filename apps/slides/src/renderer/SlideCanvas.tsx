@@ -2848,9 +2848,8 @@ function NodeView({
           y: box.y,
           w: boxRef.current.w * sx,
           h: boxRef.current.h * sy,
-          rotationDeg: decision.rotationDeg,
-          ...(decision.flipH !== !!start.flipH ? { flipH: decision.flipH } : {}),
-          ...(decision.flipV !== !!start.flipV ? { flipV: decision.flipV } : {}),
+          // Each preview updates the model, so reversing a mirror must also send false.
+          ...decision,
         },
         true,
       )
@@ -2889,9 +2888,7 @@ function NodeView({
           y: t.y() - (box.h * sy) / 2,
           w: box.w * sx,
           h: box.h * sy,
-          rotationDeg: decision.rotationDeg,
-          ...(decision.flipH !== !!start.flipH ? { flipH: decision.flipH } : {}),
-          ...(decision.flipV !== !!start.flipV ? { flipV: decision.flipV } : {}),
+          ...decision,
         },
         undefined,
         insideGroupId,

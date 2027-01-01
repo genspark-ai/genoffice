@@ -84,7 +84,7 @@ describe('flipElements on rotated shape', () => {
           op: 'setTransform',
           target: { slide: 0, el: el.id },
           box: { x: 200000, y: 300000, cx: 900000, cy: 400000 },
-          rotDeg: 0,
+          rotDeg: 22.4,
           flipH: true,
           flipV: false,
         },
@@ -94,6 +94,7 @@ describe('flipElements on rotated shape', () => {
     const reopened = await openPptx(await savePptx(opened))
     const el2 = reopened.deck.slides[0]!.elements.find((x) => x.transform.flipH)
     expect(el2).toBeTruthy()
+    expect(el2!.transform.rot).toBe(1344000)
     expect(el2!.transform.offset).toEqual({ x: 200000, y: 300000, cx: 900000, cy: 400000 })
   })
 })

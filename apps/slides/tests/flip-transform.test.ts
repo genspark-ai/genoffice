@@ -8,6 +8,17 @@ describe('rotationUnderFlips', () => {
     expect(rotationUnderFlips(45, 1, -2, false, true)).toBe(45)
   })
 
+  it('keeps fractional turns through a resize, a mirror and a drag back', () => {
+    const resize = (angle: number, sy: number) =>
+      flipDecisionUnderResize(angle, 1.25, sy, false, false, 22.4)
+    const original = { flipH: false, flipV: false, rotationDeg: 22.4 }
+    expect(resize(22.4, 1)).toEqual(original)
+    expect(resize(-157.6, -1)).toEqual({ ...original, flipH: true })
+    expect(resize(22.4, -1)).toEqual({ ...original, flipV: true })
+    expect(resize(22.4, 0.8)).toEqual(original)
+    expect(rotationUnderFlips(-22.4, 1.25, 1, false, false)).toBe(-22.4)
+  })
+
   it('reads a half turn with the other mirror as the flip of the model', () => {
     // a shape flipped left to right, sized by a handle: Konva hands back -180 and a negative scaleY
     expect(rotationUnderFlips(-180, 1.25, -1, true, false)).toBe(0)
@@ -32,7 +43,7 @@ describe('rotationUnderFlips', () => {
       [false, true],
       [true, true],
     ])
-      for (const turn of [0, 30, 135, -90])
+      for (const turn of [0, 22.4, 30, 135, -90, -179.875])
         // sized as it lies, or with a corner taken through the frame: both signs change
         for (const through of [1, -1]) {
           const drawn = matrix(turn, (flipH ? -1 : 1) * through, (flipV ? -1 : 1) * through)

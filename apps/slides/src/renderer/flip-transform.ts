@@ -13,19 +13,16 @@ export interface FlipDecision {
   rotationDeg: number
 }
 
-function normalizeDeg(deg: number): number {
-  const n = Math.round(deg * 1e6) / 1e6
-  return ((n % 360) + 360) % 360
-}
-
 function signedDeg(deg: number): number {
-  const n = normalizeDeg(deg)
-  return n >= 180 ? n - 360 : n
+  // Normalize in microdegrees to absorb Konva's floating-point noise while
+  // retaining every 1/60000-degree step that a PPTX can encode.
+  const turn = 360 * 1e6
+  const n = ((Math.round(deg * 1e6) % turn) + turn) % turn
+  return (n >= turn / 2 ? n - turn : n) / 1e6
 }
 
 function angleDistance(a: number, b: number): number {
-  const diff = Math.abs(normalizeDeg(a) - normalizeDeg(b))
-  return Math.min(diff, 360 - diff)
+  return Math.abs(signedDeg(a - b))
 }
 
 export function flipDecisionUnderResize(
@@ -38,13 +35,10 @@ export function flipDecisionUnderResize(
   modelRotation = 0,
 ): FlipDecision {
   // Drawn linear matrix D = R(rotation) · S(scaleX, scaleY), up to positive sizes.
-  const r = (rotation * Math.PI) / 180
-  const a = Math.cos(r) * scaleX
-  const b = Math.sin(r) * scaleX
-  const det = scaleX * scaleY
-  const turns = Math.round((Math.atan2(b, a) * 180) / Math.PI)
+  // A negative X scale reverses the first axis by exactly half a turn.
+  const turns = rotation + (scaleX < 0 ? 180 : 0)
   // D = R(turns) · S(|scaleX|, sign(scaleX)·scaleY), so this is the signed Y mirror
-  const ySign = Math.sign(det) || 1
+  const ySign = Math.sign(scaleX * scaleY) || 1
   // Two absolute flip states reproduce the same matrix D:
   //  A: (false, ySign < 0) with turn `turns`
   //  B: (true, !(ySign < 0)) with turn `turns + 180`
