@@ -324,6 +324,13 @@ describe('an edit of chart data reaches the cell the chart names, and no other',
       value(1),
       B3,
     ],
+    [
+      'years as labels, with a word over one and a year over another',
+      plain({ ...grid(), A2: 2021, A3: 2022, A4: 2023 }),
+      chartXml([{ ...ONE, cat: ['Sheet1!$A$2:$A$4', [2021, 2022, 2023]] }]),
+      { categories: ['Start', '2032', null] },
+      { A2: '"Start" style 1', A3: '"2032" style 1' },
+    ],
     ['a tall row', plain(grid(), { 3: ' ht="40" customHeight="1"' }), all, value(1), B3],
     [
       'labels of two levels',

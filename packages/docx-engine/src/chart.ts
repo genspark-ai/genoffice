@@ -1058,22 +1058,92 @@ export function patchChartPartXml(xml: string, patch: ChartPatch): string {
           edits,
         )
     }
-    // categories are cached per series; every copy must agree
-    if (patch.categories) {
-      const cat = tagRange(xml, 'c:cat', ser.start, ser.end)
-      if (cat) pushPointEdits(xml, cat, patch.categories, edits)
-    }
   })
+  // categories are cached per series; every copy must agree, a hidden series' too
+  if (patch.categories) {
+    for (const cat of tagRanges(xml, 'c:cat')) pushPointEdits(xml, cat, patch.categories, edits)
+  }
 
   if (edits.length === 0) return xml
   let out = xml
   for (const edit of edits.sort((a, b) => b.start - a.start)) {
     out = out.slice(0, edit.start) + escapeXmlText(edit.text) + out.slice(edit.end)
   }
-  return out
+  return patch.categories ? textLabels(out, patch.categories) : out
 }
 
 const isNumberText = (v: string) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim())
+
+/**
+ * Word refuses the whole document when a number cache holds a word. A label list that got
+ * one becomes text: its reference and point indexes stay, a date left alone is written out
+ * and any other number stays as it is (the workbook keeps the values, so Word gets the
+ * rest right once its data is opened).
+ */
+function textLabels(xml: string, typed: (string | null)[]): string {
+  if (typed.every((v) => v === null || isNumberText(v))) return xml
+  const date1904 = /<c:date1904\b(?![^>]*\bval="(?:0|false)")/.test(xml)
+  const typedAt = (idx: string) => typed[Number(idx)] ?? null
+  const point = /<c:pt idx="(\d+)"([^>]*)>([\s\S]*?)<\/c:pt>/g
+  return xml.replace(/<c:cat>[\s\S]*?<\/c:cat>/g, (cat) => {
+    const gotWord = [...cat.matchAll(point)].some(([, idx]) => {
+      const label = typedAt(idx!)
+      return label !== null && !isNumberText(label)
+    })
+    if (!gotWord || !/<c:num(?:Cache|Lit)\b/.test(cat)) return cat
+    const code = /<c:formatCode\b[^>]*>([^<]*)</.exec(cat)?.[1]
+    return cat
+      .replace(/<c:formatCode\b(?:[^>]*\/>|[^>]*>[^<]*<\/c:formatCode>)/g, '')
+      .replace(/(<\/?c:)num(Ref|Cache|Lit)\b/g, '$1str$2')
+      .replace(point, (_, idx: string, attrs: string, body: string) => {
+        const own = /\bformatCode="([^"]*)"/.exec(attrs)?.[1]
+        const text =
+          typedAt(idx) !== null
+            ? body
+            : body.replace(
+                /(<c:v>)([^<]*)/,
+                (_v, open: string, v: string) =>
+                  open + (dayText(v, decodeEntities(own ?? code ?? ''), date1904) ?? v),
+              )
+        return `<c:pt idx="${idx}">${text}</c:pt>`
+      })
+  })
+}
+
+const MONTHS =
+  'January February March April May June July August September October November December'.split(' ')
+const WEEKDAYS = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ')
+
+/**
+ * A serial in a format of year, month, day and separators, in English or no named
+ * language. Null for any other format, and for the days around the Feb 29, 1900 that
+ * only Excel counts.
+ */
+function dayText(v: string, code: string, date1904: boolean): string | null {
+  const serial = Math.floor(Number(v)) + (date1904 ? 1462 : 0)
+  if (!(serial > 60 && serial < 2958466)) return null
+  const date = new Date(Date.UTC(1899, 11, 30 + serial))
+  const year = String(date.getUTCFullYear())
+  const [m, d] = [date.getUTCMonth() + 1, date.getUTCDate()].map(String)
+  const month = MONTHS[date.getUTCMonth()]
+  const weekday = WEEKDAYS[date.getUTCDay()]
+  const shown: Record<string, string> = {
+    ...{ yy: year.slice(2), yyyy: year },
+    ...{ m, mm: m.padStart(2, '0'), mmm: month.slice(0, 3), mmmm: month, mmmmm: month[0] },
+    ...{ d, dd: d.padStart(2, '0'), ddd: weekday.slice(0, 3), dddd: weekday },
+  }
+  let out = ''
+  const format = code.replace(/^\[\$-(?:[\da-f]?[048c]09|en-[a-z]{2})\]/i, '')
+  for (const [token, quoted, escaped, part, separator] of format.matchAll(
+    /"([^"]*)"|\\(.)|(y+|m+|d+)|([-/., ])|[^]/gi,
+  )) {
+    if (token === ';') break
+    const text = quoted ?? escaped ?? separator ?? shown[part?.toLowerCase()]
+    if (text === undefined) return null
+    out += text
+  }
+  return out === '' ? null : escapeXmlText(out)
+}
 
 type Range = { start: number; end: number }
 
