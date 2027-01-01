@@ -488,6 +488,8 @@ export {
 } from './list-markers'
 export { fieldNumberText, isFieldNumberFormat } from './field-number-format'
 export { docxWithBody, unlinkFieldsXml } from './unlink-fields'
+export { injectIntoParagraph } from './perm-ranges'
+export { elementXml } from './xml-utils'
 
 export {
   previewFontSettings,

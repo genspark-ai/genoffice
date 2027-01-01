@@ -133,6 +133,34 @@ describe('genoffice merge', () => {
     expect(again.stderr).toContain('output exists')
   })
 
+  it('fills a cell with a tracked change of its shading, which can then be accepted or rejected', async () => {
+    const dir = tempDir()
+    const template = join(dir, 'offer.docx')
+    const shade = '<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>'
+    const change =
+      '<w:tcPrChange w:id="7" w:author="Ann" w:date="2026-01-01T00:00:00Z"><w:tcPr><w:vAlign w:val="center"/></w:tcPr></w:tcPrChange>'
+    const cell = (text: string) =>
+      `<w:tc><w:tcPr>${shade}${change}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`
+    const bodyXml = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr>${cell('{{name}}')}</w:tr></w:tbl>`
+    const { buildDocx } = await import(HELPERS)
+    writeFileSync(template, await buildDocx({ bodyXml }))
+    const out = join(dir, 'filled.docx')
+    const r = await run(['merge', template, '--data', dataFile(dir, DATA), '--out', out, '--json'])
+    expect(r.code).toBe(0)
+    expect(await documentXml(out)).toContain(cell('Ada'))
+    for (const op of ['accept_changes', 'reject_changes']) {
+      const copy = join(dir, `${op}.docx`)
+      writeFileSync(copy, readFileSync(out))
+      const ops = join(dir, 'ops.json')
+      writeFileSync(ops, JSON.stringify([{ op, all: true }]))
+      expect((await run(['docs', 'apply', copy, '--ops', ops, '--json'])).code).toBe(0)
+      const xml = await documentXml(copy)
+      expect(xml).toContain('Ada')
+      expect(xml).not.toContain('tcPrChange')
+      expect(xml.includes('FFFF00')).toBe(op === 'accept_changes')
+    }
+  })
+
   it('treats placeholder-shaped text inside a value as output, in every format', async () => {
     const dir = tempDir()
     const md = join(dir, 'lit.md')

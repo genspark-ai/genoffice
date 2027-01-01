@@ -5,6 +5,8 @@
  * (geometry, fills, text, picture relationships) goes along unread.
  */
 
+import { elementXml } from './xml-utils'
+
 const WPG_NS = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'
 const WPS_NS = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape'
 const PIC_NS = 'http://schemas.openxmlformats.org/drawingml/2006/picture'
@@ -624,8 +626,8 @@ function paragraphContent(xml: string): { start: number; end: number } | null {
   const end = xml.lastIndexOf('</w:p>')
   if (!open || end < 0 || xml.slice(end + '</w:p>'.length).trim() !== '') return null
   let start = open[0].length
-  const props = /^\s*(?:<w:pPr\/>|<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>)/.exec(xml.slice(start))
-  if (props) start += props[0].length
+  const props = /^\s*<w:pPr[\s/>]/.test(xml.slice(start)) ? elementXml(xml, 'w:pPr') : ''
+  if (props) start = xml.indexOf(props) + props.length
   return { start, end }
 }
 

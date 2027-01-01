@@ -1,6 +1,7 @@
 import { captionNumberRunsXml, type SeqNumberFormat } from './generate'
 import { parseSeqInstruction, parseStyleRefInstruction, seqFieldsOfXml } from './seq-fields'
 import { CHAPTER_SEPARATORS, type PageNumberChapter } from './types'
+import { elementXml } from './xml-utils'
 
 /** what Word's Caption Numbering dialog sets for a label */
 export interface CaptionNumbering {
@@ -8,7 +9,8 @@ export interface CaptionNumbering {
   chapter: PageNumberChapter | null
 }
 
-const RPR = '(?:<w:rPr>(?:(?!</w:rPr>)[\\s\\S])*</w:rPr>|<w:rPr/>)?'
+/** a run's properties, whole: the record of a tracked change holds the old ones in a w:rPr too */
+const RPR = '(?:<w:rPr>[^<]*(?:<(?!/?w:r[\\s>])[^<]*)*</w:rPr>|<w:rPr/>)?'
 const RUN_OPEN = new RegExp(`<w:r(?:\\s[^>]*)?>(${RPR})$`)
 const PROOF = '(?:<w:proofErr\\b[^>]*/>)*'
 const SEPARATOR_RUN = new RegExp(
@@ -25,7 +27,10 @@ interface FieldRuns {
 /** the field with the runs its markers stand in; null when a marker shares its run with something else */
 function fieldRuns(xml: string, range: [number, number]): FieldRuns | null {
   if (xml.startsWith('<w:fldSimple', range[0])) {
-    const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(xml.slice(range[0], range[1]))?.[0] ?? ''
+    // the look of the number: the properties of the run that holds it
+    const upToText = xml.slice(range[0], range[1]).split(/<w:t(?:\s[^>]*)?>\s*[^\s<]/)[0]
+    const run = Math.max(upToText.lastIndexOf('<w:r>'), upToText.lastIndexOf('<w:r '), 0)
+    const rPr = elementXml(upToText.slice(run), 'w:rPr')
     return { from: range[0], to: range[1], rPr }
   }
   const open = RUN_OPEN.exec(xml.slice(0, range[0]))

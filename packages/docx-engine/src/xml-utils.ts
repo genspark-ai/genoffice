@@ -101,6 +101,28 @@ export function childrenThroughSdt(node: XNode, name: string | readonly string[]
   return out
 }
 
+/**
+ * The first <name> element of an XML slice, whole: '' when there is none. A tracked change of
+ * properties holds the old ones in an element of the same name (w:tcPr > w:tcPrChange > w:tcPr),
+ * so matching up to the first closing tag would cut it in the middle of the record.
+ */
+export function elementXml(xml: string, name: string): string {
+  const tag = new RegExp(`<(/?)${name}(?:\\s[^>]*)?>|<${name}/>`, 'g')
+  let start = -1
+  let depth = 0
+  for (let m = tag.exec(xml); m; m = tag.exec(xml)) {
+    const closing = m[1] === '/'
+    if (start === -1) {
+      if (closing) continue
+      start = m.index
+    }
+    if (closing) depth--
+    else if (!m[0].endsWith('/>')) depth++
+    if (depth === 0) return xml.slice(start, tag.lastIndex)
+  }
+  return ''
+}
+
 /** OOXML boolean property: present => true unless w:val says otherwise */
 export function boolProp(parent: XNode, name: string): boolean {
   const child = findChild(parent, name)
