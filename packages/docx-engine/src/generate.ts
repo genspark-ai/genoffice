@@ -378,7 +378,9 @@ export function applyImageWrap(
   const seg = location
     ? shapeDrawingSegment(xml, location)
     : xmlSegments(xml, 'w:drawing', 0, xml.length)[0]
-  if (!seg) return rewriteImageWrap(xml, wrap, posOffset, marginAlign, zOrder)
+  // A caller without a location may pass a bare wp:anchor or wp:inline fragment.
+  // A missing explicit target must never broaden the edit to the paragraph.
+  if (!seg) return location ? xml : rewriteImageWrap(xml, wrap, posOffset, marginAlign, zOrder)
   const drawing = xml.slice(seg.start, seg.end)
   const next = rewriteImageWrap(drawing, wrap, posOffset, marginAlign, zOrder)
   return xml.slice(0, seg.start) + next + xml.slice(seg.end)
@@ -489,10 +491,10 @@ function shapeDrawingSegment(
     return found ?? null
   }
   if (location.drawingIndex !== undefined) {
-    const own = xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)[
-      location.drawingIndex
-    ]
-    if (own) return own
+    // A stale absolute index cannot safely be reinterpreted as a box ordinal.
+    return (
+      xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)[location.drawingIndex] ?? null
+    )
   }
   return boxDrawingSegments(paragraphXml)[location.boxIndex] ?? null
 }

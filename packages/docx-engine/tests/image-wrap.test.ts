@@ -3,6 +3,7 @@ import {
   applyImageWrap,
   applyImageZOrder,
   anchorFramesOf,
+  buildShapeParagraphXml,
   parseDocx,
   patchImageParagraphXml,
   saveDocx,
@@ -887,6 +888,29 @@ describe('what a wrap change leaves of the anchor', () => {
     const zip = await JSZip.loadAsync(out)
     const docXml = await zip.file('word/document.xml')!.async('string')
     expect(docXml.match(/<wp:wrapSquare/g)).toHaveLength(2)
+  })
+
+  it.each([
+    { shapeId: '99', drawingIndex: 0, boxIndex: 0 },
+    { drawingIndex: 99, boxIndex: 0 },
+    { boxIndex: 99 },
+  ])('leaves every drawing untouched when the requested target is missing (%o)', (location) => {
+    const box = buildShapeParagraphXml({ prst: 'rect', withTextbox: true, id: 2 })
+    const two = ANCHOR_SQUARE_RIGHT_XML.replace(/<\/w:p>$/, box.slice('<w:p>'.length))
+    expect(applyImageWrap(two, 'behind', { x: 1000, y: 2000 }, undefined, 3, location)).toBe(two)
+  })
+
+  it('moves a textbox after an inline picture without converting the picture', () => {
+    const box = buildShapeParagraphXml({ prst: 'rect', withTextbox: true, id: 2 })
+    const before = IMAGE_PARAGRAPH_XML.replace(/<\/w:p>$/, '')
+    const two = before + box.slice('<w:p>'.length)
+    const moved = applyImageWrap(two, 'behind', { x: 1000, y: 2000 }, undefined, 3, {
+      drawingIndex: 1,
+      boxIndex: 0,
+    })
+    expect(moved.startsWith(before)).toBe(true)
+    expect(moved).toContain('<wp:posOffset>1000</wp:posOffset>')
+    expect(moved).toContain('<wp:wrapNone/>')
   })
 
   it('addresses a specific drawing by shapeId when a paragraph carries several', () => {
