@@ -38,9 +38,12 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
-async function createDocFixture(bodyXml: string) {
+async function createDocFixture(
+  bodyXml: string,
+  parts: Omit<Parameters<typeof buildDocx>[0], 'bodyXml'> = {},
+) {
   noteDocumentSwapped()
-  const bytes = await buildDocx({ bodyXml })
+  const bytes = await buildDocx({ bodyXml, ...parts })
   const parsed = await parseDocx(bytes)
   const dir = await mkdtemp(join(tmpdir(), 'genoffice-save-undo-'))
   dirs.push(dir)
@@ -150,6 +153,78 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
       expect(paragraphTexts(editor)).toEqual(['Updated First paragraph', 'Second paragraph'])
       expect(await save(ctx, false, auto)).toBe(true)
       expect(await readTextsOnDisk()).toEqual(['Updated First paragraph', 'Second paragraph'])
+    },
+  )
+
+  it.each([false, true])(
+    'keeps Undo and Redo when the save gives a copied note mark its own note (auto=%s)',
+    async (auto) => {
+      const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+      const { editor, ctx, path } = await createDocFixture(
+        '<w:p><w:r><w:t>Noted</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>' +
+          '<w:p><w:r><w:t>Plain</w:t></w:r></w:p>',
+        {
+          extraRels:
+            '<Relationship Id="rId40" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
+          extraParts: [
+            {
+              path: 'word/footnotes.xml',
+              xml: `<w:footnotes ${ns}><w:footnote w:id="2"><w:p><w:r><w:t>A note</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+              contentType:
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml',
+            },
+          ],
+        },
+      )
+      const idsOnDisk = async () => {
+        const zip = await JSZip.loadAsync(await readFile(path))
+        const ids = async (part: string, tag: string) =>
+          [
+            ...(await zip.file(part)!.async('string')).matchAll(
+              new RegExp(`<w:${tag} w:id="(\\d+)"`, 'g'),
+            ),
+          ].map((m) => m[1])
+        return [
+          await ids('word/document.xml', 'footnoteReference'),
+          await ids('word/footnotes.xml', 'footnote'),
+        ]
+      }
+
+      editor.view.dispatch(editor.state.tr.insertText('Typed ', 1))
+      // what dragging the paragraph with Ctrl held leaves: the same paragraph once more
+      editor.view.dispatch(
+        closeHistory(editor.state.tr).insert(
+          editor.state.doc.content.size,
+          editor.state.doc.child(0),
+        ),
+      )
+      expect(await save(ctx, false, auto)).toBe(true)
+      const split = [
+        ['2', '3'],
+        ['2', '3'],
+      ]
+      expect(await idsOnDisk()).toEqual(split)
+
+      // later saves add no further note
+      editor.view.dispatch(closeHistory(editor.state.tr).insertText('More ', 1))
+      expect(await save(ctx, false, auto)).toBe(true)
+      expect(await idsOnDisk()).toEqual(split)
+
+      for (const texts of [
+        ['Typed Noted', 'Plain', 'Typed Noted'],
+        ['Typed Noted', 'Plain'],
+        ['Noted', 'Plain'],
+      ]) {
+        expect(editor.commands.undo()).toBe(true)
+        expect(paragraphTexts(editor)).toEqual(texts)
+      }
+      expect(await save(ctx, false, auto)).toBe(true)
+      expect((await idsOnDisk())[0]).toEqual(['2'])
+
+      expect(editor.commands.redo()).toBe(true)
+      expect(editor.commands.redo()).toBe(true)
+      expect(await save(ctx, false, auto)).toBe(true)
+      expect(await idsOnDisk()).toEqual(split)
     },
   )
 

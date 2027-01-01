@@ -142,6 +142,7 @@ import {
   buildRebaseTableSignatures,
   droppedProtectedAnchor,
   inferDocEpoch,
+  adoptSavedNotes,
   planAnchorRebase,
   type AnchorRebaseTransition,
   type TopLevelAttrPatch,
@@ -522,6 +523,7 @@ function resetEditorHistory(
 function applyAnchorRebase(
   editor: Editor,
   patches: readonly TopLevelAttrPatch[],
+  savedDoc: ProseMirrorNode,
   transition: AnchorRebaseTransition,
 ): void {
   const tr = editor.state.tr
@@ -531,8 +533,9 @@ function applyAnchorRebase(
     .setMeta(HEADING_COLLAPSE_KEEP, true)
     .setMeta(PERM_REGIONS_LOAD, true)
     .setMeta(SECTION_GUARD_PASS, true)
-  if (patches.length > 0) {
-    tr.step(new BatchTopLevelAttrStep(patches))
+  if (patches.length > 0) tr.step(new BatchTopLevelAttrStep(patches))
+  adoptSavedNotes(tr, savedDoc)
+  if (tr.docChanged) {
     // Step sets docChanged, which would otherwise clear storedMarks (genoffice#2004).
     if (editor.state.storedMarks !== null) {
       tr.setStoredMarks(editor.state.storedMarks)
@@ -2096,7 +2099,7 @@ async function saveOnce(
       if (anchorPatches) {
         const indexMap = buildRebaseIndexMap(editor.state.doc, rebasedEpochNode, previousEpoch)
         const tableSignatures = buildRebaseTableSignatures(rebasedEpochNode, nextEpoch)
-        applyAnchorRebase(editor, anchorPatches, {
+        applyAnchorRebase(editor, anchorPatches, rebasedEpochNode, {
           fromEpoch: previousEpoch,
           toEpoch: nextEpoch,
           indexMap,
