@@ -29,6 +29,7 @@ import {
   toSaveVisualEdits,
   toSaveCellImageAdds,
   toSaveCellImageRemovals,
+  undoneSinceFlush,
 } from './edit-journal'
 import {
   activeCsvSheet,
@@ -701,7 +702,10 @@ export async function handleSave(
   // An AutoSave that kept the session left its edits in the journal; with
   // nothing changed since, the file already has them.
   const unsaved = unsavedInJournal === 0 && session !== 'reopen' ? outsideJournalCells : total
-  if (unsaved === 0 && mode !== 'save-as' && !restoreWriteBack && !firstSaveAs) {
+  // Nothing to apply, but the file has edits that are undone since: the save
+  // writes the opened file again, which is what this session still has.
+  const takesBack = mode === 'save' && total === 0 && undoneSinceFlush(state.editJournal)
+  if (unsaved === 0 && mode !== 'save-as' && !restoreWriteBack && !firstSaveAs && !takesBack) {
     // A quiet save is background work (autosave, the links panel's pre-Update
     // save): nothing to write is a no-op there, not a status message.
     if (mode !== 'recovery' && !quiet) ctx.setMessage(t('appNoEditsToSave'))
@@ -833,7 +837,7 @@ export async function handleSave(
   // session (two-phase saves, sheets created this session) or is handed to
   // the save once and would be lost to the next one replaying the journal.
   const keepsSession =
-    session === 'keep' &&
+    (session === 'keep' || takesBack) &&
     mode === 'save' &&
     !firstSaveAs &&
     flushAtSave !== null &&

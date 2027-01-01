@@ -2642,10 +2642,12 @@ export const workbookSaveRequestSchema = z
   .strict()
   .refine(
     (request) =>
-      // Explicit Save As and the restore write-back are valid requests even
+      // Explicit Save As, the restore write-back and a save that keeps the session
+      // (its edits can all be undone since the last one) are valid requests even
       // with nothing to apply: they write the unchanged workbook to a path.
       request.mode === 'save-as' ||
       request.restoreWriteBack === true ||
+      request.keepSession === true ||
       request.editsTransferId !== undefined ||
       request.edits.length > 0 ||
       (request.bulkConstantFills?.length ?? 0) > 0 ||
