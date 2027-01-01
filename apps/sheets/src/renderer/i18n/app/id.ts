@@ -1688,6 +1688,7 @@ export const id = {
   appDataCompareDetail: 'Highlight or filter differences',
   appCompareSelectRange: 'Select a range to compare first',
   appCompareInvalidRange: 'Invalid range reference',
+  appCompareColumnMismatch: 'Pilih dua rentang dengan jumlah kolom yang sama.',
   appCompareTooLarge: 'The comparison range is too large',
   appCompareNeedsFullLoad: 'Data comparison requires loading all data',
   appCompareFailed: 'Data comparison failed',

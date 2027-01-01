@@ -1616,6 +1616,7 @@ export const zh = {
   appDataCompareDetail: '高亮或筛选差异',
   appCompareSelectRange: '请先选择要对比的区域',
   appCompareInvalidRange: '区域引用无效',
+  appCompareColumnMismatch: '请选择列数相同的两个区域。',
   appCompareTooLarge: '对比区域过大，请缩小范围',
   appCompareNeedsFullLoad: '数据对比需要先加载全部数据',
   appCompareFailed: '数据对比失败',

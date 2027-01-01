@@ -1675,6 +1675,7 @@ export const vi = {
   appDataCompareDetail: 'Highlight or filter differences',
   appCompareSelectRange: 'Select a range to compare first',
   appCompareInvalidRange: 'Invalid range reference',
+  appCompareColumnMismatch: 'Chọn hai vùng có cùng số cột.',
   appCompareTooLarge: 'The comparison range is too large',
   appCompareNeedsFullLoad: 'Data comparison requires loading all data',
   appCompareFailed: 'Data comparison failed',

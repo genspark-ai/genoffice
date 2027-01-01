@@ -1641,6 +1641,7 @@ export const th = {
   appDataCompareDetail: 'Highlight or filter differences',
   appCompareSelectRange: 'Select a range to compare first',
   appCompareInvalidRange: 'Invalid range reference',
+  appCompareColumnMismatch: 'เลือกสองช่วงที่มีจำนวนคอลัมน์เท่ากัน',
   appCompareTooLarge: 'The comparison range is too large',
   appCompareNeedsFullLoad: 'Data comparison requires loading all data',
   appCompareFailed: 'Data comparison failed',

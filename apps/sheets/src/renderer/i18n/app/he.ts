@@ -1622,6 +1622,7 @@ export const he = {
   appDataCompareDetail: 'Highlight or filter differences',
   appCompareSelectRange: 'Select a range to compare first',
   appCompareInvalidRange: 'Invalid range reference',
+  appCompareColumnMismatch: 'יש לבחור שני טווחים עם אותו מספר עמודות.',
   appCompareTooLarge: 'The comparison range is too large',
   appCompareNeedsFullLoad: 'Data comparison requires loading all data',
   appCompareFailed: 'Data comparison failed',

@@ -22,7 +22,7 @@ function sheet(name: string, names: string[], filterStart: number) {
     getSheetId: () => name,
     getFilter: () => filter,
     getSheet: () => ({ getRowFiltered: (row: number) => row === filterStart + 1 }),
-    getRange: () => ({ getValues: () => [['Name'], ...names.map((value) => [value])] }),
+    getRange: vi.fn(() => ({ getValues: () => [['Name'], ...names.map((value) => [value])] })),
     hideRows: vi.fn(),
     showRows: vi.fn(),
     newConditionalFormattingRule: () => new FConditionalFormattingBuilder(),
@@ -48,6 +48,66 @@ function setup() {
 }
 
 describe('data comparison commands', () => {
+  it.each(['highlight', 'filterDiff', 'filterCommon'] as const)(
+    'rejects unequal column counts before reading or changing either range in %s',
+    async (mode) => {
+      const { a, b, ctx } = setup()
+      for (const [left, right] of [
+        ['A1:B3', 'A1:A3'],
+        ['A1:A3', 'A1:B3'],
+      ]) {
+        const error = await runDataCompare(ctx, {
+          rangeA: `'Sheet A'!${left}`,
+          rangeB: `'Sheet B'!${right}`,
+          caseSensitive: false,
+          hasHeaders: true,
+          mode,
+        })
+        expect(error).toBe(t('appCompareColumnMismatch'))
+      }
+      for (const worksheet of [a, b]) {
+        expect(worksheet.getRange).not.toHaveBeenCalled()
+        expect(worksheet.hideRows).not.toHaveBeenCalled()
+        expect(worksheet.showRows).not.toHaveBeenCalled()
+      }
+      expect(ctx.setMessage).not.toHaveBeenCalled()
+    },
+  )
+
+  it('allows different row counts and highlights both columns of a differing row', async () => {
+    const { a, b, ctx } = setup()
+    const fill = vi.fn().mockReturnThis()
+    const font = vi.fn()
+    a.getRange.mockReturnValueOnce({
+      getValues: () => [
+        ['1', 'Alice'],
+        ['1', 'Bob'],
+      ],
+    })
+    a.getRange.mockImplementationOnce(() => ({
+      getValues: () => [],
+      setBackground: fill,
+      setFontColor: font,
+    }))
+    b.getRange.mockReturnValueOnce({ getValues: () => [['1', 'Alice']] })
+    expect(
+      await runDataCompare(ctx, {
+        rangeA: "'Sheet A'!A1:B2",
+        rangeB: "'Sheet B'!C1:D1",
+        caseSensitive: false,
+        hasHeaders: false,
+        mode: 'highlight',
+      }),
+    ).toBeNull()
+    expect(a.getRange.mock.calls).toEqual([
+      [0, 0, 2, 2],
+      [1, 0, 1, 2],
+    ])
+    expect(b.getRange.mock.calls).toEqual([[0, 2, 1, 2]])
+    expect(fill).toHaveBeenCalledOnce()
+    expect(font).toHaveBeenCalledOnce()
+  })
+
   it.each(['filterDiff', 'filterCommon'] as const)(
     'preserves both AutoFilters in %s',
     async (mode) => {

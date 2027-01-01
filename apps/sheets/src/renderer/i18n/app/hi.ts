@@ -1685,6 +1685,7 @@ export const hi = {
   appDataCompareDetail: 'Highlight or filter differences',
   appCompareSelectRange: 'Select a range to compare first',
   appCompareInvalidRange: 'Invalid range reference',
+  appCompareColumnMismatch: 'ऐसी दो रेंज चुनें जिनमें कॉलम की संख्या समान हो।',
   appCompareTooLarge: 'The comparison range is too large',
   appCompareNeedsFullLoad: 'Data comparison requires loading all data',
   appCompareFailed: 'Data comparison failed',

@@ -376,37 +376,26 @@ export const DATA_GLYPHS = {
   },
   highlightDuplicates: {
     box: 32,
-    // a grid with matching blue rows and a red highlight over the repeated value
+    // Reserve the red X for Remove Duplicates when the ribbon hides labels.
     body: () => (
       <>
         <Sheet32 header />
-        <g className="wd-f-red" style={{ stroke: 'none', opacity: 0.5 }}>
-          <rect x="12" y="13" width="7" height="6" />
-          <rect x="12" y="20" width="7" height="6" />
-        </g>
-        <g className="wd-f-blue" style={{ stroke: 'none' }}>
+        <g className="wd-f-orange" style={{ stroke: 'none' }}>
           <rect x="4" y="13" width="7" height="6" />
           <rect x="20" y="13" width="7" height="6" />
         </g>
       </>
     ),
-    knock: () => <Clear solid w={1} d={X_MARK} />,
-    badge: () => <path className="wd-s-red" style={MARK} d={X_MARK} />,
   },
   dataCompare: {
     box: 32,
-    // two columns side by side, the mismatching row highlighted red
     body: () => (
       <>
-        <Sheet32 header />
-        <g className="wd-f-red" style={{ stroke: 'none', opacity: 0.5 }}>
-          <rect x="4" y="20" width="7" height="6" />
-          <rect x="20" y="13" width="7" height="6" />
-        </g>
+        <Grid x={2.5} y={5.5} w={7} h={21} cols={1} rows={3} header />
+        <Grid x={22.5} y={5.5} w={7} h={21} cols={1} rows={3} header />
+        <path className="wd-s-blue" style={MARK} d="M12 16h8m-3-3 3 3-3 3m-2 0-3-3 3-3" />
       </>
     ),
-    knock: () => <Clear solid w={1} d={BOLT} />,
-    badge: () => <path className="wd-f-orange" d={BOLT} />,
   },
   dataValidation: {
     box: 32,

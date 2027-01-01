@@ -58,9 +58,11 @@ export const RIBBON_SCALING: Readonly<
     ['appGroupOutline', 'icons'],
     ['appGroupGetData', 'icons'],
     ['appQueriesConnections', 'icons'],
-    ['appGroupDataTools', 'icons'],
     ['appGroupOutline', 'fold'],
     ['appGroupSortFilter', 'icons'],
+    // Keep the labels on the similar duplicate commands as long as space allows.
+    ['appGroupDataTools', 'rows'],
+    ['appGroupDataTools', 'icons'],
     ['appGroupDataTools', 'fold'],
     ['appGroupSortFilter', 'fold'],
   ],

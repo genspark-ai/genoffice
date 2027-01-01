@@ -115,8 +115,7 @@ export async function runDataCompare(
   if (typeof a === 'string') return a
   const b = resolveRange(ctx, config.rangeB)
   if (typeof b === 'string') return b
-  const aCols = Math.min(a.cols, b.cols)
-  const bCols = aCols
+  if (a.cols !== b.cols) return t('appCompareColumnMismatch')
   // Comparison reads cells through the view model: refuse streamed workbooks
   // whose compared ranges are not fully resident.
   const state = ctx.lazyWorkbookRef.current
@@ -137,10 +136,10 @@ export async function runDataCompare(
     }
   }
   const valuesA = a.worksheet
-    .getRange(a.startRow, a.startColumn, a.rows, aCols)
+    .getRange(a.startRow, a.startColumn, a.rows, a.cols)
     .getValues() as unknown[][]
   const valuesB = b.worksheet
-    .getRange(b.startRow, b.startColumn, b.rows, bCols)
+    .getRange(b.startRow, b.startColumn, b.rows, b.cols)
     .getValues() as unknown[][]
   const asCells = (rows: unknown[][]): (ICellData | null)[][] =>
     rows.map((row) => row.map((value) => (value == null ? null : ({ v: value } as ICellData))))
@@ -153,7 +152,7 @@ export async function runDataCompare(
     const paint = (r: ResolvedRange, indices: readonly number[]) => {
       for (const i of indices) {
         r.worksheet
-          .getRange(r.startRow + i, r.startColumn, 1, aCols)
+          .getRange(r.startRow + i, r.startColumn, 1, r.cols)
           .setBackground(DIFF_FILL)
           .setFontColor(DIFF_FONT)
       }

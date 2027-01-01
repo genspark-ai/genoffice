@@ -1588,6 +1588,7 @@ export const zhTW = {
   appDataCompareDetail: '標示或篩選差異',
   appCompareSelectRange: '請先選取要比對的範圍',
   appCompareInvalidRange: '範圍參照無效',
+  appCompareColumnMismatch: '請選取欄數相同的兩個範圍。',
   appCompareTooLarge: '比對範圍過大，請縮小範圍',
   appCompareNeedsFullLoad: '資料比對需要先載入全部資料',
   appCompareFailed: '資料比對失敗',
