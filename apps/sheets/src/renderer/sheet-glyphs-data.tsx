@@ -374,6 +374,40 @@ export const DATA_GLYPHS = {
     knock: () => <Clear d={X_MARK} />,
     badge: () => <path className="wd-s-red" style={MARK} d={X_MARK} />,
   },
+  highlightDuplicates: {
+    box: 32,
+    // a grid with matching blue rows and a red highlight over the repeated value
+    body: () => (
+      <>
+        <Sheet32 header />
+        <g className="wd-f-red" style={{ stroke: 'none', opacity: 0.5 }}>
+          <rect x="12" y="13" width="7" height="6" />
+          <rect x="12" y="20" width="7" height="6" />
+        </g>
+        <g className="wd-f-blue" style={{ stroke: 'none' }}>
+          <rect x="4" y="13" width="7" height="6" />
+          <rect x="20" y="13" width="7" height="6" />
+        </g>
+      </>
+    ),
+    knock: () => <Clear solid w={1} d={X_MARK} />,
+    badge: () => <path className="wd-s-red" style={MARK} d={X_MARK} />,
+  },
+  dataCompare: {
+    box: 32,
+    // two columns side by side, the mismatching row highlighted red
+    body: () => (
+      <>
+        <Sheet32 header />
+        <g className="wd-f-red" style={{ stroke: 'none', opacity: 0.5 }}>
+          <rect x="4" y="20" width="7" height="6" />
+          <rect x="20" y="13" width="7" height="6" />
+        </g>
+      </>
+    ),
+    knock: () => <Clear solid w={1} d={BOLT} />,
+    badge: () => <path className="wd-f-orange" d={BOLT} />,
+  },
   dataValidation: {
     box: 32,
     // two entry boxes and a line between: a green check on the top one, a red
