@@ -5,6 +5,7 @@ import {
   docxBookmarkRange,
   docxRootNamespaces,
   parseDocx,
+  saveDocx,
   type NoteInfo,
 } from '@genoffice/docx-engine'
 import {
@@ -163,7 +164,7 @@ describe('inserting a file', () => {
     expect(xml).toContain('xmlns:wp=')
     const plan = pmDocToSavePlan(editor.getJSON() as never, [])
     expect(plan.saveBlocks.some((b) => b.kind === 'xml' && b.xml === xml)).toBe(true)
-    // once the shape is changed it is saved the way a shape made here is
+    // The width must reach both extents. Changing only the anchor rank used to pass this test.
     let at = -1
     editor.state.doc.descendants((node, pos) => {
       if (node.type.name === 'docProtected') at = pos
@@ -174,9 +175,41 @@ describe('inserting a file', () => {
     )
     const edited = pmDocToSavePlan(editor.getJSON() as never, [])
     expect(edited.saveBlocks.some((b) => b.kind === 'xml' && b.xml === xml)).toBe(false)
-    expect(edited.saveBlocks.some((b) => b.kind === 'xml' && b.xml.includes('<wps:wsp>'))).toBe(
-      true,
+    const shape = edited.saveBlocks.find((b) => b.kind === 'xml' && b.xml.includes('<wps:wsp>'))
+    const resized = shape?.kind === 'xml' ? shape.xml : ''
+    expect(resized).toContain(`<wp:extent cx="${300 * 9525}" cy="457200"/>`)
+    expect(resized).toContain(`<a:ext cx="${300 * 9525}" cy="457200"/>`)
+    expect(resized).toBe(xml.replaceAll('cx="914400"', `cx="${300 * 9525}"`))
+    const host = await parseDocx(await buildDocx({ bodyXml: '<w:p/>' }))
+    const reopened = await parseDocx(await saveDocx(host, edited.saveBlocks))
+    expect(reopened.blocks.find((b) => b.textboxes?.length)?.textboxes?.[0]?.widthPx).toBe(300)
+    editor.destroy()
+  })
+
+  it('resizes only the second of two textless drawings imported in one paragraph', async () => {
+    const first = SHAPE.slice('<w:p>'.length, -'</w:p>'.length)
+    const second = first.replace('id="1" name="Rectangle 1"', 'id="2" name="Rectangle 2"')
+    const other = await sourceOf(
+      await buildDocx({ bodyXml: para(first + second), docRootExtraAttrs: WPS }),
     )
+    const editor = open()
+    expect(insertFileBody(editor, other)).toBe(0)
+    let at = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'docProtected') at = pos
+    })
+    const { textboxes, genXml } = editor.state.doc.nodeAt(at)!.attrs
+    expect(textboxes).toHaveLength(2)
+    editor.view.dispatch(
+      editor.state.tr.setNodeAttribute(at, 'textboxes', [
+        textboxes[0],
+        { ...textboxes[1], widthPx: 300 },
+      ]),
+    )
+    const edited = pmDocToSavePlan(editor.getJSON() as never, [])
+    const expected = genXml.replace(second, second.replaceAll('cx="914400"', `cx="${300 * 9525}"`))
+    expect(expected).not.toBe(genXml)
+    expect(edited.saveBlocks).toContainEqual({ kind: 'xml', xml: expected })
     editor.destroy()
   })
 

@@ -14,7 +14,12 @@ import {
 } from '@genoffice/docx-engine'
 import { renumber } from '../ai/note-ops'
 import { fetchDocBytes } from '../doc-bytes'
-import { blockFingerprint, whileCarrying, type CarriedNodes } from './carried-nodes'
+import {
+  blockFingerprint,
+  whileCarrying,
+  type CarriedNodes,
+  type ImportedShape,
+} from './carried-nodes'
 import { blocksToPmDoc, pmDocOptions, type PmNode } from './convert'
 import { pastePayload } from './paste-actions'
 
@@ -73,7 +78,15 @@ function carriedBlock(
   if (!xml) return null
   if (section) source.sections!.count++
   const own = { ...attrs, docxIndex: null, genXml: xml, strayList: null }
-  carried.blocks.set(String(index), { ...own, genPristine: blockFingerprint(own) })
+  if (original?.textboxes?.length) {
+    // Keep the initial boxes and their drawing indices. A textless shape has no
+    // textbox ordinal, and its XML can share a paragraph with other drawings.
+    const { textboxes, imageOffsetXEmu, imageOffsetYEmu, imageWrap } = original
+    const importedShape: ImportedShape = { textboxes, imageOffsetXEmu, imageOffsetYEmu, imageWrap }
+    carried.blocks.set(String(index), { ...own, importedShape })
+  } else {
+    carried.blocks.set(String(index), { ...own, genPristine: blockFingerprint(own) })
+  }
   return node
 }
 
