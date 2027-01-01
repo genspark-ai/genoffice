@@ -27,8 +27,10 @@ const HEADER_RELS =
 async function buildHeaderLogoDocx(
   headerXml: string = HEADER_XML,
   headerRels: string = HEADER_RELS,
+  extraStylesXml?: string,
 ): Promise<Uint8Array> {
   return buildDocx({
+    extraStylesXml,
     bodyXml: '<w:p><w:r><w:t>Body</w:t></w:r></w:p>',
     withImage: true,
     extraRels:
@@ -127,6 +129,36 @@ describe('header/footer images (display-only Logo)', () => {
     )
     const doc = await parseDocx(await buildHeaderLogoDocx(headerXml))
     expect(doc.headerImages![0].align).toBe('right')
+  })
+
+  it('inline image follows the alignment its paragraph style gives it', async () => {
+    const styles =
+      '<w:style w:type="paragraph" w:styleId="Logo"><w:pPr><w:jc w:val="center"/></w:pPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Header"><w:basedOn w:val="Logo"/></w:style>'
+    const withPPr = (pPr: string) =>
+      buildHeaderLogoDocx(
+        HEADER_XML.replace('<w:p><w:r><w:drawing>', `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:drawing>`),
+        HEADER_RELS,
+        styles,
+      )
+    const alignOf = async (pPr: string) =>
+      (await parseDocx(await withPPr(pPr))).headerImages![0].align
+    const style = '<w:pStyle w:val="Header"/>'
+
+    const bytes = await withPPr(style)
+    const doc = await parseDocx(bytes)
+    expect(doc.headerImages![0].align).toBe('center')
+    expect(await saveDocx(doc, [{ kind: 'original', docxIndex: 0 }])).toEqual(bytes)
+
+    // its own alignment wins, a justified line starts on the left
+    expect(await alignOf(`${style}<w:jc w:val="left"/>`)).toBe('left')
+    expect(await alignOf(`${style}<w:jc w:val="both"/>`)).toBeUndefined()
+
+    // a tracked change keeps the old alignment beside the current one
+    const was = (jc: string) =>
+      `<w:pPrChange w:id="9" w:author="A"><w:pPr><w:jc w:val="${jc}"/></w:pPr></w:pPrChange>`
+    expect(await alignOf(was('center'))).toBeUndefined()
+    expect(await alignOf(style + was('left'))).toBe('center')
   })
 
   it('anchored image reads behindDoc and page-relative posOffsets (picture watermark)', async () => {

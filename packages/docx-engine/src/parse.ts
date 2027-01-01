@@ -7639,17 +7639,15 @@ async function hfImages(
     const z = Number(/<wp:anchor[^>]*\brelativeHeight="(\d+)"/.exec(frag)?.[1] ?? NaN)
     return Number.isFinite(z) ? z : undefined
   }
-  /** w:jc of the paragraph containing offset `at` (inline images follow it) */
+  /** the side the paragraph containing offset `at` resolves to, its style included (inline images follow it) */
   const paraAlignAt = (at: number): HfImage['align'] => {
     const pStart = Math.max(partXml.lastIndexOf('<w:p ', at), partXml.lastIndexOf('<w:p>', at))
     if (pStart < 0) return undefined
     const head = partXml.slice(pStart, at)
-    const jc = /<w:jc w:val="(\w+)"/.exec(head)?.[1]
-    const own = jc === 'left' || jc === 'center' || jc === 'right' ? jc : undefined
     const eff = resolver ? resolveParagraphPropsXml(head, resolver) : undefined
-    if (!eff?.bidi) return own
-    // right-to-left: the resolved side (w:jc is logical there), the right without one
-    return eff.align === 'left' || eff.align === 'center' ? eff.align : 'right'
+    const align = eff?.align
+    if (align === 'left' || align === 'center' || align === 'right') return align
+    return eff?.bidi ? 'right' : undefined
   }
   let drawingOrdinal = -1
   for (const m of partXml.matchAll(HF_DRAWING_RE)) {

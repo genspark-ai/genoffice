@@ -178,10 +178,10 @@ describe('picture alone in a right-to-left header paragraph', () => {
     expect(el.querySelector<HTMLElement>('.page-hf-images')!.style.justifyContent).toBe('flex-end')
   })
 
-  it('keeps a left-to-right picture where it was', async () => {
+  it('puts a left-to-right picture where w:jc says', async () => {
     expect(await alignOf('')).toBeUndefined()
     expect(await alignOf('<w:jc w:val="right"/>')).toBe('right')
-    expect(await alignOf('<w:jc w:val="end"/>')).toBeUndefined()
+    expect(await alignOf('<w:jc w:val="end"/>')).toBe('right')
   })
 })
 
