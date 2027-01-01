@@ -1,5 +1,6 @@
 import JSZip from 'jszip'
 import { assertZipInflatesWithinLimits, assertZipWithinLimits } from '@genoffice/docx-engine'
+import { ommlToText } from '@genoffice/pptx-engine'
 import { resolveTarget } from './opc'
 import { XMLParser } from 'fast-xml-parser'
 
@@ -145,13 +146,42 @@ async function notesXmlForSlide(zip: JSZip, slidePath: string): Promise<string |
   return undefined
 }
 
+const MATH_TAG_RE = /<(\/?)a14:m(?=[\s/>])[^<>]*>/g
+
+/**
+ * Put each equation's one-line reading where its OMML stands, as the slide model does: the m:t
+ * tokens on their own would read a fraction 1/2 as 12. The a14:m element stays, for mcBranch.
+ * One pass over the tags, so markup with unclosed equations stays cheap; an equation with no
+ * reading keeps its markup.
+ */
+function readEquations(xml: string): string {
+  let out = ''
+  let copied = 0
+  let start = -1
+  for (const tag of xml.matchAll(MATH_TAG_RE)) {
+    if (!tag[1]) {
+      if (!tag[0].endsWith('/>')) start = tag.index + tag[0].length
+      continue
+    }
+    if (start < 0) continue
+    const text = ommlToText(xml.slice(start, tag.index))
+    if (text) {
+      const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      out += `${xml.slice(copied, start)}<a:t>${escaped}</a:t>`
+      copied = tag.index
+    }
+    start = -1
+  }
+  return out + xml.slice(copied)
+}
+
 /** body placeholder only: the notes page's slide-number field would read as a stray digit */
 function notesParagraphs(notesXml: string): string[] {
   const out: string[] = []
   type Node = Record<string, unknown>
   const child = (nodes: Node[], name: string): Node[] =>
     (nodes.find((node) => Array.isArray(node[name]))?.[name] as Node[] | undefined) ?? []
-  const tree = notesParser.parse(notesXml) as Node[]
+  const tree = notesParser.parse(readEquations(notesXml)) as Node[]
   const shapes = child(child(child(tree, 'notes'), 'cSld'), 'spTree')
   const walkShapes = (nodes: Node[]): void => {
     for (const shape of nodes) {
@@ -171,11 +201,26 @@ function notesParagraphs(notesXml: string): string[] {
   return out
 }
 
+/** whether an a14:m equation (prefix stripped by the parser) sits anywhere below these nodes */
+function hasEquation(nodes: readonly unknown[]): boolean {
+  return nodes.some(
+    (node) =>
+      node != null &&
+      typeof node === 'object' &&
+      Object.entries(node).some(
+        ([key, value]) => Array.isArray(value) && (key === 'm' || hasEquation(value)),
+      ),
+  )
+}
+
 /**
  * One compatibility branch of an mc:AlternateContent element: the Fallback when the
  * producer wrote one, else the first Choice. Reading both branches would duplicate
  * every run and every picture the element carries. The parser strips namespace
  * prefixes, so the branches arrive as AlternateContent / Choice / Fallback.
+ *
+ * A Choice with an equation wins over its Fallback: PowerPoint wraps the whole shape or
+ * table that holds one, and the Fallback is a picture of it with a blank run for text.
  */
 function mcBranch(value: readonly unknown[]): readonly unknown[] {
   let choice: readonly unknown[] | undefined
@@ -183,7 +228,10 @@ function mcBranch(value: readonly unknown[]): readonly unknown[] {
     if (entry == null || typeof entry !== 'object') continue
     for (const [key, branch] of Object.entries(entry)) {
       if (key === 'Fallback') return Array.isArray(branch) ? branch : []
-      if (key === 'Choice' && !choice && Array.isArray(branch)) choice = branch
+      if (key === 'Choice' && !choice && Array.isArray(branch)) {
+        if (hasEquation(branch)) return branch
+        choice = branch
+      }
     }
   }
   return choice ?? []
@@ -255,7 +303,7 @@ interface SlideSection {
 }
 
 function slideSection(heading: string, xml: string, notesXml?: string): SlideSection {
-  const tree = parser.parse(xml)
+  const tree = parser.parse(readEquations(xml))
   const paras: string[] = []
   collectParagraphs(tree, paras)
   const notes = notesXml ? notesParagraphs(notesXml) : []
