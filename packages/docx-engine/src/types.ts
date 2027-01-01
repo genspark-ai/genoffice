@@ -1450,6 +1450,8 @@ export interface HeaderFooter {
   newPictures?: Record<string, { base64: string; mime: NewImage['mime']; svgBase64?: string }>
   /** floating pictures moved or resized in the strip, keyed by HfImage.drawing */
   pictureEdits?: Record<number, HfPictureEdit>
+  /** paragraph alignment of picture-only lines in the strip, keyed by HfImage.line.n */
+  pictureAlign?: Record<number, 'left' | 'center' | 'right'>
   /** what Edit > Links did to the part's linked pictures, keyed by HfLinkedPicture.drawing */
   pictureLinks?: Record<number, HfPictureLink>
   /** what Edit > Links did to the link fields of the part (HfPartInfo.linkFields) */

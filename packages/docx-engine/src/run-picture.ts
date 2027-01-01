@@ -7,11 +7,57 @@ import {
   setAnchorWrapDistances,
   setDrawingAltText,
   swapAnchorWrap,
+  xmlSegments,
 } from './generate'
 import { HF_DRAWING_RE, hfMovablePictureFrag, picTransformOf, runPictureAnchorOf } from './parse'
 import { decodeEntities } from './parse-xml-text'
 import { noteTurnRoom } from './picture-turn'
 import type { HfPictureEdit, ImageWrap } from './types'
+
+/** Write w:jc back onto picture-only inline paragraphs of a header/footer part (#3540).
+ *  The ordinal matches HfImage.line.n (picture lines in document order); drawings
+ *  with text of their own or floating anchors are left byte-for-byte alone. */
+export function patchHfPictureAlignXml(
+  partXml: string,
+  align: Record<number, 'left' | 'center' | 'right'> | undefined,
+): string {
+  if (!align || Object.keys(align).length === 0) return partXml
+  let line = -1
+  let out = ''
+  let cursor = 0
+  for (const seg of xmlSegments(partXml, 'w:p', 0, partXml.length)) {
+    const para = partXml.slice(seg.start, seg.end)
+    if (!/<w:drawing[\s>]/.test(para) || !/<wp:inline[\s>]/.test(para) || /<w:t[\s>]/.test(para))
+      continue
+    line++
+    const val = align[line]
+    if (!val) continue
+    out += partXml.slice(cursor, seg.start) + setPictureParaJc(para, val)
+    cursor = seg.end
+  }
+  return cursor === 0 ? partXml : out + partXml.slice(cursor)
+}
+
+function setPictureParaJc(para: string, value: 'left' | 'center' | 'right'): string {
+  const jc = `<w:jc w:val="${value}"/>`
+  const open = /<w:pPr(?:\s[^>]*)?>/.exec(para)
+  if (!open) return para.replace(/^(<w:p(?:\s[^>]*)?>)/, `$1<w:pPr>${jc}</w:pPr>`)
+  if (open[0].endsWith('/>')) {
+    return (
+      para.slice(0, open.index) + `<w:pPr>${jc}</w:pPr>` + para.slice(open.index + open[0].length)
+    )
+  }
+  const close = para.indexOf('</w:pPr>', open.index + open[0].length)
+  if (close < 0) return para
+  let body = para
+    .slice(open.index + open[0].length, close)
+    .replace(/<w:jc\b[^>]*(?:\/>|>[\s\S]*?<\/w:jc>)/, '')
+  // w:jc follows spacing/ind/bidi and precedes rPr / sectPr / pPrChange
+  const before = /<(?:w:rPr|w:sectPr|w:pPrChange)[\s>]/.exec(body)
+  if (before) body = body.slice(0, before.index) + jc + body.slice(before.index)
+  else body += jc
+  return para.slice(0, open.index + open[0].length) + body + para.slice(close)
+}
 
 const EMU_PER_PX = 9525
 

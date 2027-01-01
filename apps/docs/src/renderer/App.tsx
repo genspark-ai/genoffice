@@ -1935,11 +1935,18 @@ export function App() {
   const applyHeadingLevelRef = useRef<(level: 0 | 1 | 2 | 3) => void>(() => {})
   const [showPreferences, setShowPreferences] = useState(false)
   const commandHostRef = useRef<CommandHost | null>(null)
+  /** Home alignment on a selected header/footer picture line (#3540) */
+  const hfPictureAlignRef = useRef<((align: 'left' | 'center' | 'right') => boolean) | null>(null)
   /** the commands the menu bar shows greyed out, as last reported to it */
   const menuDisabledRef = useRef<readonly CommandId[]>([])
   /** the whole of that report, to send again when the menu has moved a tick by itself */
   const menuStateRef = useRef<ReturnType<typeof menuCommandState> | null>(null)
   const runCommand = useCallback((command: ActionCommandId, payload?: string) => {
+    if (
+      (command === 'align-left' || command === 'align-center' || command === 'align-right') &&
+      hfPictureAlignRef.current?.(command.slice('align-'.length) as 'left' | 'center' | 'right')
+    )
+      return
     if (commandHostRef.current) runMenuCommand(commandHostRef.current, command, payload)
   }, [])
   const ribbonActionsRef = useRef<{
@@ -2888,6 +2895,36 @@ export function App() {
     )
     return true
   }
+  /** Align the selected picture line of a header/footer strip, persisting w:jc on its paragraph (#3540) */
+  const alignSelectedHfPicture = (value: 'left' | 'center' | 'right'): boolean => {
+    const at = hfPictureRef.current?.target
+    if (!at) return false
+    const target = hfCommitTarget(hfState, at.section, at.kind, at.variant)
+    if (!target) return false
+    const resolved = hfResolveAt(at.section, at.kind, at.variant)
+    const image = resolved.images?.find(
+      (img) => img.drawing === at.drawing || img.hlinkDrawing === at.drawing,
+    )
+    const line = image?.line?.n ?? 0
+    setSectionHfEdits((m) => {
+      const cur = m[target.key] ?? resolved.value ?? { text: '' }
+      return {
+        ...m,
+        [target.key]: {
+          ...cur,
+          pictureOnly: true,
+          pictureAlign: { ...cur.pictureAlign, [line]: value },
+        },
+      }
+    })
+    // the open strip editor mounts its line elements once: update the visible row too
+    const host = hfEditorRef.current?.editor?.view.dom as HTMLElement | undefined
+    const row = host?.querySelectorAll<HTMLElement>('.page-hf-picture-line')[line]
+    if (row)
+      row.style.justifyContent = value === 'center' ? 'center' : value === 'right' ? 'flex-end' : ''
+    return true
+  }
+  hfPictureAlignRef.current = alignSelectedHfPicture
   const hfLinkRows = useMemo(() => hfPictureLinkRows(hfState), [hfState])
   // the strips as the last change left them: several rows are changed between two renders
   const sectionHfEditsRef = useRef(sectionHfEdits)
@@ -2917,7 +2954,7 @@ export function App() {
   /** where the picture of a strip under `at` leads, as the strip stands now */
   const hfPictureAsShown = (at: HfFloatPick['target']) =>
     hfResolveAt(at.section, at.kind, at.variant).images?.find(
-      (img) => img.hlinkDrawing === at.drawing,
+      (img) => img.drawing === at.drawing || img.hlinkDrawing === at.drawing,
     )
   // Insert Link on the selected picture of a header or footer that is no part of
   // its text: the link is the picture's own and one step of the document's history
