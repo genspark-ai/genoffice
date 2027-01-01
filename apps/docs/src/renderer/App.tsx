@@ -260,6 +260,7 @@ import {
   withHfLink,
   hfFieldLinkRows,
   hfPictureLinkRows,
+  withHfPictureAlignment,
   withHfPictureEdit,
   withHfPictureHyperlink,
   withHfFieldLink,
@@ -2895,36 +2896,6 @@ export function App() {
     )
     return true
   }
-  /** Align the selected picture line of a header/footer strip, persisting w:jc on its paragraph (#3540) */
-  const alignSelectedHfPicture = (value: 'left' | 'center' | 'right'): boolean => {
-    const at = hfPictureRef.current?.target
-    if (!at) return false
-    const target = hfCommitTarget(hfState, at.section, at.kind, at.variant)
-    if (!target) return false
-    const resolved = hfResolveAt(at.section, at.kind, at.variant)
-    const image = resolved.images?.find(
-      (img) => img.drawing === at.drawing || img.hlinkDrawing === at.drawing,
-    )
-    const line = image?.line?.n ?? 0
-    setSectionHfEdits((m) => {
-      const cur = m[target.key] ?? resolved.value ?? { text: '' }
-      return {
-        ...m,
-        [target.key]: {
-          ...cur,
-          pictureOnly: true,
-          pictureAlign: { ...cur.pictureAlign, [line]: value },
-        },
-      }
-    })
-    // the open strip editor mounts its line elements once: update the visible row too
-    const host = hfEditorRef.current?.editor?.view.dom as HTMLElement | undefined
-    const row = host?.querySelectorAll<HTMLElement>('.page-hf-picture-line')[line]
-    if (row)
-      row.style.justifyContent = value === 'center' ? 'center' : value === 'right' ? 'flex-end' : ''
-    return true
-  }
-  hfPictureAlignRef.current = alignSelectedHfPicture
   const hfLinkRows = useMemo(() => hfPictureLinkRows(hfState), [hfState])
   // the strips as the last change left them: several rows are changed between two renders
   const sectionHfEditsRef = useRef(sectionHfEdits)
@@ -2934,8 +2905,8 @@ export function App() {
     hfEditsRendered.current = sectionHfEdits
     sectionHfEditsRef.current = sectionHfEdits
   }
-  /** a change Edit > Links made to a strip, undone like one to a link of the text; false when no part takes it */
-  const commitHfLinkChange = (
+  /** Record a header/footer change in document history. False when no part takes it. */
+  const commitHfChange = (
     change: (state: typeof hfState) => Pick<typeof hfState, 'edits'> | null,
     join?: boolean,
     field?: HfFieldChange,
@@ -2949,8 +2920,25 @@ export function App() {
     recordHfEdit(editor, hfEditSwaps(before, after, made), join === true)
     return true
   }
+  hfPictureAlignRef.current = (value) => {
+    const at = hfPictureRef.current?.target
+    if (!at) return false
+    if (readMode || isProtected) return true
+    const applied = commitHfChange((state) =>
+      withHfPictureAlignment(state, at.section, at.kind, at.variant, at.drawing, value),
+    )
+    if (!applied) return true
+    // The open strip mounts its picture lines once. Find the selected picture directly.
+    const host = hfEditorRef.current?.editor?.view.dom
+    const row = host
+      ?.querySelector(`[data-hf-own-drawing="${at.drawing}"]`)
+      ?.closest<HTMLElement>('.page-hf-picture-line')
+    if (row)
+      row.style.justifyContent = value === 'center' ? 'center' : value === 'right' ? 'flex-end' : ''
+    return true
+  }
   const commitHfPictureLink: HfLinkHost['set'] = (row, change, join) =>
-    commitHfLinkChange((state) => withHfPictureLink(state, row, change), join)
+    commitHfChange((state) => withHfPictureLink(state, row, change), join)
   /** where the picture of a strip under `at` leads, as the strip stands now */
   const hfPictureAsShown = (at: HfFloatPick['target']) =>
     hfResolveAt(at.section, at.kind, at.variant).images?.find(
@@ -2975,7 +2963,7 @@ export function App() {
         set: (link, join) =>
           !readMode &&
           !isProtected &&
-          commitHfLinkChange(
+          commitHfChange(
             (state) =>
               withHfPictureHyperlink(state, at.section, at.kind, at.variant, at.drawing, link),
             join,
@@ -3004,7 +2992,7 @@ export function App() {
       const becomes = change.broken
         ? null
         : { instr: change.instr ?? row.instr, locked: change.locked ?? row.locked }
-      return commitHfLinkChange((state) => withHfFieldLink(state, row, change), join, {
+      return commitHfChange((state) => withHfFieldLink(state, row, change), join, {
         row,
         was: { instr: row.instr, locked: row.locked },
         becomes,
@@ -10969,7 +10957,7 @@ export function App() {
     const page = sections[si]?.settings ?? section
     const width = page ? page.pageWidth - page.marginLeft - page.marginRight : 9360
     const next = hfDesignValue(id, kind, width)
-    if (next) commitHfLinkChange((state) => withHfEdit(state, si, kind, variant, next))
+    if (next) commitHfChange((state) => withHfEdit(state, si, kind, variant, next))
   }
   const onHfAction = (action: HfAction) => {
     const cur = hfEditing

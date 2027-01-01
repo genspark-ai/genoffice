@@ -201,7 +201,7 @@ export function withHfPictureEdits(
     const bytes = image.linkDrawing == null ? undefined : links?.[image.linkDrawing]?.bytes
     if (bytes) {
       // the save drops the crop with the old bytes
-      const { crop: _old, ...rest } = image
+      const { crop: _old, ...rest } = img
       img = { ...rest, dataUrl: bytesUrl(bytes) }
     }
     // where it leads from now on: a link put on, changed or taken off since the file was read
@@ -632,6 +632,34 @@ export function withHfPictureEdit(
     edits: {
       ...state.edits,
       [target.key]: { ...cur, pictureEdits: { ...cur.pictureEdits, [drawing]: merged } },
+    },
+    links: state.links,
+  }
+}
+
+/** Align only a picture on a line of its own. A pending text edit must still be saved. */
+export function withHfPictureAlignment(
+  state: HfSectionState,
+  si: number,
+  kind: HfKind,
+  variant: HfView,
+  drawing: number,
+  align: 'left' | 'center' | 'right',
+): Pick<HfSectionState, 'edits' | 'links'> | null {
+  const target = hfCommitTarget(state, si, kind, variant)
+  if (!target) return null
+  const shown = resolveHf(state, si, kind, variant)
+  const image = shown.images?.find((img) => img.drawing === drawing || img.hlinkDrawing === drawing)
+  const line = image?.line?.n
+  if (line == null) return null
+  const resolved = shown.value ?? { text: '' }
+  const cur =
+    state.edits[target.key] ??
+    (Object.values(state.edits).includes(resolved) ? resolved : { ...resolved, pictureOnly: true })
+  return {
+    edits: {
+      ...state.edits,
+      [target.key]: { ...cur, pictureAlign: { ...cur.pictureAlign, [line]: align } },
     },
     links: state.links,
   }

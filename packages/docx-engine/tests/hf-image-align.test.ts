@@ -56,6 +56,28 @@ const buildHeaderDocx = (headerXml = HEADER_XML) =>
   })
 
 describe('header/footer picture line alignment (#3540)', () => {
+  it.each(['<w:pPr/>', '<w:pPr />', '<w:pPr></w:pPr>'])(
+    'reuses the empty paragraph properties %s on consecutive alignments',
+    (empty) => {
+      const footer = (pPr: string) =>
+        `<w:ftr><w:p>\n  ${pPr}<w:r>${inlinePic(1)}</w:r></w:p></w:ftr>`
+      const centered = patchHfPictureAlignXml(footer(empty), { 0: 'center' })
+      expect(centered).toBe(footer('<w:pPr><w:jc w:val="center"/></w:pPr>'))
+      const right = patchHfPictureAlignXml(centered, { 0: 'right' })
+      expect(right).toBe(footer('<w:pPr><w:jc w:val="right"/></w:pPr>'))
+    },
+  )
+
+  it('inserts the live alignment in schema order without editing revision history', () => {
+    const history = '<w:pPrChange w:id="1"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>'
+    const header = (jc: string) =>
+      `<w:hdr><w:p><w:pPr><w:spacing w:after="20"/>${jc}<w:rPr/>${history}</w:pPr>` +
+      `<w:r>${inlinePic(1)}</w:r></w:p></w:hdr>`
+    expect(patchHfPictureAlignXml(header(''), { 0: 'center' })).toBe(
+      header('<w:jc w:val="center"/>'),
+    )
+  })
+
   it('sets w:jc on picture-only lines by line ordinal, leaving text untouched', () => {
     const out = patchHfPictureAlignXml(HEADER_XML, { 0: 'center', 1: 'left' })
     const paras = out.match(/<w:p[\s>]*(?:(?!<\/w:p>)[\s\S])*<\/w:p>/g)!
@@ -68,8 +90,20 @@ describe('header/footer picture line alignment (#3540)', () => {
     expect(paras[2].match(/<w:jc/g)).toHaveLength(1)
   })
 
+  it('skips pictures in table cells and text runs when numbering picture lines', () => {
+    const table = `<w:tbl><w:tr><w:tc><w:p><w:r>${inlinePic(3)}</w:r></w:p></w:tc></w:tr></w:tbl>`
+    const text = `<w:p><w:r><w:t>Title</w:t>${inlinePic(4)}</w:r></w:p>`
+    const header = (props: string) =>
+      `<w:hdr>${table}${text}<w:p>${props}<w:r>${inlinePic(5)}</w:r></w:p></w:hdr>`
+    expect(patchHfPictureAlignXml(header('<w:pPr/>'), { 0: 'right' })).toBe(
+      header('<w:pPr><w:jc w:val="right"/></w:pPr>'),
+    )
+  })
+
   it('survives save → reopen as HfImage.align', async () => {
-    const parsed = await parseDocx(await buildHeaderDocx())
+    const parsed = await parseDocx(
+      await buildHeaderDocx(HEADER_XML.replace('<w:p>', '<w:p><w:pPr/>')),
+    )
     const saved = await saveDocx(parsed, [{ kind: 'original', docxIndex: 0 }], {
       header: {
         text: parsed.headerText ?? '',
@@ -79,9 +113,24 @@ describe('header/footer picture line alignment (#3540)', () => {
       },
     })
     const headerXml = await (await JSZip.loadAsync(saved)).file('word/header1.xml')!.async('string')
+    expect(headerXml.match(/<w:pPr\b/g)).toHaveLength(2)
     expect(headerXml).toContain('<w:jc w:val="center"/>')
     const reopened = await parseDocx(saved)
     expect(reopened.headerImages?.[0]?.align).toBe('center')
     expect(reopened.headerImages?.[1]?.align).toBe('right')
+  })
+
+  it('saves edited header text alongside the picture alignment', async () => {
+    const parsed = await parseDocx(await buildHeaderDocx())
+    const saved = await saveDocx(parsed, [{ kind: 'original', docxIndex: 0 }], {
+      header: {
+        text: 'Updated name',
+        paras: parsed.headerParas!.map((para) => ({ ...para, runs: [{ text: 'Updated name' }] })),
+        pictureAlign: { 0: 'center' },
+      },
+    })
+    const reopened = await parseDocx(saved)
+    expect(reopened.headerText).toContain('Updated name')
+    expect(reopened.headerImages?.map((image) => image.align)).toEqual(['center', 'right'])
   })
 })
