@@ -673,15 +673,27 @@ export function tableXmlCells(tableXml: string): El[][] {
   return rows.filter((cells) => cells.length > 0)
 }
 
-/** The w:tbl elements behind a body cell's nestedTables, found the same way (extractCell). */
-export function cellXmlTables(tcXml: string): El[] {
+/** The blocks of a body cell itself, found as the parser finds them (extractCell). */
+function cellXmlBlocks(tcXml: string): El[] {
   const els = scan(tcXml)
   const inCell = new Set([0])
   return els.filter((el, index) => {
     if (!inCell.has(el.parent)) return false
     if (BLOCK_SHELLS.has(el.name)) inCell.add(index)
-    return el.name === 'w:tbl' && tableXmlCells(tcXml.slice(el.start, el.end)).length > 0
+    return true
   })
+}
+
+/** The w:tbl elements behind a body cell's nestedTables. */
+export function cellXmlTables(tcXml: string): El[] {
+  return cellXmlBlocks(tcXml).filter(
+    (el) => el.name === 'w:tbl' && tableXmlCells(tcXml.slice(el.start, el.end)).length > 0,
+  )
+}
+
+/** The w:p elements behind a body cell's own paragraphs, those of its tables left out. */
+export function cellXmlParagraphs(tcXml: string): El[] {
+  return cellXmlBlocks(tcXml).filter((el) => el.name === 'w:p')
 }
 
 export type CellParagraphPropertiesPatch =

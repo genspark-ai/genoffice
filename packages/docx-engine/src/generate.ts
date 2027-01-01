@@ -43,6 +43,7 @@ import {
   ruleBookmarkName,
 } from './parse-props'
 import {
+  cellXmlParagraphs,
   cellXmlTables,
   patchCellParagraphPropertiesXml,
   resolvePropChangeXml,
@@ -894,14 +895,15 @@ export function xmlSegments(
  * behavior (first paragraph's pPr / first run's rPr for every paragraph); rich
  * entries regenerate full runs against their own original paragraph's pPr, and
  * null entries keep the original paragraph bytes untouched.
- * Returns null when the cell is too complex to patch safely (nested table).
+ * A cell that holds a table takes the text of its own paragraphs in place only
+ * (patchTextBesideTables).
  */
 function patchCellXml(
   tcXml: string,
   paras: readonly CellParaPatch[],
   originalCell?: TableCell,
 ): string | null {
-  if (tcXml.indexOf('<w:tbl', 1) !== -1) return null
+  if (tcXml.indexOf('<w:tbl', 1) !== -1) return patchTextBesideTables(tcXml, paras)
   const openTag = /^<w:tc(?:\s[^>]*)?>/.exec(tcXml)?.[0]
   if (!openTag) return null
   const tcPr = elementXml(tcXml, 'w:tcPr')
@@ -1014,6 +1016,27 @@ function patchCellXml(
 }
 
 /**
+ * The text typed beside a table in a cell, put into the w:t elements it was typed in: the
+ * rest of the cell keeps its bytes, and so does a paragraph whose edit is more than text.
+ * Null when the cell's paragraphs are not the ones of the patch.
+ */
+function patchTextBesideTables(tcXml: string, paras: readonly CellParaPatch[]): string | null {
+  const own = cellXmlParagraphs(tcXml)
+  if (own.length !== paras.length) return null
+  let out = ''
+  let cursor = 0
+  own.forEach((p, i) => {
+    const entry = paras[i]
+    const edited =
+      entry && typeof entry === 'object' ? entry.inPlace?.(tcXml.slice(p.start, p.end)) : null
+    if (!edited) return
+    out += tcXml.slice(cursor, p.start) + edited
+    cursor = p.end
+  })
+  return out + tcXml.slice(cursor)
+}
+
+/**
  * Join a rebuilt cell's paragraphs, putting back any editing-permission
  * marker the rebuild lost: markers of paragraphs that no longer line up
  * (paragraphs added or removed) go to the start of the first and the end of
@@ -1093,7 +1116,7 @@ export type CellParaPatch =
 export type CellTextsPatch =
   | readonly CellParaPatch[]
   | {
-      /** this cell's own text (optional; rewriting the outer text of a cell containing a nested table is not supported yet) */
+      /** this cell's own text */
       paras?: readonly CellParaPatch[]
       pPrPatches?: readonly CellParagraphPropertiesPatch[]
       /** one cell grid per direct nested table (null = leave that nested table untouched) */
