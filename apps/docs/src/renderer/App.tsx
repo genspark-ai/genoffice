@@ -44,7 +44,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, SetStateAction } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -1172,6 +1172,8 @@ import {
   DOCS_ZOOM_MIN,
   nextDocsZoom,
   stepDocsZoom,
+  ZOOM_PREVIEW_IDLE_MS,
+  zoomPreviewClipPath,
   type ZoomFitMode,
 } from './wheel-zoom'
 import {
@@ -1513,6 +1515,30 @@ type DesignActions = Omit<DesignHost, 'setPageColor' | 'setWatermark'>
 
 type ThemeReading = BodyReading & { parts: PartsReading }
 
+/** The viewport screenshot shown while a zoom gesture is still moving. */
+type ZoomPreviewOverlay = {
+  image: string
+  left: number
+  top: number
+  width: number
+  height: number
+  innerWidth: number
+  innerHeight: number
+  clientX: number
+  clientY: number
+}
+
+type ZoomPreviewSession = {
+  baseZoom: number
+  targetZoom: number
+  anchor: { vx: number; vy: number }
+  overlay: Omit<ZoomPreviewOverlay, 'image'>
+  phase: 'capturing' | 'preview' | 'committing'
+  committedZoom: number
+  image: string | null
+  overlayShown: boolean
+}
+
 function bodyReading(editor: Editor, parsed: ParsedDocFull): ThemeReading {
   const json = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
   return {
@@ -1592,6 +1618,7 @@ export function App() {
   } | null>(null)
   const [status, setStatus] = useState('')
   const [zoom, setZoom] = useState(100)
+  const [zoomPreview, setZoomPreview] = useState<ZoomPreviewOverlay | null>(null)
   const scrollContainerRef = useRef<HTMLElement>(null)
   /** bumps after every pagination pass: the canvas' page gaps are in place */
   const [layoutRev, setLayoutRev] = useState(0)
@@ -3267,25 +3294,138 @@ export function App() {
   // below so the content there stays put (public #238); set only when the zoom
   // actually changes, else a clamped tick would leave a stale anchor behind.
   const zoomAnchorRef = useRef<{ vx: number; vy: number } | null>(null)
+  const zoomPreviewRef = useRef<ZoomPreviewSession | null>(null)
+  const zoomPreviewImgRef = useRef<HTMLImageElement | null>(null)
+  /** set by the wheel effect so the commit layout effect can schedule a follow-up step */
+  const scheduleZoomPreviewRef = useRef<(session: ZoomPreviewSession) => void>(() => {})
   useEffect(() => {
     const zoomWheel = createZoomWheelClassifier()
+    let previewTimer = 0
+    const clearPreviewTimer = () => window.clearTimeout(previewTimer)
+    const applyPreviewScale = (session: ZoomPreviewSession) => {
+      const image = zoomPreviewImgRef.current
+      if (image) image.style.transform = `scale(${session.targetZoom / session.baseZoom})`
+    }
+    const clearPreview = (session: ZoomPreviewSession) => {
+      clearPreviewTimer()
+      if (zoomPreviewRef.current === session) zoomPreviewRef.current = null
+      setZoomPreview(null)
+    }
+    const commitPreview = (session: ZoomPreviewSession) => {
+      clearPreviewTimer()
+      if (zoomPreviewRef.current !== session || session.phase === 'committing') return
+      const live = zoomLiveRef.current
+      if (session.targetZoom === live) {
+        clearPreview(session)
+        return
+      }
+      session.phase = 'committing'
+      session.committedZoom = live
+      zoomAnchorRef.current = session.anchor
+      setZoom(session.targetZoom)
+    }
+    const schedulePreviewCommit = (session: ZoomPreviewSession) => {
+      clearPreviewTimer()
+      previewTimer = window.setTimeout(() => {
+        if (zoomPreviewRef.current === session) commitPreview(session)
+      }, ZOOM_PREVIEW_IDLE_MS)
+    }
+    const requestPreview = (targetZoom: number, clientX: number, clientY: number) => {
+      const scroller = scrollContainerRef.current
+      const capture = window.desktop?.captureWindow
+      const next = clampDocsZoom(targetZoom)
+      if (!scroller || typeof capture !== 'function') {
+        setZoom(next)
+        return
+      }
+      const active = zoomPreviewRef.current
+      if (active) {
+        active.targetZoom = next
+        applyPreviewScale(active)
+        if (active.phase !== 'committing') schedulePreviewCommit(active)
+        return
+      }
+      const live = zoomLiveRef.current
+      if (next === live) return
+      const rect = scroller.getBoundingClientRect()
+      const session: ZoomPreviewSession = {
+        baseZoom: live,
+        targetZoom: next,
+        anchor: { vx: clientX - rect.left, vy: clientY - rect.top },
+        overlay: {
+          left: rect.left,
+          top: rect.top,
+          width: scroller.clientWidth,
+          height: scroller.clientHeight,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          clientX,
+          clientY,
+        },
+        phase: 'capturing',
+        committedZoom: live,
+        image: null,
+        overlayShown: false,
+      }
+      zoomPreviewRef.current = session
+      schedulePreviewCommit(session)
+      // A screenshot is a few milliseconds, and a scaled image is compositor-only:
+      // the half-million-pixel-tall canvas underneath keeps its old zoom until
+      // the gesture rests.
+      void capture()
+        .then((image) => {
+          if (!image || zoomPreviewRef.current !== session) return
+          session.image = image
+          if (session.phase !== 'capturing') return
+          session.phase = 'preview'
+          session.overlayShown = true
+          setZoomPreview({ image, ...session.overlay })
+        })
+        .catch(() => {
+          // A failed capture only loses the preview; the pending commit still lands.
+        })
+    }
+    scheduleZoomPreviewRef.current = schedulePreviewCommit
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       if (!(e.target as HTMLElement | null)?.closest?.('.editor-scroll')) return
       e.preventDefault()
       const intent = zoomWheel.feed(e, e.timeStamp)
       if (!intent) return
-      const rect = scrollContainerRef.current?.getBoundingClientRect()
-      const anchor = rect ? { vx: e.clientX - rect.left, vy: e.clientY - rect.top } : null
-      setZoom((z) => {
-        const next = nextDocsZoom(z, intent, e.deltaY)
-        if (next !== z) zoomAnchorRef.current = anchor
-        return next
-      })
+      const scroller = scrollContainerRef.current
+      const capture = window.desktop?.captureWindow
+      // Tests and stripped hosts without the capture bridge keep the direct path.
+      if (!scroller || typeof capture !== 'function') {
+        const rect = scroller?.getBoundingClientRect()
+        const anchor = rect ? { vx: e.clientX - rect.left, vy: e.clientY - rect.top } : null
+        setZoom((z) => {
+          const next = nextDocsZoom(z, intent, e.deltaY)
+          if (next !== z) zoomAnchorRef.current = anchor
+          return next
+        })
+        return
+      }
+      const active = zoomPreviewRef.current
+      const base = active ? active.targetZoom : zoomLiveRef.current
+      const next = nextDocsZoom(base, intent, e.deltaY)
+      if (next === base) return
+      requestPreview(next, e.clientX, e.clientY)
     }
     window.addEventListener('wheel', onWheel, { passive: false })
-    return () => window.removeEventListener('wheel', onWheel)
+    return () => {
+      window.removeEventListener('wheel', onWheel)
+      clearPreviewTimer()
+      zoomPreviewRef.current = null
+    }
   }, [])
+
+  // The overlay is one <img>; wheel events scale it directly, so a burst of
+  // pinches never re-renders the whole document or recalculates its styles.
+  useLayoutEffect(() => {
+    const session = zoomPreviewRef.current
+    const image = zoomPreviewImgRef.current
+    if (session && image) image.style.transform = `scale(${session.targetZoom / session.baseZoom})`
+  }, [zoomPreview])
 
   // Keep the document point under the anchor (cursor for wheel zoom, viewport
   // center otherwise) fixed across a zoom change. Runs after the zoomed layout
@@ -13084,6 +13224,40 @@ export function App() {
     scrollPosRef.current = { left: container.scrollLeft, top: container.scrollTop }
   }, [zoom, multipage, mpCols, mpActiveSlotTop, editor])
 
+  // A previewed gesture commits once it rests. Keep the screenshot over the
+  // freshly laid out document for one paint, so the expensive CSS-zoom commit
+  // never shows as a blank frame; then either start the next commit (the user
+  // kept scrolling through it) or reveal the crisp result.
+  useLayoutEffect(() => {
+    const session = zoomPreviewRef.current
+    if (!session) return
+    if (session.phase !== 'committing') {
+      // a toolbar/slider/shortcut zoom won while the gesture was previewing
+      if (zoom !== session.committedZoom) {
+        zoomPreviewRef.current = null
+        setZoomPreview(null)
+      }
+      return
+    }
+    if (zoom === session.committedZoom) return
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (zoomPreviewRef.current !== session) return
+        if (session.targetZoom !== zoomLiveRef.current) {
+          if (!session.overlayShown && session.image) {
+            session.overlayShown = true
+            setZoomPreview({ image: session.image, ...session.overlay })
+          }
+          session.phase = 'preview'
+          scheduleZoomPreviewRef.current(session)
+          return
+        }
+        zoomPreviewRef.current = null
+        setZoomPreview(null)
+      })
+    })
+  }, [zoom])
+
   useEffect(() => {
     if (!editor) return
     editor.view.dispatch(
@@ -15627,6 +15801,36 @@ export function App() {
           </div>
         </ModalBackdrop>
       )}
+      {zoomPreview &&
+        createPortal(
+          <div
+            className="doc-zoom-preview"
+            aria-hidden="true"
+            style={{
+              left: zoomPreview.left,
+              top: zoomPreview.top,
+              width: zoomPreview.width,
+              height: zoomPreview.height,
+            }}
+          >
+            <img
+              ref={zoomPreviewImgRef}
+              className="doc-zoom-preview-image"
+              src={zoomPreview.image}
+              alt=""
+              draggable={false}
+              style={{
+                left: -zoomPreview.left,
+                top: -zoomPreview.top,
+                width: zoomPreview.innerWidth,
+                height: zoomPreview.innerHeight,
+                transformOrigin: `${zoomPreview.clientX}px ${zoomPreview.clientY}px`,
+                clipPath: zoomPreviewClipPath(zoomPreview),
+              }}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

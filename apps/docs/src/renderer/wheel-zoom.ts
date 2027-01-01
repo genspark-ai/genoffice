@@ -3,6 +3,23 @@ import { clampZoom, notchStep, type ZoomWheelIntent } from '@genoffice/ui'
 export const DOCS_ZOOM_MIN = 10
 export const DOCS_ZOOM_MAX = 500
 
+/** How long a wheel/pinch zoom gesture may rest before the real layout commits. */
+export const ZOOM_PREVIEW_IDLE_MS = 220
+
+/** Crop the window screenshot to the editor viewport before the preview scales it. */
+export function zoomPreviewClipPath(rect: {
+  left: number
+  top: number
+  width: number
+  height: number
+  innerWidth: number
+  innerHeight: number
+}): string {
+  const right = Math.max(0, rect.innerWidth - rect.left - rect.width)
+  const bottom = Math.max(0, rect.innerHeight - rect.top - rect.height)
+  return `inset(${rect.top}px ${right}px ${bottom}px ${rect.left}px)`
+}
+
 export function clampDocsZoom(zoom: number): number {
   return clampZoom(zoom, DOCS_ZOOM_MIN, DOCS_ZOOM_MAX)
 }
