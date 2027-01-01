@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
 import { assertZipInflatesWithinLimits, assertZipWithinLimits } from '@genoffice/docx-engine'
+import { ommlToText } from '@genoffice/pptx-engine'
 import { resolveTarget } from './opc'
 
 export interface DocxTextOptions {
@@ -177,7 +178,24 @@ interface Table {
   row: string[] | null
 }
 
-const TOKEN = /<(\/?)([\w:.-]+)([^>]*?)(\/?)>|([^<]+)/g
+const TOKEN = /<(\/?)([\w:.-]+)((?:[^<>'"/]|\/(?!>)|"[^"<]*"|'[^'<]*')*)(\/?)>|([^<]+)/g
+
+/** a trailing <w:br/> inside an m:r is Word's manual line break inside an oMathPara */
+const MATH_TRAILING_BR_RE =
+  /<w:br\b(?![^<>]*\bw:type="(?:page|column)")[^<>]*(?:\/>|><\/w:br>)\s*<\/m:r>\s*$/
+
+/** enclosing tags that terminate an unclosed <m:oMath> so malformed math never swallows body text */
+const MATH_ENCLOSING_CLOSERS = new Set([
+  'w:p',
+  'm:oMathPara',
+  'w:tc',
+  'w:tr',
+  'w:tbl',
+  'w:txbxContent',
+  'w:footnote',
+  'w:endnote',
+  'w:body',
+])
 
 /** subtrees whose text is not part of the readable document */
 const SKIP_SUBTREES = new Set([
@@ -214,6 +232,7 @@ function scanBody(
   const paras: Para[] = []
   const tables: Table[] = []
   let skip: { name: string; depth: number } | null = null
+  let math: { depth: number; oMathDepth: number; parts: string[] } | null = null
   let depth = 0
   let inText = false
   let runHidden = false
@@ -250,6 +269,14 @@ function scanBody(
     const p = paras.at(-1)
     if (p) p.text += text
   }
+  const flushMath = (): void => {
+    if (!math) return
+    const raw = math.parts.join('')
+    math = null
+    const eq = ommlToText(raw)
+    if (eq) appendText(eq)
+    if (MATH_TRAILING_BR_RE.test(raw)) appendText('\n')
+  }
 
   TOKEN.lastIndex = 0
   let m: RegExpExecArray | null
@@ -257,7 +284,10 @@ function scanBody(
     if (out.full) return
     const [, close, name, attrs, selfClose, text] = m
     if (text !== undefined) {
-      if (inText && !skip && !runHidden) appendText(decodeEntities(text))
+      if (!skip) {
+        if (math) math.parts.push(text)
+        else if (inText && !runHidden) appendText(decodeEntities(text))
+      }
       continue
     }
     const opening = !close
@@ -266,14 +296,50 @@ function scanBody(
     const ending = closing || !!selfClose
     if (opening && !selfClose) depth++
     if (skip) {
-      if (closing) {
-        depth--
-        if (depth < skip.depth) skip = null
+      if (
+        math &&
+        skip.depth > math.depth &&
+        closing &&
+        (name === 'm:oMath' || MATH_ENCLOSING_CLOSERS.has(name!))
+      ) {
+        // unclosed skipped tag inside <m:oMath> ended by </m:oMath> or an enclosing block closer
+        skip = null
+      } else {
+        if (closing) {
+          depth--
+          if (depth < skip.depth) skip = null
+        }
+        continue
       }
-      continue
     }
     if (opening && SKIP_SUBTREES.has(name!)) {
       if (!selfClose) skip = { name: name!, depth }
+      continue
+    }
+    if (math) {
+      if (closing) {
+        if (name === 'm:oMath' && --math.oMathDepth === 0) {
+          depth = math.depth - 1
+          flushMath()
+          continue
+        }
+        if (depth - 1 < math.depth || MATH_ENCLOSING_CLOSERS.has(name!)) {
+          depth = math.depth - 1
+          flushMath()
+          // unclosed <m:oMath> terminated by an enclosing closing tag: fall through to close it
+        } else {
+          math.parts.push(m[0])
+          depth--
+          continue
+        }
+      } else {
+        if (opening && !selfClose && name === 'm:oMath') math.oMathDepth++
+        math.parts.push(m[0])
+        continue
+      }
+    }
+    if (opening && name === 'm:oMath') {
+      if (!selfClose) math = { depth, oMathDepth: 1, parts: [] }
       continue
     }
     switch (name) {

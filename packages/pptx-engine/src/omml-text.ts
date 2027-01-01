@@ -11,39 +11,78 @@ interface Node {
   text: string
 }
 
+const MAX_PARSE_DEPTH = 256
+
 function parse(xml: string): Node {
   const root: Node = { name: '', attrs: '', children: [], text: '' }
   const stack: Node[] = [root]
-  // a tag ends before the next "<", so unclosed tags do not rescan the rest
-  const re = /<\/([\w:]+)\s*>|<([\w:]+)(?![\w:])([^<>]*?)(\/?)>|([^<]+)/g
+  let excessDepth = 0
+  // quote-aware and bounded by "<", so bare ">" in attributes works without rescanning unclosed tags
+  const re =
+    /<\/([\w:]+)\s*>|<([\w:]+)(?![\w:])((?:[^<>'"/]|\/(?!>)|"[^"<]*"|'[^'<]*')*)(\/?)>|([^<]+)/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
     const top = stack[stack.length - 1]!
     if (m[1]) {
-      if (stack.length > 1) stack.pop()
+      if (excessDepth > 0) excessDepth--
+      else if (stack.length > 1) stack.pop()
     } else if (m[2]) {
-      const node: Node = { name: m[2], attrs: m[3] ?? '', children: [], text: '' }
-      top.children.push(node)
-      if (!m[4]) stack.push(node)
-    } else if (m[5]) {
+      if (excessDepth > 0 || stack.length > MAX_PARSE_DEPTH) {
+        if (!m[4]) excessDepth++
+      } else {
+        const node: Node = { name: m[2], attrs: m[3] ?? '', children: [], text: '' }
+        top.children.push(node)
+        if (!m[4]) stack.push(node)
+      }
+    } else if (m[5] && excessDepth === 0) {
       top.text += m[5]
     }
   }
   return root
 }
 
-function unescape(s: string): string {
-  return s
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&')
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
 }
 
+function isXmlChar(c: number): boolean {
+  return (
+    c === 0x9 ||
+    c === 0xa ||
+    c === 0xd ||
+    (c >= 0x20 && c <= 0xd7ff) ||
+    (c >= 0xe000 && c <= 0xfffd) ||
+    (c >= 0x10000 && c <= 0x10ffff)
+  )
+}
+
+function unescape(s: string): string {
+  if (!s.includes('&')) return s
+  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, e: string) => {
+    if (e[0] === '#') {
+      const code = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
+      return isXmlChar(code) ? String.fromCodePoint(code) : ''
+    }
+    return NAMED_ENTITIES[e] ?? ''
+  })
+}
+
+const ATTR_RE = /(?:^|\s)([\w:.-]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/g
+
 const child = (n: Node, name: string) => n.children.find((c) => c.name === name)
-const attr = (n: Node | undefined, name: string) =>
-  n ? new RegExp(`\\b${name}="([^"]*)"`).exec(n.attrs)?.[1] : undefined
+function attr(n: Node | undefined, name: string): string | undefined {
+  if (!n || !n.attrs) return undefined
+  ATTR_RE.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = ATTR_RE.exec(n.attrs)) !== null) {
+    if (m[1] === name) return unescape(m[2] ?? m[3] ?? '')
+  }
+  return undefined
+}
 
 /** Wrap multi-token operands so a/b+c and (a+b)/c stay distinguishable. */
 function group(s: string): string {
@@ -58,6 +97,7 @@ function lin(n: Node): string {
   }
   switch (n.name) {
     case 'm:t':
+    case 'w:t':
       return unescape(n.text)
     case 'm:rPr':
     case 'm:ctrlPr':

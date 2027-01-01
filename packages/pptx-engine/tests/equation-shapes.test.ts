@@ -10,6 +10,7 @@ import {
   getSlideNotes,
   getSlideNotesEquations,
   groupChildSlices,
+  ommlToText,
   openPptx,
   patchGroupChildText,
   patchSlideXml,
@@ -500,5 +501,19 @@ describe('the last equation of a wrapped object', () => {
     expect(out).not.toContain('mc:AlternateContent')
     expect(out).not.toContain('a:blipFill')
     expect(groupChildSlices(grp.anchor.originalXml).map((s) => s.nvId)).toEqual(['7', '8'])
+  })
+})
+
+describe('ommlToText XML entities', () => {
+  it('decodes valid numeric references, bare ">" attributes and w:t runs while rejecting surrogates and NUL', () => {
+    const xml =
+      '<m:oMath>' +
+      '<m:nary><m:naryPr><m:chr m:val = "&#x2211;"/></m:naryPr>' +
+      '<m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup>' +
+      '<m:e><m:d><m:dPr><m:begChr m:val=\'&lt;\'/><m:endChr m:val=">"/></m:dPr>' +
+      '<m:e><m:r><m:t>&#x1D465;&#8722;&amp;lt;&#xD800;&#0;&#x110000;</m:t></m:r></m:e></m:d></m:e></m:nary>' +
+      '<w:r><w:t> ok</w:t></w:r>' +
+      '</m:oMath>'
+    expect(ommlToText(xml)).toBe('\u2211_(i=1)^n <x\u2212&lt;> ok')
   })
 })
