@@ -95,6 +95,25 @@ describe('genoffice merge', () => {
     expect(texts[4]).toContain('{{absent}}')
   })
 
+  it('fills the cell that holds the placeholder in a row with cells merged by w:hMerge', async () => {
+    const dir = tempDir()
+    const template = join(dir, 'invoice.docx')
+    const cell = (text: string, tcPr = '') =>
+      `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`
+    const bodyXml =
+      `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="2000"/>'.repeat(4)}</w:tblGrid><w:tr>` +
+      cell('Total', '<w:hMerge w:val="restart"/>') +
+      cell('', '<w:hMerge/>') +
+      `${cell('88')}${cell('{{name}}')}</w:tr></w:tbl>`
+    const { buildDocx } = await import(HELPERS)
+    writeFileSync(template, await buildDocx({ bodyXml }))
+    const out = join(dir, 'filled.docx')
+    const r = await run(['merge', template, '--data', dataFile(dir, DATA), '--out', out, '--json'])
+    expect(r.json().summary).toBe('1 placeholders filled, 0 unresolved')
+    const texts = [...(await documentXml(out)).matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)]
+    expect(texts.map((m) => m[1])).toEqual(['Total', '', '88', 'Ada'])
+  })
+
   it('refuses to write with --strict, takes inline data and flattens nested objects', async () => {
     const dir = tempDir()
     const template = await templateDocx(dir)

@@ -52,7 +52,7 @@ interface El {
 }
 
 const TAG_RE =
-  /<(\/?)([A-Za-z][\w.-]*:?[\w.-]*)((?:\s+[^>]*?)?)(\/?)>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g
+  /<(\/?)([A-Za-z][\w.-]*:?[\w.-]*)((?:\s(?:[^"'>/]|\/(?!>)|"[^"]*"|'[^']*')*)?)(\/?)>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g
 
 function scan(xml: string): El[] {
   const out: El[] = []
@@ -640,6 +640,48 @@ export function resolvePropChangeXml(
   return changeName === 'w:pPrChange'
     ? resolved
     : resolved.replace(/<w:(rPr|trPr|tcPr|tblPrEx)><\/w:\1>/g, '')
+}
+
+const BLOCK_SHELLS = new Set(['w:sdt', 'w:sdtContent', 'w:customXml'])
+
+/**
+ * The w:tc elements behind the rows and cells the parser reads from a body table
+ * (extractTableModel): alternate content is not read, a w:hMerge continuation is folded into
+ * the cell on its left and a row without cells is left out.
+ */
+export function tableXmlCells(tableXml: string): El[][] {
+  const els = scan(tableXml)
+  const rows: El[][] = []
+  /** by element: the row whose cells may stand in it, null where rows may */
+  const holds = new Map<number, El[] | null>([[els.findIndex((el) => el.name === 'w:tbl'), null]])
+  const rowOf = new Map<number, El[]>()
+  els.forEach((el, index) => {
+    const row = holds.get(el.parent)
+    if (el.name === 'w:hMerge' && els[el.parent]?.name === 'w:tcPr') {
+      const cells = rowOf.get(els[el.parent]!.parent)
+      if (cells && cells.length > 1 && !/\sw:val\s*=\s*["']restart["']/.test(el.attrs)) cells.pop()
+    } else if (row === undefined) return
+    else if (BLOCK_SHELLS.has(el.name)) holds.set(index, row)
+    else if (row === null && el.name === 'w:tr') {
+      rows.push([])
+      holds.set(index, rows.at(-1)!)
+    } else if (row && el.name === 'w:tc') {
+      row.push(el)
+      rowOf.set(index, row)
+    }
+  })
+  return rows.filter((cells) => cells.length > 0)
+}
+
+/** The w:tbl elements behind a body cell's nestedTables, found the same way (extractCell). */
+export function cellXmlTables(tcXml: string): El[] {
+  const els = scan(tcXml)
+  const inCell = new Set([0])
+  return els.filter((el, index) => {
+    if (!inCell.has(el.parent)) return false
+    if (BLOCK_SHELLS.has(el.name)) inCell.add(index)
+    return el.name === 'w:tbl' && tableXmlCells(tcXml.slice(el.start, el.end)).length > 0
+  })
 }
 
 export type CellParagraphPropertiesPatch =
