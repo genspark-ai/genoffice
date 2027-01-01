@@ -3581,7 +3581,15 @@ export function App() {
   const onTransform = useCallback(
     async (
       sourceId: string,
-      box: { x: number; y: number; w: number; h: number; rotationDeg: number },
+      box: {
+        x: number
+        y: number
+        w: number
+        h: number
+        rotationDeg: number
+        flipH?: boolean
+        flipV?: boolean
+      },
       preview?: boolean,
       groupId?: string,
     ) => {
@@ -3593,6 +3601,8 @@ export function App() {
         wPx: box.w,
         hPx: box.h,
         rotationDeg: box.rotationDeg,
+        ...(box.flipH !== undefined ? { flipH: box.flipH } : {}),
+        ...(box.flipV !== undefined ? { flipV: box.flipV } : {}),
         fitWidthPx: FIT_WIDTH,
         ...(preview ? { preview: true } : {}),
         ...(groupId ? { groupId } : {}),

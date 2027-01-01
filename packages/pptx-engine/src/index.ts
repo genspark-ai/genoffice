@@ -7627,12 +7627,19 @@ export function editGroupChildTransform(
   childId: string,
   offset: { x: number; y: number; cx: number; cy: number },
   rotationDeg: number,
+  flips?: { flipH?: boolean; flipV?: boolean },
 ): boolean {
   const found = findGroupChild(slide, groupId, childId)
   if (!found) return false
   const { grp, child, chain } = found
   const prev = child.transform
-  child.transform = { ...child.transform, offset, rot: Math.round(rotationDeg * 60000) }
+  child.transform = {
+    ...child.transform,
+    ...(flips?.flipH !== undefined ? { flipH: flips.flipH } : {}),
+    ...(flips?.flipV !== undefined ? { flipV: flips.flipV } : {}),
+    offset,
+    rot: Math.round(rotationDeg * 60000),
+  }
   // patchElementXfrm reads the model transform; injects spPr when a placeholder child has no xfrm
   if (!patchGroupMemberXml(grp, chain, (xml) => patchElementXfrm(child, xml))) {
     child.transform = prev

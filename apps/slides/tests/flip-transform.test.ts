@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rotationUnderFlips } from '../src/renderer/flip-transform'
+import { flipDecisionUnderResize, rotationUnderFlips } from '../src/renderer/flip-transform'
 
 describe('rotationUnderFlips', () => {
   it('leaves the turn alone when the scale signs are the flips of the model', () => {
@@ -39,7 +39,7 @@ describe('rotationUnderFlips', () => {
           // Konva's reading: scaleX positive, the mirror on scaleY
           const det = drawn[0] * drawn[3] - drawn[1] * drawn[2]
           const konvaTurn = (Math.atan2(drawn[1], drawn[0]) * 180) / Math.PI
-          const model = rotationUnderFlips(konvaTurn, 1, det, flipH, flipV)
+          const model = rotationUnderFlips(konvaTurn, 1, det, flipH, flipV, turn)
           const saved = matrix(model, flipH ? -1 : 1, flipV ? -1 : 1)
           saved.forEach((v, i) => expect(v).toBeCloseTo(drawn[i], 6))
         }
@@ -48,5 +48,35 @@ describe('rotationUnderFlips', () => {
   it('keeps the turn when only one axis disagrees: the handle was dragged through the frame', () => {
     expect(rotationUnderFlips(20, -1, 1, false, false)).toBe(20)
     expect(rotationUnderFlips(20, 1, 1, true, false)).toBe(20)
+  })
+
+  it('commits the mirror when a resize handle is dragged through the opposite edge (#3557)', () => {
+    // Horizontal side handle dragged past the left edge: scaleX negative, rotation +180
+    expect(flipDecisionUnderResize(180, 1, -1, false, false)).toEqual({
+      flipH: true,
+      flipV: false,
+      rotationDeg: 0,
+    })
+    // Vertical side handle dragged past the top edge: scaleY negative, no turn
+    expect(flipDecisionUnderResize(0, 1, -1, false, false)).toEqual({
+      flipH: false,
+      flipV: true,
+      rotationDeg: 0,
+    })
+    // Dragging back unflips without changing the turn
+    expect(flipDecisionUnderResize(0, 1, 1, true, false)).toEqual({
+      flipH: false,
+      flipV: false,
+      rotationDeg: 0,
+    })
+    // Drawn matrix is preserved in every case, so nothing snaps back on release
+    const matrix = (deg: number, sx: number, sy: number) => {
+      const r = (deg * Math.PI) / 180
+      return [Math.cos(r) * sx, Math.sin(r) * sx, -Math.sin(r) * sy, Math.cos(r) * sy]
+    }
+    const drawn = matrix(180, 1, -1)
+    const d = flipDecisionUnderResize(180, 1, -1, false, false)
+    const saved = matrix(d.rotationDeg, d.flipH ? -1 : 1, d.flipV ? -1 : 1)
+    saved.forEach((v, i) => expect(v).toBeCloseTo(drawn[i], 6))
   })
 })
