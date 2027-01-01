@@ -173,6 +173,22 @@ describe('pending changes listed a row per change', () => {
     editor.destroy()
   })
 
+  it('an empty table that text takes the place of is a replace row', async () => {
+    const editor = await createEditor('<p>A</p><table><tr><td></td></tr></table><p>B</p>')
+    await executeTool(
+      editor,
+      {
+        id: 'r',
+        name: 'replace_blocks',
+        input: { startBlockIndex: 1, endBlockIndex: 1, html: '<p>Instead.</p>' },
+      },
+      NUM_IDS,
+      TRACK,
+    )
+    expect(groupsOf(editor).map((g) => [g.kind, g.newText])).toEqual([['replace', 'Instead.']])
+    editor.destroy()
+  })
+
   it('inserted text alone is an insert row', async () => {
     const editor = await createEditor(SEED)
     await executeTool(

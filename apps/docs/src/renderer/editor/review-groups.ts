@@ -120,7 +120,11 @@ function build(doc: PmNode, group: OpenGroup): ReviewGroup {
   const revsOf = (role: Role) => members.filter((m) => m.role === role).map((m) => m.entry.rev)
   const oldText = textOf(doc, revsOf('old'))
   const newText = textOf(doc, revsOf('new'))
-  const hasOld = members.some((m) => m.role === 'old')
+  // a blank paragraph that text took over is not text that went
+  const hasOld = revsOf('old').some((rev) => {
+    const node = doc.nodeAt(rev.from)
+    return !node?.isTextblock || node.content.size > 0
+  })
   const hasNew = members.some((m) => m.role === 'new')
   if (hasOld && hasNew) {
     if (oldText === newText) return { kind: 'format', entries, text: cut(newText) }

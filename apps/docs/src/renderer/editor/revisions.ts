@@ -821,7 +821,12 @@ export function applyRevisions(
       const $pos = state.doc.resolve(r.from + 1)
       const source = $pos.parent.attrs?.pPrChange
       if (typeof source === 'string') {
-        const nodePos = $pos.before($pos.depth)
+        // another decision may have removed the paragraph by now, or cleared a mark of its own on it
+        const inside = tr.mapping.mapResult($pos.start(), -1)
+        if (inside.deletedAcross) continue
+        const nodePos = inside.pos - 1
+        const node = tr.doc.nodeAt(nodePos)
+        if (!node?.isTextblock) continue
         const pPrResolution = { source, mode }
         if (mode === 'reject') {
           let old: Record<string, unknown> = {}
@@ -849,7 +854,7 @@ export function applyRevisions(
           const oldTypeName = typeof old.type === 'string' ? old.type : $pos.parent.type.name
           const oldType = state.schema.nodes[oldTypeName] ?? $pos.parent.type
           tr.setNodeMarkup(nodePos, oldType, {
-            ...$pos.parent.attrs,
+            ...node.attrs,
             pPrChange: null,
             pPrResolution,
             ...restore,
@@ -857,7 +862,7 @@ export function applyRevisions(
         } else {
           // accept: just clear the pPrChange attr (keep current format)
           tr.setNodeMarkup(nodePos, undefined, {
-            ...$pos.parent.attrs,
+            ...node.attrs,
             pPrChange: null,
             pPrResolution,
           })
@@ -2148,7 +2153,7 @@ export const TrackChangesExtension = Extension.create<object, TrackChangesStorag
           }
           const matchedNewPositions = new Set<number>()
           const movedNewPositions = new Set<number>()
-          const deletedBlocks: Array<{ node: PmNode; pos: number }> = []
+          const deletedBlocks: Array<{ node: PmNode; oldPos: number; pos: number }> = []
           const oldOrdinals = new Map<number, number>()
           oldState.doc.nodesBetween(oldFrom, oldTo, (before, oldPos) => {
             if (rebuiltOld.has(oldPos)) return false
@@ -2170,7 +2175,7 @@ export const TrackChangesExtension = Extension.create<object, TrackChangesStorag
                   group.length === 1 &&
                   (before.attrs?.blockRevision as { kind?: string } | null)?.kind !== 'ins'
                 ) {
-                  deletedBlocks.push({ node: before, pos: mapped })
+                  deletedBlocks.push({ node: before, oldPos, pos: mapped })
                   movedNewPositions.add(match.pos)
                 }
               } else if (
@@ -2181,7 +2186,7 @@ export const TrackChangesExtension = Extension.create<object, TrackChangesStorag
                 // it as a deleted block would show it twice and rejecting the
                 // phantom would corrupt the document.
                 if (!survivesInsideTextblock(before, oldPos))
-                  deletedBlocks.push({ node: before, pos: fullMapping.map(oldPos, -1) })
+                  deletedBlocks.push({ node: before, oldPos, pos: fullMapping.map(oldPos, -1) })
               }
               return false
             }
@@ -2195,7 +2200,7 @@ export const TrackChangesExtension = Extension.create<object, TrackChangesStorag
             )
               matchedNewPositions.add(mapped)
             else if ((before.attrs?.blockRevision as { kind?: string } | null)?.kind !== 'ins') {
-              deletedBlocks.push({ node: before, pos: mapped })
+              deletedBlocks.push({ node: before, oldPos, pos: mapped })
             }
             return false
           })
@@ -2297,20 +2302,25 @@ export const TrackChangesExtension = Extension.create<object, TrackChangesStorag
             }
           }
 
+          // a block that is gone has no formatting to compare: its old place maps onto the next one
+          const gone = new Set(deletedBlocks.map((block) => block.oldPos))
           oldState.doc.nodesBetween(oldFrom, oldTo, (before, oldPos) => {
-            if (!storage.trackFormatting) return false
+            if (!storage.trackFormatting || gone.has(oldPos)) return false
             if (!PARAGRAPH_NODE_TYPES.has(before.type.name) || rebuiltOld.has(oldPos)) return
             const newPos = fullMapping.map(oldPos, -1)
             const after = newState.doc.nodeAt(newPos)
+            const index = after?.attrs.docxIndex ?? null
             if (
               !after ||
+              // another paragraph of the file has moved here
+              (index !== null && index !== before.attrs.docxIndex) ||
               !PARAGRAPH_NODE_TYPES.has(after.type.name) ||
               !paragraphPropertiesChanged(before, after) ||
               after.attrs.pPrChange
             ) {
               return
             }
-            tr.setNodeMarkup(newPos, undefined, {
+            tr.setNodeMarkup(tr.mapping.map(newPos, 1), undefined, {
               ...after.attrs,
               pPrChange: JSON.stringify({
                 author: author,
