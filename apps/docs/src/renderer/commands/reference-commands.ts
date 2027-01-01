@@ -1079,6 +1079,22 @@ const asNewContent = (node: JsonNode): JsonNode => ({
 })
 
 /**
+ * The XML of a table line without the ends of a content control it shares with other
+ * blocks: the line becomes new content, and the save closes the control around the rest.
+ */
+function lineXml(node: { attrs: Record<string, unknown> }, blocks: Block[]): string {
+  const xml = xmlOfNode(node, blocks)
+  const block = node.attrs.genXml
+    ? undefined
+    : blocks.find((b) => b.docxIndex === node.attrs.docxIndex)
+  if (block?.sdtShell?.group === undefined) return xml
+  const { openXml, closeXml } = block.sdtShell
+  const from = openXml && xml.startsWith(openXml) ? openXml.length : 0
+  const to = closeXml && xml.endsWith(closeXml) ? xml.length - closeXml.length : xml.length
+  return xml.slice(from, to)
+}
+
+/**
  * Word's Unlink Fields on the tables the selection touches: the field goes and
  * its lines stay, read again from their XML. A line that reads as a paragraph
  * (an index entry) can be edited from then on; one that is drawn as a table
@@ -1099,7 +1115,7 @@ export async function unlinkFieldTablesAtSelection(
   doc.forEach((node, pos) => {
     if (node.type.name !== 'docProtected') return
     if (!sites.some(({ range }) => pos >= range.from && pos < range.to)) return
-    const xml = xmlOfNode(node as never, blocks)
+    const xml = lineXml(node as never, blocks)
     const plain = unlinkFieldsXml(xml)
     // a line between the field's two ends holds no field character and is a line of it all the same
     jobs.set(pos, { size: node.nodeSize, attrs: node.attrs, xml: plain, fielded: plain !== xml })

@@ -197,6 +197,45 @@ describe('field commands on a table of contents', () => {
     expect(fieldTableSites(editor.state.doc, parsed.blocks)).toHaveLength(1)
   })
 
+  it('Unlink Fields keeps the lines of a table whose runs carry formatting, as Word writes them', async () => {
+    // Word also leaves a run without content after a field's instruction
+    const empty = '</w:instrText></w:r><w:r></w:r>'
+    const word = BODY.replaceAll('</w:instrText></w:r>', empty).replace(
+      /<w:r>/g,
+      '<w:r w:rsidRPr="00AB12CD"><w:rPr><w:rStyle w:val="Hyperlink"/><w:noProof/></w:rPr>',
+    )
+    const { editor, parsed, bytes } = await opened(word)
+    const before = lines(editor)
+    editor.commands.setNodeSelection(0)
+    expect(await unlinkFieldTablesAtSelection(editor, parsed.blocks, bytes)).toBe(1)
+    expect(lines(editor)).toEqual(before)
+    const xml = await savedXml(editor, parsed)
+    expect(xml).not.toContain('fldChar')
+    const texts = [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)|<w:tab\/>/g)].map((m) => m[1] ?? '\t')
+    expect(texts.slice(0, 6)).toEqual(['Stale One', '\t', '4', 'Stale Two', '\t', '5'])
+  })
+
+  it.each([
+    ['with its heading', '<w:p><w:r><w:t>Contents</w:t></w:r></w:p>', ['Contents']],
+    ['without a heading', '', []],
+  ])('Unlink Fields in the content control of an automatic table %s', async (_n, head, first) => {
+    const at = BODY.lastIndexOf('fldCharType="end"')
+    const end = BODY.indexOf('</w:p>', at) + '</w:p>'.length
+    const gallery =
+      '<w:sdt><w:sdtPr><w:id w:val="7"/><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>'
+    const control = `${gallery}${head}${BODY.slice(0, end)}</w:sdtContent></w:sdt>${BODY.slice(end)}`
+    const { editor, parsed, bytes } = await opened(control)
+    const before = lines(editor)
+    editor.commands.setNodeSelection(fieldTableSites(editor.state.doc, parsed.blocks)[0].range.from)
+    expect(await unlinkFieldTablesAtSelection(editor, parsed.blocks, bytes)).toBe(1)
+    expect(lines(editor)).toEqual(before)
+    // the file is checked to be well-formed when it is saved (setup-strict-xml.ts)
+    const xml = await savedXml(editor, parsed)
+    expect(xml).not.toContain('fldChar')
+    const texts = [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map((m) => m[1])
+    expect(texts.slice(0, first.length + 4)).toEqual([...first, 'Stale One', '4', 'Stale Two', '5'])
+  })
+
   it('an unlinked index is ordinary paragraphs to type in', async () => {
     const entry = (text: string, page: string, lead = '', tail = '') =>
       '<w:p><w:pPr><w:pStyle w:val="Index1"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="4000"/></w:tabs></w:pPr>' +

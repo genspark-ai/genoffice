@@ -30,6 +30,27 @@ describe('unlinking fields kept as XML', () => {
     expect(unlinkFieldsXml(plain)).toBe(plain)
   })
 
+  it('keeps the text of runs that carry formatting, as Word writes them', () => {
+    const formatted = (xml: string) =>
+      xml.replaceAll('<w:r>', '<w:r><w:rPr><w:noProof/><w:webHidden/></w:rPr>')
+    const text = '<w:r><w:t>Alpha</w:t></w:r><w:r><w:tab/></w:r>'
+    const page = '<w:r><w:t>3</w:t></w:r>'
+    const line = `<w:p><w:hyperlink w:anchor="_Toc1">${text}${field('PAGEREF _Toc1 \\h', page)}</w:hyperlink></w:p>`
+    expect(unlinkFieldsXml(formatted(line))).toBe(formatted(`<w:p>${text}${page}</w:p>`))
+  })
+
+  it.each([
+    ['a field', field('PAGE', '<w:r><w:t>7</w:t></w:r>'), '<w:r><w:t>7</w:t></w:r>'],
+    ['an empty run', '<w:r></w:r><w:r><w:t>Draft</w:t></w:r>', '<w:r><w:t>Draft</w:t></w:r>'],
+  ])('keeps a text box whole that starts with %s', (_name, before, after) => {
+    const formatted = (xml: string) => xml.replaceAll('<w:r>', '<w:r><w:rPr><w:b/></w:rPr>')
+    const line = (inner: string) =>
+      formatted(
+        `<w:p><w:r><w:pict><v:textbox><w:txbxContent><w:p>${inner}</w:p></w:txbxContent></v:textbox></w:pict></w:r></w:p>`,
+      )
+    expect(unlinkFieldsXml(line(before))).toBe(line(after))
+  })
+
   it('a package with that body reads as ordinary paragraphs', async () => {
     const source = await buildDocx({
       bodyXml: `<w:p>${field('TOC \\o', '<w:r><w:t>Alpha</w:t></w:r>')}</w:p><w:p><w:r><w:t>Body</w:t></w:r></w:p>`,
