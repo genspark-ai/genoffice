@@ -48,8 +48,15 @@ const theme = EditorView.theme({
   '.cm-content': { caretColor: 'var(--text)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground':
-    { backgroundColor: 'var(--accent-soft)' },
-  '.cm-activeLine': { backgroundColor: 'var(--hover)' },
+    { backgroundColor: 'color-mix(in srgb, var(--accent) 35%, transparent)' },
+  // CodeMirror draws the selection behind the text: an opaque line or find hit would hide it.
+  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--hover) 40%, transparent)' },
+  '.search-hit': { background: 'color-mix(in srgb, var(--search-hit-bg) 50%, transparent)' },
+  '.search-hit-active': {
+    background: 'color-mix(in srgb, var(--search-hit-active-bg) 60%, transparent)',
+  },
+  // over the syntax colors too, which are hard to read on it
+  '.search-hit-active, .search-hit-active *': { color: 'var(--text)' },
   '.cm-gutters': {
     backgroundColor: 'var(--surface)',
     color: 'var(--text-muted)',
