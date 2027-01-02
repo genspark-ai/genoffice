@@ -232,6 +232,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
     onParagraphFormat,
     onPaste,
     onPickShape,
+    onPreviewStyle,
     onSetLayout,
     onSlideShow,
     onStrike,
@@ -1097,7 +1098,12 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                       standardColors: t('ribbonStandardColors'),
                       moreColors: t('ribbonMoreColors'),
                     }}
+                    onPreview={(hex) => {
+                      if (hex && !editing) onPreviewStyle?.({ kind: 'textColor', color: hex })
+                      else onPreviewStyle?.(null)
+                    }}
                     onPick={(hex, theme) => {
+                      onPreviewStyle?.(null)
                       if (!hex) return
                       setLastColor(hex)
                       if (editing) onTextColor(hex, theme)
