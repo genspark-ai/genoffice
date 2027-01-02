@@ -201,6 +201,7 @@ import {
   type MapTheme,
   type ThemeColours,
 } from '../shared/mind-themes'
+import { placeLabels } from './ai/diagram-labels'
 import { diagramShapes, relayout, type DiagramSpec, type Direction } from './ai/diagram-layout'
 import {
   LIBRARY,
@@ -1317,20 +1318,24 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   function setRoute(route: NonNullable<ArrowShape['route']>) {
     arrange((shapes, ids) => {
       const byId = new Map(shapes.map((shape) => [shape.id, shape]))
-      return shapes.map((shape) => {
+      const turned = new Set<string>()
+      const next = shapes.map((shape) => {
         if (!ids.has(shape.id) || shape.type !== 'arrow' || (shape.route ?? 'straight') === route)
           return shape
+        turned.add(shape.id)
         const points = routePoints(shape, byId)
         const ends = [points[0], points[points.length - 1]]
-        // where the run and the label stood belongs to the old path; `avoid` waits in a straight
-        // line for the next route that bends
-        const { shift: _, labelAt: __, ...rest } = shape
+        // the shift belongs to the old path; `avoid` waits in a straight line for the next
+        // route that bends
+        const { shift: _, ...rest } = shape
         const next = { ...rest, route }
         return arrowThrough(
           next,
           route === 'straight' ? ends : routePoints(arrowThrough(next, ends), byId),
         )
       })
+      // and so does the place of the label
+      return placeLabels(followConnectors(next), turned)
     })
   }
 

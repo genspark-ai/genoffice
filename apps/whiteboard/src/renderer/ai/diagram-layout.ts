@@ -10,6 +10,7 @@ import { arrowThrough, centerOf, connectable, followConnectors } from '../connec
 import { bounds, turnedPoint, type Box } from '../geometry'
 import { labelRoom } from '../shape-layout'
 import { LIBRARY, libraryEntry, libraryShape, type ShapeName } from '../shape-library'
+import { placeLabels } from './diagram-labels'
 import { roomForWords, routeLines, type Led } from './diagram-routes'
 import { LANE_HEADER, laneAt, poolLanes, sizePool, swimlaneShapes } from '../swimlanes'
 
@@ -1005,7 +1006,8 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
     ...(edge.label ? { label: edge.label } : {}),
   }))
   // arrows first so the nodes are drawn over the line ends
-  return followConnectors([...pool, ...arrows, ...nodes])
+  const drawn = followConnectors([...pool, ...arrows, ...nodes])
+  return placeLabels(drawn, new Set(arrows.map((arrow) => arrow.id)))
 }
 
 interface Link {
@@ -1528,18 +1530,13 @@ export function tidied(
         layers,
         at,
         down,
-        led.map(({ from, to, arrow }) => ({
-          from,
-          to,
-          label: arrow.label,
-          curved: arrow.route === 'curved',
-        })),
+        led.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
       )
   led.forEach(({ arrow }, index) => {
     const route = routes[index]
     // between the rows, ends someone put on a point of an object stay there and lead the line
     const held = !spots && (arrow.fromAt || arrow.toAt) && !route.detour
-    lanes.set(arrow.id, held ? { ...turns, avoid: true, labelAt: arrow.labelAt } : route)
+    lanes.set(arrow.id, held ? { ...turns, avoid: true } : route)
   })
   let changed = false
   const next = shapes.map((shape) => {
@@ -1552,7 +1549,6 @@ export function tidied(
       const shift = lane ? lane.shift : shape.shift
       // switched off by someone, it stays off
       const avoid = shape.avoid ?? lane?.avoid
-      const labelAt = !spots && lane ? lane.labelAt : shape.labelAt
       // a line the structure drew is an elbow again once the map is in another, or once its
       // topic is somewhere the structure draws no line of its own
       const straight = (shape.route ?? 'straight') === 'straight'
@@ -1573,7 +1569,6 @@ export function tidied(
         shift?.x === shape.shift?.x &&
         shift?.y === shape.shift?.y &&
         avoid === shape.avoid &&
-        labelAt === shape.labelAt &&
         sameSpot(ends.fromAt, shape.fromAt) &&
         sameSpot(ends.toAt, shape.toAt) &&
         bends.length === had.length &&
@@ -1588,7 +1583,6 @@ export function tidied(
         fromAt: ____,
         toAt: _____,
         route: ______,
-        labelAt: _______,
         ...rest
       } = shape
       const arrow: ArrowShape = {
@@ -1598,7 +1592,6 @@ export function tidied(
         ...(detour ? { detour } : {}),
         ...(shift ? { shift } : {}),
         ...(avoid === undefined ? {} : { avoid }),
-        ...(labelAt !== undefined ? { labelAt } : {}),
         ...(ends.fromAt ? { fromAt: ends.fromAt } : {}),
         ...(ends.toAt ? { toAt: ends.toAt } : {}),
       }
@@ -1618,13 +1611,15 @@ export function tidied(
     changed = true
     return { ...shape, x: shape.x + move.x, y: shape.y + move.y }
   })
+  // where a structure draws the lines itself, the labels stay where they are
+  const labels = new Set(spots ? [] : lanes.keys())
   if (pool && fitted) {
     const sized = sizePool(next, pool, fitted.sizes, fitted.length)
-    return sized === next && !changed ? shapes : followConnectors(sized)
+    return placeLabels(sized === next && !changed ? shapes : followConnectors(sized), labels)
   }
   // a line that runs on behind the topics it passes is drawn before them all
   const back = (shape: Shape) => Boolean(ports.get(shape.id)?.back)
   const sorted = next.some(back) ? [...next.filter(back), ...next.filter((s) => !back(s))] : next
   if (sorted.some((shape, index) => shape !== next[index])) changed = true
-  return changed ? followConnectors(sorted) : shapes
+  return placeLabels(changed ? followConnectors(sorted) : shapes, labels)
 }

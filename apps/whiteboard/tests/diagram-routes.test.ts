@@ -139,17 +139,35 @@ describe('lines of a laid out diagram', () => {
         { from: 'a', to: 'c', label: 'no' },
       ],
     }
-    for (const line of arrows(draw({ ...fork, direction: 'right' })))
-      expect(line.labelAt).toBeUndefined()
+    const clear = (shapes: Shape[]) => {
+      for (const line of arrows(shapes)) {
+        const [label] = overhang(line)
+        const tip = line.points[line.points.length - 1]
+        const [x, y] = [line.x + tip.x, line.y + tip.y]
+        const inside =
+          x > label.x && x < label.x + label.width && y > label.y && y < label.y + label.height
+        expect(inside).toBe(false)
+      }
+    }
+    clear(draw({ ...fork, direction: 'right' }))
     const curved = draw(fork).map((s) => (s.type === 'arrow' ? { ...s, route: 'curved' } : s))
-    for (const line of arrows(relayout(curved as Shape[], none)))
-      expect(line.labelAt).toBeUndefined()
+    clear(relayout(curved as Shape[], none))
   })
 
   it.each([
     [
       'a line that skips a row and the one it joins',
       'claim-small, small-pay:below 100, small-check:more, check-pay:approved, check-refuse:rejected',
+    ],
+    [
+      'a line that comes down between two others',
+      'ask-score, score-approve:high, score-check:middle, score-reject:low, check-pay:accepted, ' +
+        'approve-pay, check-reject:declined',
+    ],
+    [
+      'a straight line across a fan of others',
+      'customer-address:has, customer-order:places, order-line:contains, line-product:refers to, ' +
+        'category-product:groups, order-payment:paid by, order-shipment:sent in, shipment-address:goes to',
     ],
     [
       'lines that skip rows to one object',

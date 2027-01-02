@@ -4,12 +4,11 @@ import { LINE_LABEL } from '../shape-layout'
 
 type Axis = NonNullable<ArrowShape['axis']>
 /** How a line is led: what the layout sets on its arrow. */
-export type Led = Pick<ArrowShape, 'axis' | 'shift' | 'detour' | 'avoid' | 'labelAt'>
+export type Led = Pick<ArrowShape, 'axis' | 'shift' | 'detour' | 'avoid'>
 interface Edge {
   from: string
   to: string
   label?: string
-  curved?: boolean
 }
 
 // a line ends this far from its object (connectors.ts)
@@ -18,11 +17,6 @@ const END = 4
 const LANE = { off: 28, apart: 20 }
 // lines nearer to each other than this read as one
 const NEAR = 10
-// the part of a gap its lines cross in when they carry labels: the rest is for those
-const ABOVE_LABELS = 0.4
-// the part they cross in when labels stand both above and below, and where those stand
-const BETWEEN_LABELS = 0.25
-const ASIDE = { above: 0.2, below: 0.71 }
 
 // how far a board can set a run aside (board.ts)
 const MAX_ASIDE = 20000
@@ -111,9 +105,6 @@ export function routeLines(
       y2: to.y - END,
     }
   }
-  // from above, whichever gap they turn in
-  const arriving = (to: string) =>
-    edges.filter((edge) => edge.to === to && rank.get(edge.from)! < rank.get(to)!).length
   gaps.forEach((lines, depth) => {
     if (!lines.length) return
     const room = top[depth + 1] - bottom[depth]
@@ -159,48 +150,13 @@ export function routeLines(
       placed.push(run)
     }
     const tracks = Math.max(0, ...runs.map((run) => run.track + 1))
-    // a label stands on the last run of an elbow, over the object the line leads to, where more
-    // lines arrive on the run across. A level last run is as short as the gap and has no room
-    // for the words beside its arrowhead, and a curve has no such run: theirs is halfway
-    const straight = (index: number) =>
-      Math.abs(middle(edges[index].from) - middle(edges[index].to)) < 1
-    const onLast = (index: number) =>
-      down &&
-      edges[index].label &&
-      !edges[index].curved &&
-      !straight(index) &&
-      arriving(edges[index].to) === 1
-    const skips = (index: number) => rank.get(edges[index].to)! > rank.get(edges[index].from)! + 1
-    // lines straight through the gap carry their label halfway. A line that leaves with one turns
-    // before its label and a line that joins one at its object after it, as it would else run
-    // through the words; in a level gap only where the words beside the turn are short enough
-    const through = lines.filter((index) => edges[index].label && straight(index) && !skips(index))
-    const turning = runs.flatMap((run) => run.own)
-    const joined = (index: number) => turning.some((other) => edges[other].to === edges[index].to)
-    const parted = (index: number) =>
-      turning.some((other) => edges[other].from === edges[index].from)
-    const share = room * ABOVE_LABELS
-    const fits =
-      down || turning.every((index) => skips(index) || labelWidth(edges[index].label ?? '') < share)
-    const late = through.some(joined)
-    const early = lines.some(onLast) || through.some(parted) || (through.length > 0 && !late)
-    // where both are needed the lines turn in the middle, and the labels make way instead
-    const between = down && early && late
-    const used = between ? room * BETWEEN_LABELS : fits && (early || late) ? share : room
-    const first = between ? (room - used) / 2 : early ? 0 : room - used
-    if (between)
-      for (const index of through) drawn[index].labelAt = joined(index) ? ASIDE.above : ASIDE.below
     for (const run of runs) {
-      const turn = bottom[depth] + first + (used * (run.track + 1)) / (tracks + 1)
+      const turn = bottom[depth] + (room * (run.track + 1)) / (tracks + 1)
       for (const index of run.own) {
-        const { x1, x2, y1, y2 } = where(edges[index])
+        const { y1, y2 } = where(edges[index])
         const shift = round(turn - (y1 + y2) / 2)
         const line = drawn[index]
         if (Math.abs(shift) >= 0.5) line.shift = down ? { y: shift } : { x: shift }
-        if (!onLast(index)) continue
-        const across = Math.abs(x2 - x1)
-        const last = Math.min(y2 - turn, room - used)
-        line.labelAt = round(1 - last / 2 / (y2 - y1 + across))
       }
     }
   })
@@ -217,7 +173,6 @@ export function routeLines(
   const sides = new Map<string, { index: number; end: 'from' | 'to'; order: number }[]>()
   const span = (index: number) =>
     Math.abs(rank.get(edges[index].from)! - rank.get(edges[index].to)!)
-  const mids = new Map<number, number>()
   // the short ones first, so they take the lanes next to the diagram
   for (const index of [...beside].sort((a, b) => span(a) - span(b) || a - b)) {
     const edge = edges[index]
@@ -254,7 +209,6 @@ export function routeLines(
     drawn[index].detour = { side, offset: round(Math.abs(x - edgeOf)) }
     // where a sibling stands beside an end, the line leaves through the gap between the rows
     if (outside(edge.from, far) + outside(edge.to, far) > 0) continue
-    mids.set(index, x)
     for (const end of ['from', 'to'] as const) {
       const id = edge[end]
       const other = end === 'from' ? edge.to : edge.from
@@ -271,21 +225,6 @@ export function routeLines(
     ends.forEach(({ index, end }, place) => {
       drawn[index].detour![end] = round((place + 1) / (ends.length + 1))
     })
-  }
-  // on the lane, not on the longer of the two runs out to it
-  for (const [index, x] of mids) {
-    const edge = edges[index]
-    if (!edge.label) continue
-    const far = ['right', 'bottom'].includes(drawn[index].detour!.side)
-    const out = (id: string) => {
-      const box = at.get(id)!
-      return far ? x - box.x - box.width - END : box.x - END - x
-    }
-    const along = (end: 'from' | 'to') =>
-      at.get(edge[end])!.y + at.get(edge[end])!.height * drawn[index].detour![end]!
-    const lane = Math.abs(along('from') - along('to'))
-    const all = out(edge.from) + lane + out(edge.to)
-    drawn[index].labelAt = round((out(edge.from) + lane / 2) / all)
   }
   // further out than a board stores, which then could not be saved: joined directly
   return drawn.map((line) =>
