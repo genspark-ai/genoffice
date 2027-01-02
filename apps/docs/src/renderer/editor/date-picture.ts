@@ -80,7 +80,7 @@ export function formatDatePicture(date: Date, picture: string, lang?: string): s
       case 'yy':
         return two(date.getFullYear() % 100)
       case 'yyyy':
-        return String(date.getFullYear())
+        return String(date.getFullYear()).padStart(4, '0')
       case 'h':
         return String(hour12)
       case 'hh':
@@ -110,7 +110,10 @@ const MONTH_NAME = MONTHS.map((m) => m.slice(0, 3).toLowerCase())
 
 function dateOf(year: number, month: number, day: number, time: string | undefined): Date | null {
   const [h = 0, min = 0, sec = 0] = (time ?? '').split(':').map(Number)
-  const date = new Date(year, month, day, h, min, sec)
+  // The multi-argument Date constructor maps years 0–99 to 1900–1999.
+  const date = new Date(0)
+  date.setFullYear(year, month, day)
+  date.setHours(h, min, sec, 0)
   return date.getMonth() === month && date.getDate() === day && h < 24 && min < 60 && sec < 60
     ? date
     : null
