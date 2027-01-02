@@ -22,6 +22,10 @@ const marker = '<w:permStart w:id="1" w:ed="Eva &lt;eva@example.org>"/><w:permEn
 const merged = cell(para('Total'), '<w:hMerge w:val="restart"/>') + cell('<w:p/>', '<w:hMerge/>')
 const other = cell(para('88'))
 const typed = cell(para('Ada'))
+const filled = table(row(other, other))
+const bold =
+  '<w:p w:rsidR="00A1"><w:pPr><w:jc w:val="center"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"/>' +
+  '<w:r><w:t>By:</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>Ada</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>'
 const inner = (before: string) => table(row(cell(before + table(row(typed, other)) + '<w:p/>')))
 
 /** the table saved after `edit`, as its XML reads when the file is opened again */
@@ -67,6 +71,8 @@ describe('an edit in a table lands in the cell it was made in', () => {
       'its inner table in a content control',
       table(row(cell(control(table(row(typed, other))) + '<w:p/>'))),
     ],
+    ['a table below it in the cell', table(row(cell(para('Ada') + filled + '<w:p/>'), other))],
+    ['a table above it in the cell', table(row(cell(filled + bold + filled), other))],
     ['all of it in an inner table', table(row(cell(table(row(merged, other, typed)) + '<w:p/>')))],
   ])('with %s', async (name, xml) => {
     const saved = await save(xml, (editor, at) => {

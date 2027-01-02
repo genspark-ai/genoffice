@@ -3856,6 +3856,19 @@ function tableTextsPatchFromModel(
       // the PM model never carries continuation-cell content: their original bytes stay
       if (!originalCell || cell.vMerge === 'continue') return null
       const pPrPatches = cellParagraphPropertiesPatch(cell, originalCell)
+      const origTexts = parsedCellParaTexts(originalCell)
+      const rich = cell.richParas
+      const origRich = originalCell.richParas
+      /** paragraph by paragraph, null for one that kept its text and math; null as a whole when they do not line up */
+      const textPatches = (): CellParaPatch[] | null =>
+        rich && rich.length === cell.paras.length && rich.length === origTexts.length
+          ? rich.map((p, i) =>
+              p.runs.map((run) => run.text).join('') === origTexts[i] &&
+              !cellParaMathChanged(p.runs, origRich?.[i]?.runs)
+                ? null
+                : cellParaPatch(p.runs, origRich?.[i]?.runs),
+            )
+          : null
       // nested tables: diff cell texts per table; changes go through the recursive surgical patch
       if (cell.nestedTables?.length && originalCell.nestedTables?.length) {
         const nested = cell.nestedTables.map((nt, i) => {
@@ -3864,15 +3877,13 @@ function tableTextsPatchFromModel(
           const grid = nestedTextsDiff(nt, origNt)
           return grid
         })
-        if (nested.some((g) => g !== null) || pPrPatches) {
+        const beside = textPatches()
+        if (nested.some((g) => g !== null) || pPrPatches || beside?.some((p) => p !== null)) {
           changed = true
-          return { nested, pPrPatches }
+          return { nested, pPrPatches, ...(beside ? { paras: beside } : {}) }
         }
         return null
       }
-      const origTexts = parsedCellParaTexts(originalCell)
-      const rich = cell.richParas
-      const origRich = originalCell.richParas
       const hasMathChange =
         !!rich &&
         rich.length === origTexts.length &&
@@ -3886,15 +3897,8 @@ function tableTextsPatchFromModel(
       // rich paragraph patches keep per-run formatting, hyperlinks and images;
       // untouched paragraphs (per-index text and math match) keep their original bytes
       if (rich && rich.length === cell.paras.length) {
-        if (rich.length === origTexts.length) {
-          const paras = rich.map((p, i): CellParaPatch =>
-            p.runs.map((run) => run.text).join('') === origTexts[i] &&
-            !cellParaMathChanged(p.runs, origRich?.[i]?.runs)
-              ? null
-              : cellParaPatch(p.runs, origRich?.[i]?.runs),
-          )
-          return pPrPatches ? { paras, pPrPatches } : paras
-        }
+        const lined = textPatches()
+        if (lined) return pPrPatches ? { paras: lined, pPrPatches } : lined
         const paras = rich.map((p): CellParaPatch => ({ runs: p.runs }))
         return pPrPatches ? { paras, pPrPatches } : paras
       }
