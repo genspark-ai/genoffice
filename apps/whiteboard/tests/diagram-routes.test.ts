@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ArrowShape, Shape } from '../src/shared/board'
 import { diagramShapes, relayout } from '../src/renderer/ai/diagram-layout'
 import { elbowRun, followConnectors, removeShapes, withRunAt } from '../src/renderer/connectors'
+import { overhang } from '../src/renderer/shape-layout'
 
 const none: ReadonlySet<string> = new Set()
 const words = ['a', 'Check the order', 'A longer text that takes several rows in its box to fit']
@@ -143,6 +144,29 @@ describe('lines of a laid out diagram', () => {
     const curved = draw(fork).map((s) => (s.type === 'arrow' ? { ...s, route: 'curved' } : s))
     for (const line of arrows(relayout(curved as Shape[], none)))
       expect(line.labelAt).toBeUndefined()
+  })
+
+  it('keep the label of a line that skips a row apart from the one it joins', () => {
+    const shapes = draw({
+      nodes: ['claim', 'small', 'check', 'pay', 'refuse'].map((id) => ({ id, text: id })),
+      edges: [
+        { from: 'claim', to: 'small' },
+        { from: 'small', to: 'pay', label: 'below 100' },
+        { from: 'small', to: 'check', label: 'more' },
+        { from: 'check', to: 'pay', label: 'approved' },
+        { from: 'check', to: 'refuse', label: 'rejected' },
+      ],
+    })
+    const boxes = arrows(shapes).flatMap((line) => overhang(line))
+    const meet = boxes.filter((a, i) =>
+      boxes.some(
+        (b, j) =>
+          j !== i &&
+          Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < (a.width + b.width) / 2 &&
+          Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < (a.height + b.height) / 2,
+      ),
+    )
+    expect(meet).toEqual([])
   })
 
   it('turn between two objects that are moved together', () => {

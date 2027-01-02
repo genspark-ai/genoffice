@@ -105,6 +105,9 @@ export function routeLines(
       y2: to.y - END,
     }
   }
+  // from above, whichever gap they turn in
+  const arriving = (to: string) =>
+    edges.filter((edge) => edge.to === to && rank.get(edge.from)! < rank.get(to)!).length
   gaps.forEach((lines, depth) => {
     if (!lines.length) return
     const room = top[depth + 1] - bottom[depth]
@@ -150,15 +153,29 @@ export function routeLines(
       placed.push(run)
     }
     const tracks = Math.max(0, ...runs.map((run) => run.track + 1))
-    const arriving = (to: string) => lines.filter((index) => edges[index].to === to).length
     // a label stands on the last run of an elbow, over the object the line leads to, where more
     // lines arrive on the run across. A level last run is as short as the gap and has no room
     // for the words beside its arrowhead, and a curve has no such run: theirs is halfway
     const onLast = (index: number) =>
       down && edges[index].label && !edges[index].curved && arriving(edges[index].to) === 1
-    const used = room * (lines.some(onLast) ? ABOVE_LABELS : 1)
+    // the lines that turn here do so before the labels: those on last runs, and those of lines
+    // straight through the gap, where the words beside the turn are short enough for it. Lines
+    // that join such a line at its object turn after its label, which they would else run through
+    const straight = (index: number) =>
+      Math.abs(middle(edges[index].from) - middle(edges[index].to)) < 1
+    const share = room * ABOVE_LABELS
+    const skips = (index: number) => rank.get(edges[index].to)! > rank.get(edges[index].from)! + 1
+    const fits = (index: number) =>
+      down || straight(index) || skips(index) || labelWidth(edges[index].label ?? '') < share
+    const through = lines.filter((index) => edges[index].label && straight(index))
+    const joined = through.some((index) =>
+      lines.some((other) => !straight(other) && edges[other].to === edges[index].to),
+    )
+    const early = lines.some(onLast) || (through.length > 0 && !joined)
+    const used = (early || joined) && lines.every(fits) ? share : room
+    const first = early ? 0 : room - used
     for (const run of runs) {
-      const turn = bottom[depth] + (used * (run.track + 1)) / (tracks + 1)
+      const turn = bottom[depth] + first + (used * (run.track + 1)) / (tracks + 1)
       for (const index of run.own) {
         const { x1, x2, y1, y2 } = where(edges[index])
         const shift = round(turn - (y1 + y2) / 2)
