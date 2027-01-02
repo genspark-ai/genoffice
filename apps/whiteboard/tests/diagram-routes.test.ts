@@ -106,6 +106,34 @@ describe('lines of a laid out diagram', () => {
     expect(behind(followConnectors(moved as Shape[]))).toEqual([])
   })
 
+  it('stay beside an end that is moved, curved lines too', () => {
+    for (const route of ['elbow', 'curved'] as const) {
+      const moved = draw(loop).map((s) => {
+        if (s.type === 'arrow') return { ...s, route }
+        return s.text === 'c' ? { ...s, x: s.x + 150 } : s
+      }) as Shape[]
+      const after = followConnectors(moved)
+      const c = after.find((s) => 'text' in s && s.text === 'c')!
+      const back = arrows(after)[2]
+      expect(back.x + back.points[0].x).toBeGreaterThan(c.x + c.width)
+      expect(back.x + back.width).toBeGreaterThan(c.x + c.width + 20)
+    }
+  })
+
+  it('turn between two objects that are moved together', () => {
+    const fork = draw({
+      nodes: loop.nodes,
+      edges: [
+        { from: 'a', to: 'b', label: 'yes' },
+        { from: 'a', to: 'c', label: 'no' },
+      ],
+    })
+    const near = fork.map((s) => ('text' in s && s.text === 'b' ? { ...s, y: s.y - 60 } : s))
+    const after = followConnectors(near as Shape[])
+    const a = after.find((s) => 'text' in s && s.text === 'a')!
+    for (const line of arrows(after)) expect(line.y).toBeGreaterThanOrEqual(a.y + a.height)
+  })
+
   it('keep both ends someone put on the other side when the diagram is tidied', () => {
     const shapes = draw(loop)
     const back = arrows(shapes)[2]

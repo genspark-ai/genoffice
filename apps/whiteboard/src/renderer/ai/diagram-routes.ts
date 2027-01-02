@@ -45,15 +45,12 @@ function labelWidth(text: string): number {
  *   objects and runs in a lane of its own beside the diagram. It must not leave at the bottom and
  *   arrive at the top as the others do: a line back would lie on the line there and read
  *   as one arrow with two heads.
- * `close` objects, those of a pool, stand too near each other for a line to pass between them: one
- * with another beside it is led round by way of the gaps, as a detour.
  */
 export function routeLines(
   layers: readonly string[][],
   at: ReadonlyMap<string, Box>,
   down: boolean,
   edges: readonly Edge[],
-  close = false,
 ): Led[] {
   const axis: Axis = down ? 'vertical' : 'horizontal'
   const rank = new Map(layers.flatMap((layer, depth) => layer.map((id) => [id, depth] as const)))
@@ -195,7 +192,11 @@ export function routeLines(
     const far = cost(true) === cost(false) ? back || balance <= 0 : cost(true) < cost(false)
     const lo = Math.min(rank.get(edge.from)!, rank.get(edge.to)!)
     const hi = Math.max(rank.get(edge.from)!, rank.get(edge.to)!)
-    const passed = layers.slice(lo, hi + 1).flatMap((layer) => layer.map((id) => at.get(id)!))
+    // what stands beside the two objects, as the board measures the lane when it draws it
+    const [a, b] = [at.get(edge.from)!, at.get(edge.to)!]
+    const above = Math.min(a.y, b.y)
+    const under = Math.max(a.y + a.height, b.y + b.height)
+    const passed = [...at.values()].filter((box) => box.y < under && box.y + box.height > above)
     const out = far ? 1 : -1
     const edgeOf = far
       ? Math.max(...passed.map((box) => box.x + box.width))
@@ -214,12 +215,10 @@ export function routeLines(
         }
     }
     taken.push({ lo, hi, x })
-    const blocked = outside(edge.from, far) + outside(edge.to, far) > 0
-    if (blocked && close) {
-      const side = down ? (far ? 'right' : 'left') : far ? 'bottom' : 'top'
-      drawn[index].detour = { side, offset: round(Math.abs(x - edgeOf)) }
-      continue
-    }
+    const side = down ? (far ? 'right' : 'left') : far ? 'bottom' : 'top'
+    drawn[index].detour = { side, offset: round(Math.abs(x - edgeOf)) }
+    // where a sibling stands beside an end, the line leaves through the gap between the rows
+    if (outside(edge.from, far) + outside(edge.to, far) > 0) continue
     mids.set(index, x)
     for (const end of ['fromAt', 'toAt'] as const) {
       const id = end === 'fromAt' ? edge.from : edge.to
@@ -231,9 +230,6 @@ export function routeLines(
       const order = up ? reach - 1e6 : 1e6 - reach
       sides.set(key, [...(sides.get(key) ?? []), { index, end, order }])
     }
-    // it goes round what stands in its way: a sibling beside an end, or something put there or
-    // moved there later. With nothing there it runs on its lane
-    drawn[index].avoid = true
   }
   for (const [key, ends] of sides) {
     const far = key.endsWith('true')
@@ -244,43 +240,26 @@ export function routeLines(
       drawn[index][end] = down ? { x: across, y: along } : { x: along, y: across }
     })
   }
+  // on the lane, not on the longer of the two runs out to it
   for (const [index, x] of mids) {
     const edge = edges[index]
-    const far = (drawn[index].fromAt![down ? 'x' : 'y'] ?? 0) === 1
-    const face = (id: string) =>
-      far ? at.get(id)!.x + at.get(id)!.width + END : at.get(id)!.x - END
-    const shift = round(x - (face(edge.from) + face(edge.to)) / 2)
-    drawn[index].shift = down ? { x: shift } : { y: shift }
-    // on the lane, not on the longer of the two runs out to it
-    if (edge.label) {
-      const middleOf = (id: string, port: 'fromAt' | 'toAt') =>
-        at.get(id)!.y + at.get(id)!.height * drawn[index][port]![down ? 'y' : 'x']
-      const first = Math.abs(x - face(edge.from))
-      const lane = Math.abs(middleOf(edge.from, 'fromAt') - middleOf(edge.to, 'toAt'))
-      const all = first + lane + Math.abs(x - face(edge.to))
-      drawn[index].labelAt = round((first + lane / 2) / all)
+    if (!edge.label) continue
+    const far = ['right', 'bottom'].includes(drawn[index].detour!.side)
+    const out = (id: string) => {
+      const box = at.get(id)!
+      return far ? x - box.x - box.width - END : box.x - END - x
     }
+    const along = (id: string, port: 'fromAt' | 'toAt') =>
+      at.get(id)!.y + at.get(id)!.height * drawn[index][port]![down ? 'y' : 'x']
+    const lane = Math.abs(along(edge.from, 'fromAt') - along(edge.to, 'toAt'))
+    const all = out(edge.from) + lane + out(edge.to)
+    drawn[index].labelAt = round((out(edge.from) + lane / 2) / all)
   }
   // further out than a board stores, which then could not be saved: joined directly
   return drawn.map((line) =>
     Math.max(Math.abs(line.shift?.x ?? line.shift?.y ?? 0), line.detour?.offset ?? 0) > MAX_ASIDE
       ? { axis, avoid: true }
       : line,
-  )
-}
-
-/**
- * Whether the ends of a line are the ones `routeLines` gives a line beside the diagram: both on the
- * same side, its lane set by `shift` out to that side. Any others were put there by hand.
- */
-export function sidePorts(arrow: ArrowShape): boolean {
-  const across = arrow.axis === 'vertical' ? 'x' : 'y'
-  const side = arrow.fromAt?.[across]
-  const lane = arrow.shift?.[across] ?? 0
-  return (
-    Boolean(arrow.axis) &&
-    (side === 1 ? lane > 0 : side === 0 && lane < 0) &&
-    arrow.toAt?.[across] === side
   )
 }
 

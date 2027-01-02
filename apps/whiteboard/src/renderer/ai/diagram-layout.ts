@@ -6,11 +6,11 @@ import {
   type Shape,
   type SummarySide,
 } from '../../shared/board'
-import { arrowThrough, centerOf, connectable, followConnectors } from '../connectors'
+import { arrowThrough, centerOf, connectable, followConnectors, sidePorts } from '../connectors'
 import { bounds, turnedPoint, type Box } from '../geometry'
 import { labelRoom } from '../shape-layout'
 import { LIBRARY, libraryEntry, libraryShape, type ShapeName } from '../shape-library'
-import { roomForWords, routeLines, sidePorts, type Led } from './diagram-routes'
+import { roomForWords, routeLines, type Led } from './diagram-routes'
 import { LANE_HEADER, laneAt, poolLanes, sizePool, swimlaneShapes } from '../swimlanes'
 
 export interface DiagramSpec {
@@ -995,7 +995,7 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
   const joined = spec.edges.filter(
     (e) => shapeIds.has(e.from) && shapeIds.has(e.to) && e.from !== e.to,
   )
-  const led = routeLines(layers, at, down, joined, pooled)
+  const led = routeLines(layers, at, down, joined)
   const arrows: Shape[] = joined.map((edge, index) => ({
     ...connector(id(), origin, shapeIds.get(edge.from)!, shapeIds.get(edge.to)!),
     ...led[index],
@@ -1543,7 +1543,6 @@ export function tidied(
       at,
       down,
       free.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
-      Boolean(pool),
     ).forEach((lane, index) => lanes.set(free[index].arrow.id, lane))
   let changed = false
   const next = shapes.map((shape) => {
