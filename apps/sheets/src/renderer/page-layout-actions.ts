@@ -28,7 +28,7 @@ import type { HeaderFooterResult } from './HeaderFooterDialog'
 import { t } from './i18n/locale'
 import { effectivePageBreaks } from './page-break-preview'
 import { COLOR_SCHEMES, FONT_SCHEMES, rethemeStyles, THEME_PRESETS } from './themes'
-import { settleFormulas } from './formula-settle'
+import { lastEditsCalculated, settleFormulas } from './formula-settle'
 import { startFullLoad, startSheetLoad } from './full-load'
 import { fitsFullLoad, workbookCellCounts } from './load-budget'
 import {
@@ -415,6 +415,12 @@ async function sheetPrintDocument(
   // defaults print as before.
   if (state) await ensureSheetFileState(state, sheetId, ctx.lazyWorkbookRef)
   if (state) await ensureConditionalRules(state, worksheet, ctx.lazyWorkbookRef)
+  const rules = worksheet.getConditionalFormattingRules()
+  // a rule written as a formula (=$B1>30) is calculated by the formula engine once it is
+  // installed; until that has ended no cell matches it
+  if (rules.some(({ rule }) => 'subType' in rule && rule.subType === 'formula')) {
+    await lastEditsCalculated(ctx.univerRef.current)
+  }
   const journal = { ...(state?.editJournal.pageSetup.get(sheetId) ?? {}), ...overrides }
   const fileSetup = state?.sheetFilePageSetups.get(sheetId) ?? null
   const fileSheet = state?.file.sheets.find((sheet) => sheet.id === sheetId)
@@ -436,7 +442,7 @@ async function sheetPrintDocument(
   // or a rule changed. An export that follows the load closely read the cells before that and
   // printed them without their fill. The batch's timer is already running here, so a longer one
   // started now always ends after it, also on a busy computer.
-  if (worksheet.getConditionalFormattingRules().length > 0) {
+  if (rules.length > 0) {
     await new Promise((resolve) => setTimeout(resolve, CF_REFRESH_MS))
   }
   return layoutSheetPrint(
