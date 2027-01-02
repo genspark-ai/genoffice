@@ -111,6 +111,8 @@ describe('print and PDF workbook readiness coordination', () => {
       sheetProtections: new Map(),
       sheetProtectedRanges: new Map(),
       streamAliases: new Map(),
+      decorationsPendingSheets: new Set(),
+      appliedCfSheets: new Set(),
     } as unknown as LazyWorkbookState
   }
 
@@ -118,6 +120,7 @@ describe('print and PDF workbook readiness coordination', () => {
     const worksheet = {
       getSheetId: () => activeSheetId,
       getSheetName: () => 'Sheet1',
+      getConditionalFormattingRules: () => [],
       getLastRow: () => 1,
       getLastColumn: () => 1,
       getRowHeight: () => 20,
@@ -449,6 +452,7 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
     return {
       getSheetId: () => id,
       getSheetName: () => name,
+      getConditionalFormattingRules: () => [],
       getLastRow: () => 1,
       getLastColumn: () => 1,
       getRowHeight: () => 20,
@@ -516,6 +520,8 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
       sheetProtections: new Map(),
       sheetProtectedRanges: new Map(),
       streamAliases: new Map(),
+      decorationsPendingSheets: new Set(),
+      appliedCfSheets: new Set(),
     } as unknown as LazyWorkbookState
     return {
       ctx: {
@@ -604,6 +610,40 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
     const pages = html.match(/<div class="page p\d+" style="width:[\d.]+in;height:[\d.]+in"/g) ?? []
     expect(pages).toHaveLength(2)
     expect(pages[1]).toContain('width:11.69in;height:8.27in')
+  })
+
+  it('installs the conditional formats a sheet still waits for before printing it', async () => {
+    const h = headlessContext()
+    const state = h.ctx.lazyWorkbookRef.current!
+    state.decorationsPendingSheets.add('sheet-2')
+    const rule = {
+      ruleType: 'cellIs',
+      operator: 'greaterThan',
+      formulas: ['30'],
+      priority: 1,
+      ranges: [{ startRow: 0, endRow: 9, startColumn: 1, endColumn: 1 }],
+      cfvos: [],
+      colors: [],
+    }
+    let reads = 0
+    const readWorkbookRange = vi.fn().mockImplementation(async () => {
+      reads += 1
+      // the index of the sheet is ready at the third read only
+      return { ...fileStateResult(null, reads > 2), conditionalRules: [rule] }
+    })
+    ;(window as unknown as { desktopApi: Record<string, unknown> }).desktopApi.readWorkbookRange =
+      readWorkbookRange
+    const builder: unknown = new Proxy(
+      {},
+      { get: (_target, key) => (key === 'build' ? () => ({}) : () => builder) },
+    )
+    const added = vi.fn(() => expect(exportPdfMock).not.toHaveBeenCalled())
+    Object.assign(h.sheet2, {
+      newConditionalFormattingRule: () => builder,
+      addConditionalFormattingRule: added,
+    })
+    expect(await handleExportPdf(h.ctx, 'D:/book.pdf')).toBe(true)
+    expect(added).toHaveBeenCalledTimes(1)
   })
 
   it('a sheet with captured file state prints without re-reading the file', async () => {
