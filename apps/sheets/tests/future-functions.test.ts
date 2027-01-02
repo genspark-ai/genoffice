@@ -42,6 +42,15 @@ describe('withFutureFunctionMarkers', () => {
     )
   })
 
+  it('stores a spill reference as ANCHORARRAY', () => {
+    expect(withFutureFunctionMarkers('SUM(K2#)')).toBe('SUM(_xlfn.ANCHORARRAY(K2))')
+    expect(withFutureFunctionMarkers("'Sales (2)'!$B$2#&Other!C3#&Prices#")).toBe(
+      "_xlfn.ANCHORARRAY('Sales (2)'!$B$2)&_xlfn.ANCHORARRAY(Other!C3)&_xlfn.ANCHORARRAY(Prices)",
+    )
+    const other = 'IF(A1="B2#",#N/A,Table1[Col A1#])&\'Week1#\'!B2&Sheet1!#REF!'
+    expect(withFutureFunctionMarkers(other)).toBe(other)
+  })
+
   it('leaves classic functions, strings, and existing markers alone', () => {
     expect(withFutureFunctionMarkers('SUM(A1:A3)+IF(B1,1,0)')).toBe('SUM(A1:A3)+IF(B1,1,0)')
     expect(withFutureFunctionMarkers('CONCATENATE("MINIFS(",A1,")")')).toBe(
@@ -54,6 +63,11 @@ describe('withFutureFunctionMarkers', () => {
 })
 
 describe('spillsDynamicArray', () => {
+  it('recognises a spill reference, which Excel reads as one value unless marked', () => {
+    expect(spillsDynamicArray('K2#')).toBe(true)
+    expect(spillsDynamicArray('"K2#"&K2')).toBe(false)
+  })
+
   it('recognises spill functions at any depth, in any case, with or without markers', () => {
     expect(spillsDynamicArray('FILTER(A:A,B:B>0)')).toBe(true)
     expect(spillsDynamicArray('IFERROR(sort(unique(A1:A9)),"")')).toBe(true)

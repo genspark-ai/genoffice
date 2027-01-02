@@ -67,6 +67,7 @@ import {
 import { splitSheetRef, type CellBounds } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { InMemoryWorkbookAdapter } from '@genoffice/xlsx-gateway/domain/in-memory-workbook'
 import { normalizeStyleColor, resolveStyleColor } from '@genoffice/xlsx-gateway/domain/style-color'
+import { hasSpillReference } from '@genoffice/xlsx-gateway/gateway/future-functions'
 import { WORST_FIRST_ICON_SETS } from '@genoffice/xlsx-gateway/gateway/xlsx-cf'
 import type {
   CellFormatState,
@@ -5089,6 +5090,8 @@ export function formulaKeepsCache(formula: string, hasCachedValue = true): boole
       formula.includes('__xludf.') ||
       usesLocaleDependentFunction(formula) ||
       containsUnresolvedNames(formula) ||
+      // A list Excel stored is installed as values, with no spill to read.
+      hasSpillReference(formula) ||
       (probe !== null && registryReady && callsUnsupportedFunction(formula, probe))
     // A verdict taken before the builtins landed would pin "supported" on
     // every function for the rest of the session.

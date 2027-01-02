@@ -434,6 +434,7 @@ import { installCellFilenameFunction } from './cell-function'
 import { installRightToLeftCommand, refreshSheetRender, sheetIsRightToLeft } from './sheet-rtl-view'
 import { installFormulaLexerFix } from './formula-lexer-fix'
 import { installDefinedNameOperandFix } from './defined-name-operand'
+import { installSpillReferenceFix } from './formula-spill-ref'
 import { installErrorValueAlignment } from './error-value-align'
 import { installFormulaNewlineDisplay } from './formula-newline-display'
 import { installCfDisplayKeyCompare } from './cf-duplicate-key'
@@ -2960,6 +2961,8 @@ export function App({
     const formulaLexerFixDisposable = installFormulaLexerFix(runtime)
     // 2*Total is 2*(A1+A2), and -Total is not #NAME?.
     const definedNameOperandDisposable = installDefinedNameOperandFix(runtime)
+    // =SUM(K2#) reads the whole range that the formula in K2 spills into.
+    const spillReferenceDisposable = installSpillReferenceFix(runtime)
     // Renaming a sheet to a case variant of itself is not a duplicate.
     const sheetRenameFixDisposable = installSheetRenameFix()
     // Arrow keys stop at the sheet edge instead of wrapping to the far side.
@@ -4766,6 +4769,7 @@ export function App({
       criteriaCompareCacheDisposable.dispose()
       rangeAggregateCacheDisposable.dispose()
       formulaLexerFixDisposable.dispose()
+      spillReferenceDisposable.dispose()
       definedNameOperandDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
