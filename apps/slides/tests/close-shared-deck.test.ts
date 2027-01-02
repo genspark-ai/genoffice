@@ -37,7 +37,7 @@ vi.mock('../src/main/shaped-metrics', () => ({
 }))
 
 import { createBlankPptx, openPptx } from '@genoffice/pptx-engine'
-import { requestSlidesClose } from '../src/main/slides-main'
+import { requestSlidesClose, slidesCloseCancelled } from '../src/main/slides-main'
 import { sessions } from '../src/main/session-state'
 
 const CANCEL = 2
@@ -58,6 +58,7 @@ describe('closing a changed deck that is open in two windows', () => {
       opened: await openPptx(await createBlankPptx()),
     }
     sessions.clear()
+    for (const id of [1, 2]) slidesCloseCancelled(id)
     sessions.set(1, deck)
     sessions.set(2, deck)
   })
@@ -71,5 +72,12 @@ describe('closing a changed deck that is open in two windows', () => {
     const closes = [requestSlidesClose(editor(1)), requestSlidesClose(editor(2))]
     expect(await Promise.all(closes)).toEqual([true, false])
     expect(showMessageBox).toHaveBeenCalledOnce()
+  })
+
+  it('counts on a window again whose close was cancelled', async () => {
+    expect(await requestSlidesClose(editor(1))).toBe(true)
+    slidesCloseCancelled(1)
+    expect(await requestSlidesClose(editor(2))).toBe(true)
+    expect(showMessageBox).not.toHaveBeenCalled()
   })
 })

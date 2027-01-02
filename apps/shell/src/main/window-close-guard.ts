@@ -2,7 +2,7 @@ import { app, type BrowserWindow } from 'electron'
 
 import { docsQueryDirty, requestDocsClose } from '../../../docs/src/main/docs-main'
 import { requestSheetsClose, resetSheetsShuttingDown } from '../../../sheets/src/main/sheets-main'
-import { requestSlidesClose } from '../../../slides/src/main/slides-main'
+import { requestSlidesClose, slidesCloseCancelled } from '../../../slides/src/main/slides-main'
 import { requestPdfClose } from '../../../pdf/src/main/pdf-main'
 import { requestMarkdownClose } from '../../../markdown/src/main/markdown-main'
 import { requestHtmlClose } from '../../../html/src/main/html-main'
@@ -125,6 +125,16 @@ export function installShellCloseGuard(
     }
     if (closePromptInFlight) return
     closePromptInFlight = true
+    // taken now: a tab may be gone by the time a prompt is answered
+    const slidesIds = dirtySlides.map((tab) => tab.webContents.id)
+    // a denied close vetoes any quit that was in flight: the sheets close
+    // guard must prompt again on later closes instead of silently proceeding,
+    // and decks already let go count again as open
+    const vetoClose = (): void => {
+      quitTracker.reset()
+      resetSheetsShuttingDown()
+      slidesIds.forEach(slidesCloseCancelled)
+    }
     void (async () => {
       try {
         const denied = await (async () => {
@@ -159,12 +169,8 @@ export function installShellCloseGuard(
           }
           return false
         })()
-        // a denied close vetoes any quit that was in flight: the sheets close
-        // guard must prompt again on later closes instead of silently proceeding
-        if (denied) {
-          quitTracker.reset()
-          resetSheetsShuttingDown()
-        } else {
+        if (denied) vetoClose()
+        else {
           closeConfirmed = true
           if (win.isDestroyed()) return
           // read now, not at the close event: a detached window may have vetoed
@@ -176,8 +182,7 @@ export function installShellCloseGuard(
         // a throw aborts the close like a denial: the window stays open, so the
         // quit that may have latched sheets as shutting down is vetoed too
         console.error('[shell] window close prompt failed:', err)
-        quitTracker.reset()
-        resetSheetsShuttingDown()
+        vetoClose()
       } finally {
         closePromptInFlight = false
         if (holdingQuit) {

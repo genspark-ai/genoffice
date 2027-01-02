@@ -665,6 +665,7 @@ function trackSlidesWebContents(wc: WebContents): void {
     if (s && !sessionDirty(s)) dropUntitledRecovery(wc.id)
     else untitledRecovery.delete(wc.id)
     sessions.delete(wc.id)
+    leavingEditors.delete(wc.id)
     linkedDecks.delete(wc.id)
     pendingLinkedDecks.delete(wc.id)
     pendingByWc.delete(wc.id)
@@ -940,6 +941,11 @@ export function slidesIsDirty(webContentsId: number): boolean {
  */
 const leavingEditors = new Set<number>()
 
+/** An editor that was let go stays open after all: another prompt cancelled the close of its window. */
+export function slidesCloseCancelled(webContentsId: number): void {
+  leavingEditors.delete(webContentsId)
+}
+
 /**
  * Close guard for the slides renderer: true means proceed with closing.
  * Clean -> true; with changes -> Save/Don't Save/Cancel. Choosing Save asks the renderer to run
@@ -959,7 +965,6 @@ export async function requestSlidesClose(
   const staying = (id: number) => id !== wcId && !leavingEditors.has(id)
   if (shared && editorAttachedIds(shared).some(staying)) {
     leavingEditors.add(wcId)
-    contents.once('destroyed', () => leavingEditors.delete(wcId))
     return true
   }
   // Autosave on and a path exists: save silently and proceed without bothering the user; only a failed save falls through to the dialog
