@@ -1,11 +1,13 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import {
+  boxFitsText,
   relSizeTwips,
   type RelSize,
   type SectionSettings,
   type TextboxDisplay,
 } from '@genoffice/docx-engine'
+import { drawnWidthPx } from './moved-box'
 import { selectedBoxIndex } from './selected-box'
 
 const TWIPS_PER_PX = 15
@@ -49,7 +51,10 @@ export function selectedShapeSize(editor: Editor): ShapeSizeGeometry | null {
   if (!sel) return null
   const box = sel.boxes[sel.index]
   return {
-    w: { px: box.widthPx!, rel: box.sizeRel?.w ?? null },
+    w: {
+      px: drawnWidthPx(box, editor.view.nodeDOM(editor.state.selection.from))!,
+      rel: box.sizeRel?.w ?? null,
+    },
     h: box.heightPx ? { px: box.heightPx, rel: box.sizeRel?.h ?? null } : null,
   }
 }
@@ -69,6 +74,8 @@ export function boxWithSize(
   const sizeRel = w || h ? { ...(w ? { w } : {}), ...(h ? { h } : {}) } : null
   return {
     ...rest,
+    // from here on it has the width it was given
+    ...(box.fitsText && size.w ? { fitsText: false } : {}),
     ...(size.w ? { widthPx: Math.max(MIN_SIDE_PX, Math.round(size.w.px)) } : {}),
     ...(size.h
       ? {
@@ -92,8 +99,12 @@ export function applyShapeSize(
   if (!sel || !editor.isEditable) return false
   const side = (axis: 'H' | 'V', s: ShapeSide): ShapeSide =>
     s.rel && section ? { px: relSidePx(section, axis, s.rel), rel: s.rel } : { px: s.px, rel: null }
-  const box = boxWithSize(sel.boxes[sel.index], {
-    w: side('H', next.w),
+  const was = sel.boxes[sel.index]
+  const w = side('H', next.w)
+  const shown = selectedShapeSize(editor)!.w.px
+  const box = boxWithSize(was, {
+    // left as it shows, a box goes on fitting its text
+    ...(boxFitsText(was) && !w.rel && Math.abs(w.px - shown) < 0.5 ? {} : { w }),
     ...(next.h ? { h: side('V', next.h) } : {}),
   })
   return editor

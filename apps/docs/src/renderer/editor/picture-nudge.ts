@@ -4,6 +4,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { gridNudge } from './drawing-grid'
+import { atDrawnPlace } from './moved-box'
 import { movedAttrs, objectBox, pageFrame, pageZoom } from './object-align'
 import { groupMates, keepObjectSelection, selectedObjectPositions } from './object-multi-select'
 import {
@@ -30,7 +31,7 @@ const STEPS: Record<string, readonly [x: -1 | 0 | 1, y: -1 | 0 | 1]> = {
 }
 
 /** the picture with offsets of its own, where it stands: a move counts on from them */
-function withOwnOffsets(view: EditorView, pos: number, node: PmNode): PmNode {
+function withOwnOffsets(view: EditorView, pos: number, node: PmNode, across: boolean): PmNode {
   const a = node.attrs
   const emu = (px: number) => Math.round(px * EMU_PER_PX)
   if (node.type.name === 'docInlineImage') {
@@ -55,6 +56,7 @@ function withOwnOffsets(view: EditorView, pos: number, node: PmNode): PmNode {
       node.marks,
     )
   }
+  if (a.textboxes) return across ? atDrawnPlace(node, view.nodeDOM(pos)) : node
   if (a.blockType !== 'image') return node
   const { frame } = pictureLayoutFacts(false, a)
   if (a.imageOffsetXEmu != null && a.imageOffsetYEmu != null && frame.v === 'paragraph') return node
@@ -141,7 +143,7 @@ function nudge(
     const area = box && pageFrame(view, box, true, zoom)
     const middle = box ? box.left + box.width / 2 + dx * zoom : 0
     const side = !area ? null : middle > area.left + area.width / 2 ? 'right' : 'left'
-    const next = movedAttrs(withOwnOffsets(view, pos, node), dx, dy, side)
+    const next = movedAttrs(withOwnOffsets(view, pos, node, dx !== 0), dx, dy, side)
     // a band across the text cannot rise above its anchor line
     if (next.wrap === 'topBottom') next.offsetYEmu = Math.max(0, Number(next.offsetYEmu))
     tr.setNodeMarkup(pos, undefined, next)

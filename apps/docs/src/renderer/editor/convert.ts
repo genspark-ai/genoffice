@@ -97,6 +97,8 @@ import {
   type RevisionResolution,
   rawPPrOf,
   dropPictureParagraphRevision,
+  boxFitsText,
+  sideAtOffset,
 } from '@genoffice/docx-engine'
 import { t } from '../i18n/locale'
 import { defaultNoteNumFmt } from '../note-format'
@@ -2994,12 +2996,18 @@ export function pmDocToSavePlan(
             // a box alone in its paragraph keeps the wrap its anchor names, however it
             // fits its column there; the paragraph's wrap says nothing of several drawings
             const named = boxes?.length === 1 && !firstBox?.grouped && !firstBox?.behind
-            const wrap =
+            const shown =
               (named ? mirrored : null) ??
               (firstBox ? shapeWrapOf(firstBox) : null) ??
               mirrored ??
               original.imageWrap ??
               'square-left'
+            // the file is read by the saved width: the drawn one must not name a side in it
+            const kind = firstBox && boxFitsText(firstBox) && /^.+-(?=left|right)/.exec(shown)?.[0]
+            const wrap = kind
+              ? ((kind +
+                  sideAtOffset(textboxOffsetX!, (firstBox.widthPx ?? 0) * EMU_PER_PX)) as ImageWrap)
+              : shown
             const rank =
               firstBox?.z !== undefined
                 ? Number(firstBox.z)
@@ -3631,6 +3639,22 @@ export function keepGroupMembersApart(prev: PmNode, next: PmNode): PmNode {
     }
     i = end - 1
   }
+  return { ...next, content }
+}
+
+/**
+ * A width given to a box that fits its text does not last in the file (Word goes by
+ * the text again), but a save must not change what is on the page.
+ */
+export function keepChosenWidths(prev: PmNode, next: PmNode): PmNode {
+  const before = prev.content ?? []
+  if (before.length !== next.content?.length) return next
+  const boxOf = (node: PmNode) => (node.attrs?.textboxes as TextboxDisplay[] | null)?.[0]
+  const content = next.content.map((node, i) => {
+    const box = boxOf(node)
+    if (!box?.fitsText || boxOf(before[i])?.fitsText !== false) return node
+    return { ...node, attrs: { ...node.attrs, textboxes: [{ ...box, fitsText: false }] } }
+  })
   return { ...next, content }
 }
 

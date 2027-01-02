@@ -39,7 +39,7 @@ import {
 } from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
 import { resizeDragOf, sizesAboutCentre, snappedDragPointer, snappedResize } from './drawing-grid'
-import { boxSectionAt, droppedBoxPlace, movedBoxAttrs } from './moved-box'
+import { boxSectionAt, drawnLeftPx, droppedBoxPlace, movedBoxAttrs } from './moved-box'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
 import { typeIntoShapePlugin } from './type-into-shape'
 import { boxWithSize } from './shape-size'
@@ -124,6 +124,7 @@ import {
   parseLazyMediaUrl,
   patchMathTokens,
   bookmarkNamesOf,
+  boxFitsText,
   readEquationNumberField,
   type Block,
   type ChartDisplay,
@@ -217,7 +218,7 @@ import {
 } from './dark-page'
 import { effectivePPrCss } from './effective-css'
 import { mathJcVars, mathLimits } from './math-defaults'
-import { observeMathWrap } from './math-wrap'
+import { MATH_WRAP_CHANGED_EVENT, observeMathWrap } from './math-wrap'
 import { fillInk } from './shading-ink'
 import { FloatTableSpacingExtension } from './float-table-spacing'
 import {
@@ -280,6 +281,7 @@ import {
   staticAsciiFamily,
   textboxBoxStyle,
   staticInheritedFaces,
+  FITTED_WIDTH_CSS,
   textboxFloatPlacement,
   textboxIsFilled,
   wireChartEditing,
@@ -320,6 +322,7 @@ import {
   SearchHighlightExtension,
   TabStopExtension,
   WsRunLineHeightExtension,
+  LineEndSpaceExtension,
   TrailingSpaceFillExtension,
   ReflectionExtension,
 } from './decoration-extensions'
@@ -5287,7 +5290,7 @@ export function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
  *  anchor's clearance; a paragraph-relative offset below the anchor top starts
  *  the float (and its exclusion) there — above it Word would clamp the box
  *  onto the page, which the flow cannot express */
-function sideWrappedBoxSpec(box: TextboxDisplay, chrome = false): DomSpec {
+function sideCarrierStyle(box: TextboxDisplay): string {
   const px = (v: number) => `${v.toFixed(1)}px`
   const top = px(Math.max(0, (box.offsetYEmu ?? 0) / EMU_PER_PX))
   const edge = px(box.wrapEdgePx ?? 0)
@@ -5295,9 +5298,23 @@ function sideWrappedBoxSpec(box: TextboxDisplay, chrome = false): DomSpec {
   const margin = box.wrapSide === 'right' ? `${top} ${edge} 0 ${gap}` : `${top} ${gap} 0 ${edge}`
   // a float excludes its whole margin box: the lines above the offset box stay full width
   const shape = top === '0.0px' ? '' : `;shape-outside:inset(${top} 0 0 0)`
+  const style = `float:${box.wrapSide};margin:${margin}${shape}`
+  if (!boxFitsText(box)) return style
+  const x = (box.offsetXEmu ?? 0) / EMU_PER_PX
+  return (
+    `${style};${FITTED_WIDTH_CSS};` +
+    (box.wrapSide === 'left'
+      ? `margin-left:max(0px - var(--doc-margin-left,0px), ${x}px)`
+      : // its left edge stands, and it gives way only at the edge of the paper
+        'margin-right:calc(0px - var(--doc-margin-right,0px));' +
+        `min-width:calc(100% - ${x}px + var(--doc-margin-right,0px))`)
+  )
+}
+
+function sideWrappedBoxSpec(box: TextboxDisplay, chrome = false): DomSpec {
   return [
     'div',
-    { class: 'doc-textbox-side', style: `float:${box.wrapSide};margin:${margin}${shape}` },
+    { class: 'doc-textbox-side', style: sideCarrierStyle(box) },
     chrome
       ? shapeRotatorSpec(box, renderTextboxSpec(box, { editorChrome: true }))
       : renderTextboxSpec(box),
@@ -5531,6 +5548,8 @@ function protectedDomSpec(node: PmNode): DomSpec {
     const indentTwips = node.attrs.imageIndentLeftTwips as number | null
     if (!anyFloating && indentTwips && boxAlign !== 'center' && boxAlign !== 'right') {
       attrs.style = `margin-left:${indentTwips / 20}pt`
+      // a box that fits its text ends with the column all the same
+      if (boxes[0].fitsText !== undefined) attrs.style += `;--doc-box-indent:${indentTwips / 20}pt`
     }
     // an in-flow box is its paragraph's only line: Word adds the paragraph's
     // spacing and, under an auto multiple, (m - 1) x single below the shape
@@ -7093,7 +7112,12 @@ function mountTextboxEditors(
     textboxBoxStyle(box, { editorChrome: el.parentElement?.classList.contains('box-rotator') })
   const minHeights = knownBoxes.map((box) => box.minHeightPx ?? box.heightPx)
   const measuredHeights = knownBoxes.map((box) => box.heightPx)
+  // rows of its own follow a width given by hand too
+  const followed = (box: TextboxDisplay) =>
+    boxFitsText(box) || (box.fitsText === false && !box.wrapSide)
+  let unwatch = followed(knownBoxes[0]) ? watchFittedBox() : null
   const resizeFrames: Array<number | undefined> = []
+  let fittedHeight: number | undefined
   // wrapTopAndBottom band on the wrapper must follow autogrow, or the text
   // below would overlap a box that outgrew its parse-time height
   const refreshBand = () => {
@@ -7117,6 +7141,70 @@ function mountTextboxEditors(
       // remeasure re-lays the run out from the refreshed band data (page
       // slicing only updates then anyway)
       if (dom.dataset.bandAdj === undefined) dom.style.minHeight = `${band}px`
+    }
+  }
+  /**
+   * The stylesheet sizes a box that fits its text. The room the text makes for it
+   * follows here, beside the document: the rows of a box of its own, and for one with
+   * text around it the side the text is on, or none (data-fills: all of it goes below).
+   * Written a frame later, all boxes at once: other observers read the layout in between.
+   */
+  function watchFittedBox(): (() => void) | null {
+    if (typeof ResizeObserver !== 'function') return null
+    const side = dom.querySelector<HTMLElement>(':scope > .doc-textbox-side')
+    const box = knownBoxes![0]
+    const { l = 12, r = 12 } = box.wrapDistPx ?? {}
+    const x = (box.offsetXEmu ?? 0) / EMU_PER_PX
+    const lineAbove = (box.offsetYEmu ?? 0) / EMU_PER_PX >= 16
+    if (side) side.style.cssText = sideCarrierStyle(box)
+    let wrapSide = box.wrapSide
+    let shown = side ? (box.wrapGapPx ?? 0) : 0
+    let filled = false
+    let size = { inlineSize: 0, blockSize: 0 }
+    let frame = 0
+    const watch = new ResizeObserver((entries) => {
+      for (const entry of entries) if (entry.target !== dom) size = entry.borderBoxSize[0]
+      // with its frame: a selected box stands where it stood
+      const column = dom.offsetWidth
+      let next = size.blockSize
+      let fills = false
+      let to = wrapSide
+      if (side) {
+        const left = drawnLeftPx(box, dom, size.inlineSize, column)
+        const free = { left: left - l, right: column - left - size.inlineSize - r }
+        // letters are a hair wider or narrower at each zoom: the text stays where it is
+        if (x - left > 1) to = 'right'
+        else if (free.left < MIN_WRAP_SLIVER_PX) to = 'left'
+        else if (Math.abs(free.left - free.right) >= 2)
+          to = free.left > free.right ? 'right' : 'left'
+        const [room, gap] = to === 'right' ? [free.left, l] : [free.right, r]
+        fills = room < MIN_WRAP_SLIVER_PX
+        next = gap + (fills ? Math.max(room, 0) : 0)
+      } else dom.style.setProperty('--doc-fit-w', `${size.inlineSize}px`)
+      cancelAnimationFrame(frame)
+      if (Math.abs(next - shown) < 2 && fills === filled && to === wrapSide) return
+      frame = requestAnimationFrame(() => {
+        shown = next
+        filled = fills
+        if (side) {
+          if (to !== wrapSide) side.style.cssText = sideCarrierStyle({ ...box, wrapSide: to })
+          wrapSide = to
+          side.style[to === 'right' ? 'marginLeft' : 'marginRight'] = `${next}px`
+          if (fills) dom.dataset.fills = lineAbove ? 'below' : 'top'
+          else delete dom.dataset.fills
+        } else {
+          fittedHeight = next
+          measuredHeights[0] = knownBoxes![0].heightPx ?? next
+          refreshBand()
+        }
+        document.dispatchEvent(new CustomEvent(MATH_WRAP_CHANGED_EVENT, { detail: dom }))
+      })
+    })
+    watch.observe(dom)
+    watch.observe(boxEls[0])
+    return () => {
+      watch.disconnect()
+      cancelAnimationFrame(frame)
     }
   }
   const measureBox = (index: number) => {
@@ -7240,6 +7328,7 @@ function mountTextboxEditors(
       if (el) {
         el.setAttribute('style', boxStyle(box, el))
         el.classList.toggle('doc-textbox-filled', textboxIsFilled(box))
+        el.classList.toggle('doc-textbox-fits', boxFitsText(box))
         for (const vert of TEXTBOX_VERTS)
           el.classList.toggle(`doc-textbox-${vert.toLowerCase()}`, box.vert === vert)
         el.classList.toggle('doc-textbox-vert', !!box.vert)
@@ -7247,8 +7336,9 @@ function mountTextboxEditors(
       // corner resize only rewrites the attrs; without refreshing the minimum
       // the next autofit would shrink the box back below the resized height
       minHeights[i] = box.minHeightPx ?? box.heightPx
-      measuredHeights[i] = box.heightPx
+      measuredHeights[i] = box.heightPx ?? fittedHeight
     })
+    if (followed(boxes[0])) unwatch ??= watchFittedBox()
     // rotation lives on the chrome rotator in the editor: a commit (grip drag,
     // ribbon 90° command, undo) retargets it and the frame-with-rotation flag.
     // The rotator is a direct wrapper child — unless a side-wrap carrier sits
@@ -7285,6 +7375,7 @@ function mountTextboxEditors(
       trackTextboxEditor({ editor: sub, commit, setEditing: (editing) => setEditing(editing) }),
     )
   const cleanup = () => {
+    unwatch?.()
     window.removeEventListener('ai-docs-commit-tables', commit)
     for (const drop of untrack) drop()
     for (const frame of resizeFrames) {
@@ -9813,6 +9904,7 @@ export const textboxSubExtensions: AnyExtension[] = textboxSubDeclared.map(
 export const textboxEditorExtensions = [
   ...textboxSubExtensions,
   SpellMarksExtension.configure({ box: true }),
+  LineEndSpaceExtension,
 ]
 
 // ---- find & replace highlighting ----

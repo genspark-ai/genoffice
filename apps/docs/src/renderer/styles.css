@@ -9248,6 +9248,49 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   overflow: hidden;
 }
 
+/* "Resize shape to fit text" without "Wrap text in shape": as wide as the longest
+   line, up to the column. A line broken by hand takes the whole column (Word) */
+.doc-protected .doc-textbox.doc-textbox-fits {
+  width: max-content;
+  max-width: 100%;
+}
+
+.doc-protected .doc-textbox.doc-textbox-fits:has(br:not(.ProseMirror-trailingBreak)) {
+  width: 9999px;
+}
+
+/* an indented paragraph leaves it less (--col-w is without the indent already) */
+.doc-protected.doc-protected-textboxes:has(.doc-textbox-fits) {
+  max-width: var(--col-w, calc(100% - var(--doc-box-indent, 0px)));
+}
+
+/* it leaves no room beside it: what follows starts below, and so does the line of its
+   own paragraph unless that fits above (Word). A list number alone would fit beside it */
+.doc-protected-wrapside[data-fills] {
+  display: flow-root;
+}
+
+.doc-protected-wrapside[data-fills]:not(:has(> .doc-textbox-stray))::after {
+  content: '\a0';
+  display: block;
+}
+
+.doc-protected-wrapside[data-fills='top'] > .doc-textbox-stray {
+  clear: both;
+}
+
+/* the spaces that end its lines take no width (Word), until the caret stands behind them */
+.doc-textbox-fits .doc-line-end-space {
+  display: inline-block;
+  width: 0;
+  white-space: pre;
+}
+
+.doc-textbox-fits .ProseMirror-focused .doc-caret-space {
+  display: inline;
+  white-space: inherit;
+}
+
 .doc-protected-textboxes:not(.doc-content-editing) .doc-textbox,
 .doc-protected[data-doc-protected='table']:not(.doc-content-editing) td {
   cursor: text;
