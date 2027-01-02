@@ -2,7 +2,7 @@ import type { Block } from '@genoffice/docx-engine'
 import { Extension } from '@tiptap/core'
 import { Fragment, Mark, type Node as ProseMirrorNode, type Schema } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { Step, StepMap, StepResult, type Mappable } from '@tiptap/pm/transform'
+import { Step, StepMap, StepResult, type Mappable, type Transform } from '@tiptap/pm/transform'
 import { HEADING_COLLAPSE_KEEP } from './heading-collapse'
 import { PERM_REGIONS_LOAD } from './perm-regions'
 import { TRACK_IGNORE } from './revisions'
@@ -203,8 +203,23 @@ function piecesOf(content: Fragment): Piece[] {
   return out
 }
 
+/** what the save settles for a note mark: a copied one gets a note of its own there */
+const NOTE_MARK_ATTRS = ['id', 'num']
+
+/** Gives the note marks of `tr` the note the saved file holds for each, mark by mark. */
+export function adoptSavedNotes(tr: Transform, savedDoc: ProseMirrorNode): void {
+  savedDoc.descendants((saved, pos) => {
+    if (saved.type.name !== 'docNoteRef') return
+    for (const key of NOTE_MARK_ATTRS) {
+      if (tr.doc.nodeAt(pos)?.attrs[key] !== saved.attrs[key])
+        tr.setNodeAttribute(pos, key, saved.attrs[key])
+    }
+  })
+}
+
 /**
- * Whether the saved content is the live content with nothing but `rawRPr` changed: a run
+ * Whether the saved content is the live content with nothing but `rawRPr` and the notes
+ * of its marks (see `adoptSavedNotes`) changed: a run
  * written for the first time, or written with other formatting, reads back with the
  * properties the file now holds for it. The live marks are the ones the undo history
  * names (taking a mark back off needs it attribute for attribute), and a save from them
@@ -223,7 +238,9 @@ function differsInFilePropsOnly(live: Fragment, saved: Fragment): boolean {
     if (x.node.type !== y.node.type) return false
     const keys = new Set([...Object.keys(x.node.attrs), ...Object.keys(y.node.attrs)])
     for (const key of keys) {
-      if (key !== 'rawRPr' && !attrsEqual(x.node.attrs[key], y.node.attrs[key])) return false
+      if (key === 'rawRPr') continue
+      if (x.node.type.name === 'docNoteRef' && NOTE_MARK_ATTRS.includes(key)) continue
+      if (!attrsEqual(x.node.attrs[key], y.node.attrs[key])) return false
     }
     if (!differsInFilePropsOnly(x.node.content, y.node.content)) return false
   }

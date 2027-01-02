@@ -79,10 +79,10 @@ async function revisions(path: string) {
   return result.json().detail.revisions as Array<{ id: string; type: string; author: string }>
 }
 
-async function apply(source: string, out: string, op: Record<string, unknown>) {
+async function apply(source: string, out: string, op: Record<string, unknown>, ...flags: string[]) {
   const ops = join(tempDir(), 'ops.json')
   writeFileSync(ops, JSON.stringify([op]))
-  return run(['docs', 'apply', source, '--ops', ops, '--out', out, '--json'])
+  return run(['docs', 'apply', source, '--ops', ops, '--out', out, '--json', ...flags])
 }
 
 describe('tracked inline atoms through the real Docs CLI', () => {
@@ -135,5 +135,41 @@ describe('tracked inline atoms through the real Docs CLI', () => {
     expect(xml).toContain('footnoteReference')
     expect(xml.match(/<w:ins\b/g)).toHaveLength(1)
     expect(xml).toMatch(/<w:ins\b[^>]*w:author="B"/)
+  })
+})
+
+describe('a paragraph with notes moved under Track Changes', () => {
+  it.each(['accept', 'reject'] as const)('%s leaves each mark a note of its own', async (mode) => {
+    const dir = tempDir()
+    const [moved, resolved] = ['moved.docx', 'resolved.docx'].map((name) => join(dir, name))
+    const endRef = ref.replace('footnote', 'endnote')
+    const source = await fixture(
+      dir,
+      `<w:p><w:r><w:t>Moved.</w:t></w:r>${ref}${endRef}</w:p><w:p><w:r><w:t>Stays.</w:t></w:r></w:p>`,
+    )
+    const idsIn = async (path: string) => {
+      const zip = await JSZip.loadAsync(readFileSync(path))
+      const xml = await zip.file('word/document.xml')!.async('string')
+      const read = async (kind: string) => {
+        const notes = await zip.file(`word/${kind}s.xml`)!.async('string')
+        const ids = [...xml.matchAll(new RegExp(`<w:${kind}Reference w:id="(\\d+)"`, 'g'))]
+        for (const [, id] of ids) {
+          const note = notes.split(`<w:${kind} w:id="${id}">`)[1]?.split(`</w:${kind}>`)[0]
+          expect(note).toContain('Public synthetic note.')
+        }
+        return ids.map((m) => m[1])
+      }
+      return { footnotes: await read('footnote'), endnotes: await read('endnote') }
+    }
+
+    const move = { op: 'moveBlocks', blockIndexes: [0], afterBlockIndex: 1 }
+    const result = await apply(source, moved, move, '--track')
+    expect(result.code, result.stderr || result.stdout).toBe(0)
+    expect(await idsIn(moved)).toEqual({ footnotes: ['1', '2'], endnotes: ['1', '2'] })
+
+    const settled = await apply(moved, resolved, { op: `${mode}_changes`, all: true })
+    expect(settled.code, settled.stderr || settled.stdout).toBe(0)
+    const left = mode === 'accept' ? ['2'] : ['1']
+    expect(await idsIn(resolved)).toEqual({ footnotes: left, endnotes: left })
   })
 })

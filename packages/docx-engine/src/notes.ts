@@ -440,6 +440,65 @@ export function buildNotesXml(
   )
 }
 
+/**
+ * Word opens no file in which two marks share one note, and a mark comes to stand twice
+ * where its paragraph is copied, or moved under Track Changes. Each mark beyond those the
+ * document had gets a copy of the note, as Word gives it one; the marks of untouched
+ * blocks keep theirs. Rewrites `parts` (the body, block by block) and returns the notes
+ * part with the copies, or null when none is due.
+ */
+export function splitSharedNotes(
+  kind: NoteKind,
+  parts: string[],
+  documentXml: string,
+  notesXml: string,
+): string | null {
+  const markRe = new RegExp(`(<w:${kind}Reference\\b[^>]*?\\sw:id=")([^"]+)`, 'g')
+  const countMarks = (xml: string): Map<string, number> => {
+    const counts = new Map<string, number>()
+    for (const [, , id] of xml.matchAll(markRe)) counts.set(id, (counts.get(id) ?? 0) + 1)
+    return counts
+  }
+  const had = countMarks(documentXml)
+  const now = countMarks(parts.join(''))
+  // the notes with too many marks, and how many of those may still keep theirs
+  const keep = new Map<string, number>()
+  for (const [id, count] of now) {
+    const allowed = Math.max(1, had.get(id) ?? 0)
+    if (count > allowed) keep.set(id, allowed)
+  }
+  const end = notesXml.lastIndexOf(`</${ROOT[kind]}>`)
+  if (keep.size === 0 || end < 0) return null
+
+  const notes = new Map(noteEntriesOf(notesXml, kind).map((e) => [e.id, e.xml]))
+  // the separators have ids too
+  const entryIds = notesXml.matchAll(new RegExp(`<${ENTRY[kind]}\\s[^>]*?\\bw:id="(\\d+)`, 'g'))
+  let lastId = 0
+  for (const id of [...now.keys(), ...Array.from(entryIds, (m) => m[1])])
+    lastId = Math.max(lastId, Number(id) || 0)
+  let copies = ''
+  const split = (part: string): string =>
+    part.replace(markRe, (mark, head: string, id: string) => {
+      const note = notes.get(id)
+      const left = keep.get(id)
+      if (left === undefined || !note) return mark
+      keep.set(id, left - 1)
+      if (left > 0) return mark
+      copies += note
+        .replace(/(\sw:id=["'])[^"']+/, `$1${++lastId}`)
+        // a paragraph id names one paragraph of the part
+        .replace(/\sw14:(?:paraId|textId)="[^"]*"/g, '')
+      return head + lastId
+    })
+  const marked = [...parts.keys()].filter((i) =>
+    [...countMarks(parts[i]).keys()].some((id) => keep.has(id)),
+  )
+  const untouched = new Set(marked.filter((i) => documentXml.includes(parts[i])))
+  for (const i of untouched) parts[i] = split(parts[i])
+  for (const i of marked) if (!untouched.has(i)) parts[i] = split(parts[i])
+  return notesXml.slice(0, end) + copies + notesXml.slice(end)
+}
+
 /** next free numeric note id (separator ids -1/0 and existing notes considered) */
 export function nextNoteId(notes: NoteInfo[]): string {
   let max = 0

@@ -9,7 +9,7 @@ import {
   type SaveBlock,
 } from '../src/index'
 import { buildDocx } from './helpers/build-docx'
-import { parseNoteSeparator, parseNotesXml } from '../src/notes'
+import { parseNoteSeparator, parseNotesXml, splitSharedNotes } from '../src/notes'
 import { standaloneNoteParagraphReader } from '../src/parse'
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
@@ -288,6 +288,110 @@ describe('footnotes / endnotes', () => {
         rawRPr: '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>',
       },
     ])
+  })
+})
+
+describe('a note whose mark stands twice', () => {
+  const WORD_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const mark = (id: number, kind = 'footnote') => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`
+  const para = (text: string, marks = '') => `<w:p><w:r><w:t>${text}</w:t></w:r>${marks}</w:p>`
+  const entry = (id: number, text: string, kind = 'footnote') =>
+    `<w:${kind} w:id="${id}"><w:p><w:r><w:${kind}Ref/></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>${text}</w:t></w:r></w:p></w:${kind}>`
+
+  async function open(bodyXml: string, kind: 'footnote' | 'endnote' = 'footnote') {
+    const type = `officeDocument/2006/relationships/${kind}s`
+    const bytes = await buildDocx({
+      bodyXml,
+      extraRels: `<Relationship Id="rId40" Type="http://schemas.openxmlformats.org/${type}" Target="${kind}s.xml"/>`,
+      extraParts: [
+        {
+          path: `word/${kind}s.xml`,
+          xml: `${XML_DECL}<w:${kind}s ${WORD_NS}>${entry(2, 'first', kind)}${entry(5, 'second', kind)}</w:${kind}s>`,
+          contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}s+xml`,
+        },
+      ],
+    })
+    return parseDocx(bytes)
+  }
+
+  async function saved(bytes: Uint8Array, kind = 'footnote') {
+    const zip = await JSZip.loadAsync(bytes)
+    const documentXml = await zip.file('word/document.xml')!.async('string')
+    const notesXml = await zip.file(`word/${kind}s.xml`)!.async('string')
+    const marks = [...documentXml.matchAll(new RegExp(`${kind}Reference [^>]*w:id="(\\d+)"`, 'g'))]
+    return { documentXml, notesXml, ids: marks.map((m) => m[1]) }
+  }
+
+  it.each(['footnote', 'endnote'] as const)('gives a copied %s mark its own note', async (kind) => {
+    const doc = await open(para('A', mark(2, kind) + mark(5, kind)) + para('B'), kind)
+    const copy: SaveBlock = {
+      kind: 'generated',
+      block: { type: 'paragraph', runs: doc.blocks[0].runs ?? [] },
+    }
+    const out = await saveDocx(doc, [copy, ...originalOrder(doc)])
+    const { documentXml, notesXml, ids } = await saved(out, kind)
+    // the untouched paragraph keeps its bytes, so the copy above it is the one that changes
+    expect(ids).toEqual(['6', '7', '2', '5'])
+    expect(documentXml).toContain(para('A', mark(2, kind) + mark(5, kind)))
+    for (const [id, text] of [
+      [2, 'first'],
+      [5, 'second'],
+      [6, 'first'],
+      [7, 'second'],
+    ] as const) {
+      expect(notesXml).toContain(entry(id, text, kind))
+    }
+  })
+
+  it('splits the marks of a paragraph moved under Track Changes', async () => {
+    const doc = await open(para('A', mark(2)) + para('B'))
+    const moved = (kind: 'del' | 'ins'): SaveBlock => ({
+      kind: 'generated',
+      block: { type: 'paragraph', runs: doc.blocks[0].runs ?? [] },
+      revision: { kind, author: 'A', date: '2026-01-01T00:00:00Z' },
+    })
+    const out = await saveDocx(doc, [moved('del'), originalOrder(doc)[1], moved('ins')])
+    const { documentXml, ids } = await saved(out)
+    expect(documentXml).toMatch(/<w:del [\s\S]*w:id="2"[\s\S]*<w:ins [\s\S]*w:id="6"/)
+    expect(ids).toEqual(['2', '6'])
+    expect((await parseDocx(out)).footnotes.map((n) => [n.id, n.text])).toEqual([
+      ['2', 'first'],
+      ['5', 'second'],
+      ['6', 'first'],
+    ])
+  })
+
+  it('copies the note as the save leaves it', async () => {
+    const doc = await open(para('A', mark(2)))
+    const footnotes = doc.footnotes.map((n) => (n.id === '2' ? { ...n, text: 'edited' } : n))
+    const [block] = originalOrder(doc)
+    const { ids, notesXml } = await saved(await saveDocx(doc, [block, block], { footnotes }))
+    expect(ids).toEqual(['2', '6'])
+    expect(parseNotesXml(notesXml, 'footnote').map((n) => [n.id, n.text])).toEqual([
+      ['2', 'edited'],
+      ['5', 'second'],
+      ['6', 'edited'],
+    ])
+  })
+
+  it('takes no id that a separator or a mark without a note has', () => {
+    const separator = '<w:footnote w:type="separator" w:id="8"><w:p/></w:footnote>'
+    const notesXml = `<w:footnotes ${WORD_NS}>${entry(2, 'first')}${separator}</w:footnotes>`
+    const parts = [para('A', mark(2)), para('B', mark(9)), para('A', mark(2))]
+    const out = splitSharedNotes('footnote', parts, parts.slice(0, 2).join(''), notesXml)
+    expect(parts).toEqual([para('A', mark(2)), para('B', mark(9)), para('A', mark(10))])
+    expect(out).toContain(entry(10, 'first'))
+  })
+
+  it('leaves the marks alone that the file already holds twice', async () => {
+    const doc = await open(para('A', mark(2)) + para('B', mark(2)) + para('C'))
+    const added: SaveBlock = {
+      kind: 'generated',
+      block: { type: 'paragraph', runs: [{ text: 'D' }] },
+    }
+    const { ids, notesXml } = await saved(await saveDocx(doc, [...originalOrder(doc), added]))
+    expect(ids).toEqual(['2', '2'])
+    expect(notesXml).toBe((await saved(doc.internal.originalBytes)).notesXml)
   })
 })
 

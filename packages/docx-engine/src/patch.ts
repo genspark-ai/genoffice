@@ -48,6 +48,7 @@ import {
   NOTE_REL_TYPE,
   buildNotesXml,
   rootAttributes,
+  splitSharedNotes,
   type NoteKind,
 } from './notes'
 import {
@@ -2596,6 +2597,17 @@ export async function saveDocx(
     options.titlePg ||
     hfRefTags.length > 0
   if (!closed && lastSectionEdited) parts.push(withSectionEdits(defaultSectPrXml(), -1))
+
+  for (const kind of ['footnote', 'endnote'] as const) {
+    const path = NOTE_PART_PATH[kind]
+    const planned = notesParts.find((part) => part.path === path)
+    const notesXml =
+      planned?.xml ?? options.partXml?.[path] ?? (await zip.file(path)?.async('string'))
+    const xml = notesXml && splitSharedNotes(kind, parts, documentXml, notesXml)
+    if (!xml) continue
+    if (planned) planned.xml = xml
+    else notesParts.push({ path, xml, isNew: false, kind })
+  }
 
   let newDocumentXml =
     documentXml.slice(0, bodyContentStart) +
