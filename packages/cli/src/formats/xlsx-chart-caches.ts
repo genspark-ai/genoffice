@@ -48,7 +48,8 @@ const unescapeXml = (text: string) =>
  *
  * All of a chart is renewed or nothing: a reference that changes its number of points while
  * another keeps its old ones would put values under the wrong labels. So a chart with a reference
- * that cannot be read here (a name, a union, another workbook) keeps its copy.
+ * that cannot be read here (a name, a union, another workbook) keeps its copy. Only the copies
+ * themselves are replaced: a reference can hold more, like the range of a chart's own filter.
  */
 export async function refreshChartCaches(
   chartXml: string,
@@ -56,37 +57,39 @@ export async function refreshChartCaches(
   read: ReadChartRange,
 ): Promise<string> {
   const hiddenPlotted = /<(?:\w+:)?plotVisOnly val="(?:0|false)"/.test(chartXml)
-  const refs = [...chartXml.matchAll(/<((?:\w+:)?)ser>[\s\S]*?<\/\1ser>/g)].flatMap((series) => {
+  // series the chart's own filter leaves out (c15:ser) are not drawn and have no plain reference
+  const everySeries = chartXml.matchAll(/<((?!c15:)(?:\w+:)?)ser>[\s\S]*?<\/\1ser>/g)
+  const refs = [...everySeries].flatMap((series) => {
     // the values say which way a label range of two dimensions runs
     const values = /<(?:\w+:)?(?:val|yVal)>[\s\S]*?<(?:\w+:)?f>([^<]*)</.exec(series[0])?.[1]
     const range = values === undefined ? undefined : rangeOf(values)?.range
     const orientation = range && seriesOrientation(range)
-    const pattern = /<((?:\w+:)?)(num|str|multiLvlStr)Ref>[\s\S]*?<\/\1\2Ref>/g
-    return [...series[0].matchAll(pattern)].map((ref) => {
-      const [xml, ns, kind] = ref as unknown as [string, string, 'num' | 'str' | 'multiLvlStr']
+    return [...series[0].matchAll(REFERENCE)].flatMap((ref) => {
+      const formula = /<(?:\w+:)?f>([^<]*)</.exec(ref[0])?.[1] ?? ''
+      const cache = CACHE.exec(ref[0])
+      // without a copy it is drawn from the cells; with its cells deleted it stays as it was
+      if (!cache || formula.includes('#REF!')) return []
       const parent = /<(?:\w+:)?(\w+)>\s*$/.exec(series[0].slice(0, ref.index))?.[1]
-      const cache = new RegExp(`<${ns}${kind}Cache>[\\s\\S]*?</${ns}${kind}Cache>`).exec(xml)?.[0]
-      const target = rangeOf(new RegExp(`<${ns}f>([^<]*)<`).exec(xml)?.[1] ?? '')
-      return { at: series.index + ref.index, xml, ns, kind, parent, cache, target, orientation }
+      const at = series.index + ref.index
+      return { at, xml: ref[0], cache, parent, target: rangeOf(formula), orientation }
     })
   })
   const reached = refs.some(
-    ({ cache, target }) => cache && target && reaches(touched.get(target.sheetName), target.range),
+    ({ target }) => target && reaches(touched.get(target.sheetName), target.range),
   )
   if (!reached) return chartXml
   let out = ''
   let from = 0
-  for (const { at, xml, ns, kind, parent, cache, target, orientation } of refs) {
-    // without a copy of its own it is drawn from the cells
-    if (!cache) continue
+  for (const { at, xml, cache, parent, target, orientation } of refs) {
     const grid = target && (await read(target.sheetName, target.range))
     if (!grid) return chartXml
+    const [whole, open, kind, old, close] = cache as unknown as string[]
+    const ns = /<((?:\w+:)?)(?:ptCount|lvl|formatCode)\b/.exec(old)?.[1] ?? ''
     // a series keeps its name when the row or column of the headers is hidden
     const shown =
       hiddenPlotted || parent === 'tx'
         ? grid.rows.map((row) => [...row])
         : visible(grid, target.range)
-    const formula = new RegExp(`<${ns}f>[^<]*</${ns}f>`).exec(xml)![0]
     const points = (texts: readonly (string | undefined)[], formats = '') =>
       texts
         .map((text, index) => {
@@ -97,36 +100,43 @@ export async function refreshChartCaches(
         })
         .join('')
     const count = (length: number) => `<${ns}ptCount val="${length}"/>`
-    const reference = (to: typeof kind, data: string) =>
-      `<${ns}${to}Ref>${formula}<${ns}${to}Cache>${data}</${ns}${to}Cache></${ns}${to}Ref>`
+    const cached = Number(/ptCount val="(\d+)"/.exec(old)?.[1] ?? 0)
     const labels = shown.map((row) => row.map((cell) => cell?.text))
+    const across = labels[0]?.length ?? 0
     // labels that were numbers (years) and now hold text become a text reference, as in Excel
     const worded =
+      kind === 'num' &&
       (parent === 'cat' || parent === 'xVal') &&
-      shown.flat().some((cell) => typeof cell?.value === 'string')
-    let next: string
+      shown.flat().some((cell) => typeof cell?.value === 'string' && !ERRORS.has(cell.value))
+    let data: string
     if (kind === 'multiLvlStr') {
-      const byRow = orientation === 'row'
+      // a series of one value does not say which way its labels run; their old number does
+      const byRow = orientation
+        ? orientation === 'row'
+        : cached === across && cached !== labels.length
       // one level for each row or column of labels, the one next to the values first
-      const levels = (byRow ? labels : (labels[0] ?? []).map((_, c) => labels.map((row) => row[c])))
-        .reverse()
-        .map((level) => `<${ns}lvl>${points(level)}</${ns}lvl>`)
-      const length = byRow ? (labels[0]?.length ?? 0) : labels.length
-      next = reference(kind, count(length) + levels.join(''))
+      const levels = byRow ? labels : (labels[0] ?? []).map((_, c) => labels.map((row) => row[c]))
+      const lvl = (level: (string | undefined)[]) => `<${ns}lvl>${points(level)}</${ns}lvl>`
+      data = count(byRow ? across : labels.length) + [...levels].reverse().map(lvl).join('')
     } else if (kind === 'num' && !worded) {
-      const format = new RegExp(`<${ns}formatCode>[^<]*</${ns}formatCode>`).exec(cache)?.[0] ?? ''
+      const format = new RegExp(`<${ns}formatCode>[^<]*</${ns}formatCode>`).exec(old)?.[0] ?? ''
       const numbers = shown.flat().map((cell) => cell && plotted(cell.value))
-      next = reference(kind, format + count(numbers.length) + points(numbers, cache))
+      data = format + count(numbers.length) + points(numbers, old)
     } else {
-      const cached = Number(/ptCount val="(\d+)"/.exec(cache)?.[1] ?? 0)
       const texts = chartCategoryVector(labels, cached, orientation) as (string | undefined)[]
-      next = reference('str', count(texts.length) + points(texts))
+      data = count(texts.length) + points(texts)
     }
+    let next = xml.replace(whole!, () => open + data + close)
+    if (worded) next = next.replace(/(<\/?(?:\w+:)?)num(Ref|Cache)>/g, '$1str$2>')
     out += chartXml.slice(from, at) + next
     from = at + xml.length
   }
   return out + chartXml.slice(from)
 }
+
+/** A reference into cells, with the copy of their data in it; the last is data labels from cells. */
+const REFERENCE = /<((?:\w+:)?)(numRef|strRef|multiLvlStrRef|datalabelsRange)>[\s\S]*?<\/\1\2>/g
+const CACHE = /(<(?:\w+:)?(num|str|multiLvlStr|dlblRange)Cache>)([\s\S]*?)(<\/(?:\w+:)?\2Cache>)/
 
 function rangeOf(ref: string): { sheetName: string; range: RangeBounds } | undefined {
   const split = splitSheetRef(unescapeXml(ref))

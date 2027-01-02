@@ -121,6 +121,35 @@ describe('refreshChartCaches', () => {
     )
   })
 
+  it("keeps a chart's own filter and the numbers of labels with an error among them", async () => {
+    const filter =
+      `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"><c15:fullRef>` +
+      `<c15:sqref>S!$A$1:$A$9</c15:sqref></c15:fullRef></c:ext></c:extLst>`
+    const x = (points: string) =>
+      `<c:ser><c:xVal><c:numRef>${filter}<c:f>S!$A$1:$A$2</c:f><c:numCache>` +
+      `<c:formatCode>0</c:formatCode><c:ptCount val="2"/>${points}</c:numCache></c:numRef></c:xVal></c:ser>`
+    const cells = { ...grid, rows: [[cell(1000)], [cell('#N/A')]] }
+    const edited = new Map([['S', 'all' as const]])
+    expect(await refreshChartCaches(x(''), edited, async () => cells)).toBe(
+      x(`<c:pt idx="0"><c:v>1000</c:v></c:pt><c:pt idx="1"><c:v>#N/A</c:v></c:pt>`),
+    )
+  })
+
+  it('renews data labels from cells, and the series beside one whose cells are gone', async () => {
+    const names = (points: string) =>
+      `<c:extLst><c:ext><c15:datalabelsRange><c15:f>'My data'!$B$2:$B$5</c15:f><c15:dlblRangeCache>` +
+      `${points}</c15:dlblRangeCache></c15:datalabelsRange></c:ext></c:extLst></c:ser>`
+    const gone = chart(1).replace(/<c:f>[^<]*/, '<c:f>#REF!')
+    const before = chart(1).replace('</c:ser>', names('<c:ptCount val="4"/>')) + gone
+    const after = await refreshChartCaches(before, touched(1), async () => grid)
+    expect(after).toContain(
+      names(
+        `<c:ptCount val="3"/><c:pt idx="0"><c:v>7</c:v></c:pt><c:pt idx="2"><c:v>#N/A</c:v></c:pt>`,
+      ),
+    )
+    expect(after.endsWith(gone)).toBe(true)
+  })
+
   it('renews every level of labels in two columns', async () => {
     const level = (...names: string[]) =>
       `<c:lvl>${names.map((v, i) => (v ? `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>` : '')).join('')}</c:lvl>`
