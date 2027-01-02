@@ -8840,12 +8840,15 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
-  // No close prompt may fall through to "Save" during shutdown
-  markSheetsShuttingDown()
-  stopSheetsSidecar()
-  // release the MCP port synchronously (macOS keeps the process alive after
-  // the last window closes, so window-all-closed is not enough)
-  stopMcpSync()
+  // On macOS this is only the request (⌘Q, the Dock): the windows ask to save
+  // after it and the user may cancel, so spreadsheets ask as well, and what a
+  // save needs keeps running until will-quit.
+  if (process.platform !== 'darwin') {
+    // No close prompt may fall through to "Save" during shutdown
+    markSheetsShuttingDown()
+    stopSheetsSidecar()
+    stopMcpSync()
+  }
   // a quit path that skips the window 'closed' event must not leave a
   // still-armed restore behind: it would count as a crashed attempt at the
   // next launch (review of genoffice#2905). Idempotent with the closed-handler flush.
@@ -8854,6 +8857,12 @@ app.on('before-quit', () => {
 
 // after every window has closed, so the shell window's own 'closed' republish cannot revive the file
 app.on('will-quit', () => {
+  if (process.platform === 'darwin') {
+    stopSheetsSidecar()
+    // release the MCP port synchronously (macOS keeps the process alive after
+    // the last window closes, so window-all-closed is not enough)
+    stopMcpSync()
+  }
   fileIndexer?.stop()
   fileIndexStore?.close()
   stopAuthWatch?.()
