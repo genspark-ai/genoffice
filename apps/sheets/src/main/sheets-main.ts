@@ -6051,9 +6051,9 @@ export function startSheetsStandalone(): void {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
-  app.on('before-quit', () => {
-    stopSheetsSidecar()
-  })
+  // on macOS the save prompts follow before-quit, and saving needs the engine
+  if (process.platform === 'darwin') app.on('will-quit', stopSheetsSidecar)
+  else app.on('before-quit', stopSheetsSidecar)
   app.on('activate', () => {
     if (!mainWindow) void createSheetsWindow()
   })
