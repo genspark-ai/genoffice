@@ -81,6 +81,10 @@ describe('an insert into a sheet with ranges down to its end', () => {
     expect(shiftChartReferences('<c:f>Data!$B$2:$B$1048576</c:f>', 'Data', INSERT_ROW)).toBe(
       '<c:f>Data!$B$3:$B$1048576</c:f>',
     )
+    // data labels from cells
+    expect(shiftChartReferences('<c15:f>Data!$B$2:$B$5</c15:f>', 'Data', INSERT_ROW)).toBe(
+      '<c15:f>Data!$B$3:$B$6</c15:f>',
+    )
     const mark = (kind: string, row: number): string =>
       `<xdr:${kind}><xdr:col>1</xdr:col><xdr:row>${row}</xdr:row></xdr:${kind}>`
     expect(shiftDrawingAnchors(mark('from', 1_048_570) + mark('to', 1_048_575), INSERT_ROW)).toBe(

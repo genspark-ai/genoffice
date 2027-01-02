@@ -70,6 +70,16 @@ describe.skipIf(!xlsxSidecarPath())('charts of an edited workbook', () => {
     expect(await charted(plain, 'A1:B5', [], [hide, set('B2', 50)])).toEqual(shown)
   })
 
+  it('follow a range with rows kept free for later', async () => {
+    const rows = [
+      ['Name', 'Cost'],
+      ['A', 1],
+    ]
+    expect((await charted(rows, 'A1:B9', [], [set('A3', 'B'), set('B3', 7)])).values).toEqual([
+      ['1', '7'],
+    ])
+  })
+
   it('count the empty text of a formula as 0', async () => {
     const rows = [
       ['Name', 'Cost', 'Base'],

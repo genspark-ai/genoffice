@@ -1536,7 +1536,14 @@ async function refreshCharts(path: string, touched: TouchedCells): Promise<void>
         }
       }
       const pending: { row: number; column: number }[] = []
-      for (const band of recalcBands(range, RANGE_CELL_CAP)) {
+      // a chart often refers to rows kept free for later, past the last one in use: the engine
+      // refuses to read there, and they are blank
+      const used = {
+        ...range,
+        endRow: Math.min(range.endRow, meta.rowCount - 1),
+        endColumn: Math.min(range.endColumn, meta.columnCount - 1),
+      }
+      for (const band of recalcBands(used, RANGE_CELL_CAP)) {
         const r = await readRangeIndexed(client, wb.sessionId, meta.id, band)
         const rowStyles = new Map((r.rows ?? []).map((row) => [row.row, row.styleIndex]))
         for (const row of r.rows ?? []) if (row.hidden) hiddenRows.add(row.row)

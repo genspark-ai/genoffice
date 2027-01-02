@@ -1,6 +1,7 @@
 import { parseRange, type RangeBounds } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { escapeXmlText } from '@genoffice/xlsx-gateway/gateway/xlsx-chart'
+import { decodeXmlText } from '@genoffice/xlsx-gateway/gateway/xlsx-escapes'
 import {
   chartCategoryVector,
   seriesOrientation,
@@ -31,14 +32,6 @@ export type ReadChartRange = (
 
 /** A reference longer than this (whole columns, mostly) keeps its cache. */
 const MAX_CELLS = 100_000
-
-const unescapeXml = (text: string) =>
-  text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&')
 
 /**
  * The chart part with its cached data read again from the cells, when one of its references
@@ -71,7 +64,15 @@ export async function refreshChartCaches(
       if (!cache || formula.includes('#REF!')) return []
       const parent = /<(?:\w+:)?(\w+)>\s*$/.exec(series[0].slice(0, ref.index))?.[1]
       const at = series.index + ref.index
-      return { at, xml: ref[0], cache, parent, target: rangeOf(formula), orientation }
+      return {
+        at,
+        xml: ref[0],
+        prefix: series[1],
+        cache,
+        parent,
+        target: rangeOf(formula),
+        orientation,
+      }
     })
   })
   const reached = refs.some(
@@ -80,22 +81,23 @@ export async function refreshChartCaches(
   if (!reached) return chartXml
   let out = ''
   let from = 0
-  for (const { at, xml, cache, parent, target, orientation } of refs) {
+  for (const { at, xml, prefix, cache, parent, target, orientation } of refs) {
     const grid = target && (await read(target.sheetName, target.range))
     if (!grid) return chartXml
     const [whole, open, kind, old, close] = cache as unknown as string[]
-    const ns = /<((?:\w+:)?)(?:ptCount|lvl|formatCode)\b/.exec(old)?.[1] ?? ''
+    // the points of c15 caches are c: elements too; an empty cache has none to tell it by
+    const ns = /<((?:\w+:)?)(?:ptCount|lvl|formatCode)\b/.exec(old)?.[1] ?? prefix
     // a series keeps its name when the row or column of the headers is hidden
     const shown =
       hiddenPlotted || parent === 'tx'
         ? grid.rows.map((row) => [...row])
         : visible(grid, target.range)
-    const points = (texts: readonly (string | undefined)[], formats = '') =>
+    const points = (texts: readonly (string | undefined)[], formats?: Map<string, string>) =>
       texts
         .map((text, index) => {
           // a blank cell has no point: a gap in the chart, not a zero
           if (!text) return ''
-          const own = new RegExp(`pt idx="${index}"( formatCode="[^"]*")`).exec(formats)?.[1] ?? ''
+          const own = formats?.get(`${index}`) ?? ''
           return `<${ns}pt idx="${index}"${own}><${ns}v>${escapeXmlText(text)}</${ns}v></${ns}pt>`
         })
         .join('')
@@ -120,8 +122,10 @@ export async function refreshChartCaches(
       data = count(byRow ? across : labels.length) + [...levels].reverse().map(lvl).join('')
     } else if (kind === 'num' && !worded) {
       const format = new RegExp(`<${ns}formatCode>[^<]*</${ns}formatCode>`).exec(old)?.[0] ?? ''
+      const own = old.matchAll(/pt idx="(\d+)"( formatCode="[^"]*")/g)
+      const formats = new Map([...own].map((point) => [point[1]!, point[2]!]))
       const numbers = shown.flat().map((cell) => cell && plotted(cell.value))
-      data = format + count(numbers.length) + points(numbers, old)
+      data = format + count(numbers.length) + points(numbers, formats)
     } else {
       const texts = chartCategoryVector(labels, cached, orientation) as (string | undefined)[]
       data = count(texts.length) + points(texts)
@@ -134,12 +138,14 @@ export async function refreshChartCaches(
   return out + chartXml.slice(from)
 }
 
-/** A reference into cells, with the copy of their data in it; the last is data labels from cells. */
-const REFERENCE = /<((?:\w+:)?)(numRef|strRef|multiLvlStrRef|datalabelsRange)>[\s\S]*?<\/\1\2>/g
-const CACHE = /(<(?:\w+:)?(num|str|multiLvlStr|dlblRange)Cache>)([\s\S]*?)(<\/(?:\w+:)?\2Cache>)/
+/** A reference into cells with the copy of their data in it; the c15 ones are data labels from cells. */
+const REFERENCE =
+  /<((?:\w+:)?)(numRef|strRef|multiLvlStrRef|datalabelsRange|dlblFTEntry)>[\s\S]*?<\/\1\2>/g
+const CACHE =
+  /(<(?:\w+:)?(num|str|multiLvlStr|dlblRange|dlblFieldTable)Cache>)([\s\S]*?)(<\/(?:\w+:)?\2Cache>)/
 
 function rangeOf(ref: string): { sheetName: string; range: RangeBounds } | undefined {
-  const split = splitSheetRef(unescapeXml(ref))
+  const split = splitSheetRef(decodeXmlText(ref))
   if (!split) return undefined
   try {
     const range = parseRange(split.range)
