@@ -203,8 +203,9 @@ import {
   IDENTITY_CTM,
   LINE_PRSTS,
   LINE_PRSTS_RE,
-  DEFAULT_WRAP_DIST_EMU,
   MIN_WRAP_SLIVER_EMU,
+  placeWrappedBox,
+  textColumnEmu,
   colorNodeHex,
   solidFillAlpha,
   composeGroupCtm,
@@ -2192,18 +2193,15 @@ async function buildBlockOf(
       const stray =
         strayText !== '' || inlineRunPics ? strayParaRuns(detect, ctx, inlineRunPics) : drawnBlanks
       const meta = imageMeta(detect, ctx)
+      // only a picture reads a centered side wrap as a band: a box keeps the wrap its anchor names
+      if (meta.imageWrap === 'topBottom' && textboxes.length === 1 && textboxes[0].wrapSides)
+        meta.imageWrap = anchorWrapOf(detect.replace('<wp:align>center</wp:align>', ''))
       // Word sizes the anchor paragraph's own line by its paragraph mark, so an
       // empty spacer paragraph (w:sz 2-6 carrying only a divider rule) keeps
-      // its 1-3pt line instead of a default-size strut; a side-wrapped anchor
-      // gets its line from the float path
-      const sideFloat =
-        /-(?:left|right)$/.test(meta.imageWrap ?? '') &&
-        textboxes.length === 1 &&
-        textboxes[0].wrapSide !== undefined
+      // its 1-3pt line instead of a default-size strut; beside a side-wrapped
+      // box it is only carried, for the line a move off the side needs
       const anchorLine =
-        stray?.runs.length || (el.name === 'w:p' && !sideFloat)
-          ? strayAnchorLine(xml, ctx)
-          : undefined
+        stray?.runs.length || el.name === 'w:p' ? strayAnchorLine(xml, ctx) : undefined
       return {
         ...base,
         type: 'passthrough',
@@ -3967,117 +3965,65 @@ function extractTextboxes(
       box.pageRelV = true
       box.pageRelVFrom = meta.relV
     }
-    // wrapSquare box spanning (nearly) the whole column: no text fits in the
-    // leftover sliver, so Word floats the box at its offset (the anchor line
-    // stays under it) and lays text above/below — reserve the band like
-    // wrapTopAndBottom instead of stacking the box into the flow (or, in a
-    // multi-drawing paragraph, overlaying the flow with zero footprint).
-    // A multi-drawing paragraph covers the column with the UNION of its boxes
-    // (half-width sign-off frames side by side): the wrapSquare ones band too.
     // A group wraps as one rectangle, the drawing's extent, whatever room its
-    // shapes leave between them; each shape then bands its own rows.
-    let ownSpansColumn = false
-    let squareSpansColumn = false
-    const sect = opts?.section
-    if (!meta.noWrap && !meta.topBottom && sect && sect.columns <= 1) {
-      const colWEmu = (sect.pageWidth - sect.marginLeft - sect.marginRight) * EMU_PER_TWIP
-      const wEmu = grouped
-        ? meta.extentXEmu
-        : box.widthPx !== undefined
-          ? box.widthPx * EMU_PER_PX
-          : meta.extentXEmu
+    // shapes leave between them; each shape then bands its own rows. A
+    // multi-drawing paragraph covers the column with the UNION of its boxes
+    // (half-width sign-off frames side by side): the wrapSquare ones band too.
+    if (meta.noWrap || multiDrawing || pageVFloat) box.floating = true
+    if (meta.topBottom || !meta.noWrap) {
+      const sect = opts?.section
+      const columnEmu = textColumnEmu(sect)
+      const widthEmu =
+        !grouped && box.widthPx !== undefined ? box.widthPx * EMU_PER_PX : meta.extentXEmu
       const xEmu = grouped
         ? (sideXEmu ?? meta.offsetXEmu ?? (pagePos && !pagePos.outsideColumn ? pagePos.xEmu : 0))
         : (box.offsetXEmu ?? 0)
-      ownSpansColumn =
-        wEmu !== undefined &&
-        wEmu > 0 &&
-        xEmu < MIN_WRAP_SLIVER_EMU &&
-        colWEmu - xEmu - wEmu < MIN_WRAP_SLIVER_EMU
-      squareSpansColumn =
-        ownSpansColumn || (!grouped && multiDrawing && anchorUnionSpansColumn(sect))
+      const alignedXEmu =
+        meta.alignH === 'left'
+          ? 0
+          : meta.alignH === 'right' && columnEmu !== undefined
+            ? columnEmu - (widthEmu ?? 0)
+            : xEmu
+      placeWrappedBox(box, {
+        topBottom: meta.topBottom,
+        columnEmu,
+        xEmu,
+        widthEmu,
+        // wp:extent cy covers the whole drawing: a usable height fallback only
+        // for an ungrouped shape (each group child would claim the group height)
+        heightPx:
+          box.heightPx ??
+          (!grouped && meta.extentYEmu !== undefined
+            ? Math.round(meta.extentYEmu / EMU_PER_PX)
+            : undefined),
+        unionSpans:
+          !meta.topBottom &&
+          !grouped &&
+          multiDrawing &&
+          columnEmu !== undefined &&
+          anchorUnionSpansColumn(sect!),
+        band:
+          meta.relV === 'paragraph' || meta.relV === 'line' || pageVBand
+            ? // a page-relative top counts from the body top (anchor paragraph
+              // assumed there): only a box covering that origin (a band hanging
+              // from the page top) bands exactly; reserving down to a box lower on
+              // the page would blank all the flow above it
+              !pageAbsV || anchorTopBand
+              ? 'below'
+              : 'covering'
+            : undefined,
+        besideXEmu:
+          grouped || meta.relV === 'page' || meta.relV === 'margin' || meta.alignH === 'center'
+            ? undefined
+            : alignedXEmu,
+        distLEmu: meta.distLEmu,
+        distREmu: meta.distREmu,
+        distTEmu: meta.distTEmu,
+        distBEmu: meta.distBEmu,
+      })
     }
-    // wrapTopAndBottom (Word): body text is excluded from the box's whole
-    // vertical band. The box floats at its offset and the anchor paragraph
-    // reserves flow height down to the box bottom (union over its boxes).
-    if (
-      (meta.topBottom || squareSpansColumn) &&
-      (meta.relV === 'paragraph' || meta.relV === 'line' || pageVBand)
-    ) {
-      // wp:extent cy covers the whole drawing: a usable height fallback only
-      // for an ungrouped shape (each group child would claim the group height)
-      const h =
-        box.heightPx ??
-        (!grouped && meta.extentYEmu !== undefined
-          ? Math.round(meta.extentYEmu / EMU_PER_PX)
-          : undefined)
-      if (h !== undefined) {
-        const top = Math.round((box.offsetYEmu ?? 0) / EMU_PER_PX)
-        // a page-relative top counts from the body top (anchor paragraph
-        // assumed there): only a box covering that origin (a band hanging
-        // from the page top) bands exactly; reserving down to a box lower on
-        // the page would blank all the flow above it
-        if (top + h > 0 && (!pageAbsV || top <= 0 || anchorTopBand)) {
-          box.bandTopPx = top
-          box.bandBottomPx = top + h
-          // only a box that spans the column BY ITSELF may overflow the page
-          // bottom (Word keeps it on its anchor's page); a union band (side by
-          // side frames) is pushed whole to the next page like Word
-          if (ownSpansColumn && !meta.topBottom) box.bandOverflow = true
-        }
-      }
-      box.floating = true
-    }
-    if (meta.noWrap || multiDrawing || pageVFloat) box.floating = true
     if (meta.topBottom && box.floating && pageAbsV && box.bandBottomPx === undefined && !grouped)
       box.pageBand = true
-    if (!meta.noWrap && !meta.topBottom) {
-      box.wrapSides = true
-      if (box.floating) {
-        const d = (v: number | undefined, dflt: number) =>
-          Math.round(((v ?? dflt) / EMU_PER_PX) * 10) / 10
-        box.wrapDistPx = {
-          l: d(meta.distLEmu, DEFAULT_WRAP_DIST_EMU),
-          r: d(meta.distREmu, DEFAULT_WRAP_DIST_EMU),
-          t: d(meta.distTEmu, 0),
-          b: d(meta.distBEmu, 0),
-        }
-      }
-    }
-    // in-column wrapSquare box: Word flows the body text beside it (from the
-    // anchor paragraph on) instead of stacking it into the flow — a CSS float
-    // on the side with less room, when the other side keeps a usable column
-    if (
-      box.wrapSides &&
-      !box.floating &&
-      !grouped &&
-      sect &&
-      sect.columns <= 1 &&
-      meta.relV !== 'page' &&
-      meta.relV !== 'margin' &&
-      meta.alignH !== 'center'
-    ) {
-      const colWEmu = (sect.pageWidth - sect.marginLeft - sect.marginRight) * EMU_PER_TWIP
-      const wEmu = box.widthPx !== undefined ? box.widthPx * EMU_PER_PX : meta.extentXEmu
-      if (wEmu !== undefined && wEmu > 0) {
-        const xEmu =
-          meta.alignH === 'right'
-            ? colWEmu - wEmu
-            : meta.alignH === 'left'
-              ? 0
-              : (box.offsetXEmu ?? 0)
-        const distL = meta.distLEmu ?? DEFAULT_WRAP_DIST_EMU
-        const distR = meta.distREmu ?? DEFAULT_WRAP_DIST_EMU
-        const leftGap = xEmu - distL
-        const rightGap = colWEmu - xEmu - wEmu - distR
-        const side = leftGap >= rightGap ? 'right' : 'left'
-        if ((side === 'right' ? leftGap : rightGap) >= MIN_WRAP_SLIVER_EMU) {
-          box.wrapSide = side
-          box.wrapEdgePx = (side === 'right' ? colWEmu - xEmu - wEmu : xEmu) / EMU_PER_PX
-          box.wrapGapPx = (side === 'right' ? distL : distR) / EMU_PER_PX
-        }
-      }
-    }
   }
 
   // union of the paragraph's anchored drawing extents: when the widest

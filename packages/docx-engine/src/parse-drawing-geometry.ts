@@ -488,6 +488,94 @@ export const MIN_WRAP_SLIVER_EMU = 36 * 9525
 /** Word's default distL/distR clearance (0.125 in) */
 export const DEFAULT_WRAP_DIST_EMU = 114300
 
+/** width of the text column of a section that has just one */
+export const textColumnEmu = (sect: SectionSettings | null | undefined): number | undefined =>
+  sect && sect.columns <= 1
+    ? (sect.pageWidth - sect.marginLeft - sect.marginRight) * EMU_PER_TWIP
+    : undefined
+
+/** what, besides the box's own offsets, decides how text makes room for it */
+export interface BoxWrap {
+  /** wrapTopAndBottom; else square, tight or through */
+  topBottom?: boolean
+  /** the text column (EMU); none in a section of several */
+  columnEmu?: number
+  /** left edge and size of the rectangle the text clears */
+  xEmu: number
+  widthEmu?: number
+  heightPx?: number
+  /** the drawings of its paragraph together leave no room beside them */
+  unionSpans?: boolean
+  /** the paragraph can reserve rows for it: wherever it lies below the top, or only when it covers it */
+  band?: 'below' | 'covering'
+  /** left edge as a float beside the text; none where it cannot be one */
+  besideXEmu?: number
+  distLEmu?: number
+  distREmu?: number
+  distTEmu?: number
+  distBEmu?: number
+}
+
+/**
+ * How body text makes room for a wrapped box at its offsets. Opening a file
+ * and moving a box in the editor both go by this, so a moved box is laid out
+ * as the saved file will be.
+ *
+ * - wrapTopAndBottom (Word): text is excluded from the box's whole vertical
+ *   band. The box floats at its offset and the anchor paragraph reserves flow
+ *   height down to the box bottom (union over its boxes).
+ * - a wrapSquare box spanning (nearly) the whole column bands the same way: no
+ *   text fits in the leftover sliver, so Word lays it above/below (the anchor
+ *   line stays under the box).
+ * - an in-column wrapSquare box: text flows beside it, from the anchor
+ *   paragraph on. A CSS float on the side with less room, when the other side
+ *   keeps a usable column.
+ */
+export function placeWrappedBox(box: TextboxDisplay, wrap: BoxWrap): void {
+  const { topBottom, columnEmu, xEmu, widthEmu = 0, heightPx, besideXEmu } = wrap
+  const spans =
+    !topBottom &&
+    columnEmu !== undefined &&
+    widthEmu > 0 &&
+    xEmu < MIN_WRAP_SLIVER_EMU &&
+    columnEmu - xEmu - widthEmu < MIN_WRAP_SLIVER_EMU
+  if ((topBottom || spans || wrap.unionSpans) && wrap.band) {
+    const top = Math.round((box.offsetYEmu ?? 0) / EMU_PER_PX)
+    if (heightPx !== undefined && top + heightPx > 0 && (wrap.band === 'below' || top <= 0)) {
+      box.bandTopPx = top
+      box.bandBottomPx = top + heightPx
+      // only a box that spans the column BY ITSELF may overflow the page
+      // bottom (Word keeps it on its anchor's page); a union band (side by
+      // side frames) is pushed whole to the next page like Word
+      if (spans) box.bandOverflow = true
+    }
+    box.floating = true
+  }
+  if (topBottom) return
+  box.wrapSides = true
+  const distL = wrap.distLEmu ?? DEFAULT_WRAP_DIST_EMU
+  const distR = wrap.distREmu ?? DEFAULT_WRAP_DIST_EMU
+  if (box.floating) {
+    const d = (emu: number) => Math.round((emu / EMU_PER_PX) * 10) / 10
+    box.wrapDistPx = {
+      l: d(distL),
+      r: d(distR),
+      t: d(wrap.distTEmu ?? 0),
+      b: d(wrap.distBEmu ?? 0),
+    }
+    return
+  }
+  if (besideXEmu === undefined || columnEmu === undefined || widthEmu <= 0) return
+  const rightEdge = columnEmu - besideXEmu - widthEmu
+  const leftGap = besideXEmu - distL
+  const rightGap = rightEdge - distR
+  const side = leftGap >= rightGap ? 'right' : 'left'
+  if (Math.max(leftGap, rightGap) < MIN_WRAP_SLIVER_EMU) return
+  box.wrapSide = side
+  box.wrapEdgePx = (side === 'right' ? rightEdge : besideXEmu) / EMU_PER_PX
+  box.wrapGapPx = (side === 'right' ? distL : distR) / EMU_PER_PX
+}
+
 /** anchor position resolved to EMU offsets from the paragraph flow origin
  *  (column left / body top), page coordinates recoverable via the margins */
 export interface ResolvedAnchorPos {

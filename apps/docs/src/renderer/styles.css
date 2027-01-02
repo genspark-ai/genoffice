@@ -8188,6 +8188,11 @@ th[data-rev-fmt] {
 }
 
 .doc-protected:hover > .doc-move-handle,
+.doc-protected:hover .box-rotator > .doc-move-handle,
+:is(.ProseMirror-focused, .chart-data-open)
+  .doc-protected.ProseMirror-selectednode
+  .box-rotator
+  > .doc-move-handle,
 :is(.ProseMirror-focused, .chart-data-open)
   .doc-protected.ProseMirror-selectednode
   > .doc-move-handle {
@@ -8986,6 +8991,12 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   width: 100%;
 }
 
+/* the frames of the paragraphs beside it lie over the box: selected, it can be reached */
+.doc-protected-wrapside.ProseMirror-selectednode > .doc-textbox-side {
+  position: relative;
+  z-index: 1;
+}
+
 /* inline shapes (WordArt) follow their paragraph's justification like Word */
 .doc-protected-textboxes.doc-protected-boxes-center {
   margin-left: auto;
@@ -9242,7 +9253,8 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   cursor: text;
 }
 
-.doc-content-editing > .doc-move-handle {
+.doc-content-editing > .doc-move-handle,
+.doc-content-editing .box-rotator > .doc-move-handle {
   opacity: 0;
   pointer-events: none;
 }

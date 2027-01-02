@@ -74,9 +74,9 @@ describe('anchor line of an empty paragraph holding side-wrapped boxes', () => {
     expect(block.anchorLine?.format?.spaceAfter).toBe(160)
   })
 
-  it('leaves the line of a single CSS-floated box to the float', async () => {
+  it('carries it for a single CSS-floated box too: a move can put the box over the line', async () => {
     const doc = await parseDocx(await buildDocx({ bodyXml: emptyAnchor({ x: 0, cx: 2000000 }) }))
     expect(doc.blocks[0].textboxes![0].wrapSide).toBe('left')
-    expect(doc.blocks[0].anchorLine).toBeUndefined()
+    expect(doc.blocks[0].anchorLine?.format?.spaceAfter).toBe(160)
   })
 })

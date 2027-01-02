@@ -719,6 +719,7 @@ import {
   pageGeometryKey,
   selectedShapeSize,
 } from './editor/shape-size'
+import { setBoxSectionLookup } from './editor/moved-box'
 import { applyTextFx, textFillOf, textFillShownOf, textFxOf } from './editor/text-fx'
 import { eaLayoutOf, fitTextOf, setEaLayout, setFitText, textStretch } from './editor/asian-layout'
 import { syncReflections } from './editor/text-reflection'
@@ -8929,6 +8930,18 @@ export function App() {
       })
     }, 0)
   }, [editor, sections, section, sectionDirty, sectionsDirty, openedParsed])
+
+  // the page setup a dragged box is laid out in
+  useEffect(() => {
+    if (!editor) return
+    const last = Math.max(sections.length - 1, 0)
+    setBoxSectionLookup((topIndex) => {
+      const index = Math.min(sectionIndexAtBlock(editor.state.doc, sections, topIndex), last)
+      const settings = (index === last && section) || sections[index]?.settings || section
+      return settings ?? null
+    })
+    return () => setBoxSectionLookup(null)
+  }, [editor, sections, section])
 
   // section at the cursor: the target the Layout tab acts on
   useEffect(() => {

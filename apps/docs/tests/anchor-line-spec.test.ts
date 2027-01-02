@@ -29,7 +29,7 @@ describe('anchorLineSpec', () => {
 })
 
 describe('floating textbox anchor line', () => {
-  const spec = (anchorLine: Record<string, unknown> | null) =>
+  const spec = (anchorLine: Record<string, unknown> | null, box: object = {}) =>
     DocProtected.config.renderHTML!.call(
       DocProtected as never,
       {
@@ -38,13 +38,18 @@ describe('floating textbox anchor line', () => {
             blockType: 'passthrough',
             docxIndex: 3,
             label: 'Text box',
-            textboxes: [{ paras: [], floating: true, widthPx: 83, heightPx: 62 }],
+            textboxes: [{ paras: [], floating: true, widthPx: 83, heightPx: 62, ...box }],
             anchorLine,
           },
         },
         HTMLAttributes: {},
       } as never,
     ) as unknown as [string, Record<string, string>, ...unknown[]]
+  it('leaves the line of a side-wrapped box to the float', () => {
+    const at = (box: object, line: Record<string, unknown> | null) =>
+      spec(line, { floating: undefined, wrapSide: 'left', wrapEdgePx: 0, ...box })
+    expect(at({}, { styleId: 'Quote', spaceAfter: 200 })).toEqual(at({}, null))
+  })
   const childTags = (out: unknown[]) =>
     out.slice(2).map((c) => (Array.isArray(c) ? [c[0], (c[1] as Record<string, string>).class] : c))
 
