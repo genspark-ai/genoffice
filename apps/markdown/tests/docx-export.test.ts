@@ -333,6 +333,86 @@ describe('docx export', () => {
   })
 })
 
+describe('right-to-left text in docx export', () => {
+  /** the blocks the document wrote, without the section properties */
+  const written = async (md: string) =>
+    (await exportAndParse(md)).blocks.filter((b) => b.runs?.some((r) => r.text))
+  const runsOf = (block?: { runs?: Array<{ text: string; rtl?: boolean }> }) =>
+    (block?.runs ?? []).map((r) => [r.text, r.rtl === true])
+
+  it('each paragraph takes the direction of its first letter', async () => {
+    const blocks = await written(
+      '# التقرير\n\n2026 مرحبا\n\nHello مرحبا\n\n- البند\n- item\n\n- [x] مهمة\n\n```\nمرحبا\n```',
+    )
+    expect(blocks.map((b) => b.format?.bidi === true)).toEqual([
+      true, // heading
+      true, // the digits before the first letter do not decide
+      false,
+      true, // list item
+      false,
+      true, // task item
+      false, // code stays left-to-right
+    ])
+  })
+
+  it('left-to-right phrases stay out of the right-to-left runs, across marks too', async () => {
+    const parsed = await exportAndParse('عن **GenOffice** 2.0, وهو `npm` جاهز.')
+    expect(runsOf(parsed.blocks[0])).toEqual([
+      ['عن ', true],
+      ['GenOffice', false],
+      [' 2.0', false],
+      [', وهو ', true],
+      ['npm', false],
+      [' جاهز.', true],
+    ])
+  })
+
+  it.each([
+    ['برنامج GenOffice (beta) جاهز.', ['GenOffice (beta)']],
+    ['عن GenOffice **(beta [2])**.', ['GenOffice ', '(beta [2])']],
+    ['عن GenOffice (beta نسخة) هنا', ['GenOffice', 'beta']],
+    ['برنامج (beta) جاهز', ['beta']],
+    ['نسخة (beta) GenOffice جاهزة', ['beta', 'GenOffice']],
+    ['عن GenOffice) هنا', ['GenOffice']],
+  ])('brackets stay together in %s', async (md, phrases) => {
+    const parsed = await exportAndParse(md)
+    const ltr = runsOf(parsed.blocks[0]).filter(([, rtl]) => !rtl)
+    expect(ltr.map(([text]) => text)).toEqual(phrases)
+  })
+
+  it('an item or a footnote takes the direction of its text, and a number that of its list', async () => {
+    const blocks = await written('- البند\n- 2026\n\n1. item\n2. 2026\n\nنص[^1]\n\n[^1]: حاشية')
+    expect(blocks.map((b) => b.format?.bidi === true)).toEqual([
+      ...[true, true],
+      ...[false, false],
+      ...[true, true],
+    ])
+  })
+
+  it('a left-to-right document is mapped as before', async () => {
+    const editor = createEditor('# Title\n\nHello مرحبا.\n\n- item\n\n> quote')
+    const mapping = await mapDocToSaveBlocks(editor.getJSON(), noImages)
+    expect(JSON.stringify(mapping.blocks)).not.toMatch(/bidi|rtl/)
+  })
+
+  it('the bar of a right-to-left quote is on the right', async () => {
+    const blocks = await written('> اقتباس\n\n> quote')
+    expect(blocks.map((b) => b.format?.borders)).toEqual(['r', 'l'])
+  })
+
+  it('a right-to-left table runs from the right and keeps its column alignment', async () => {
+    const parsed = await exportAndParse(
+      '| الاسم | القيمة |\n| :--- | ---: |\n| أحمد | 10 |\n\n| Name | الاسم |\n| --- | --- |\n| a | b |',
+    )
+    const [rtl, ltr] = parsed.blocks.filter((b) => b.type === 'table').map((b) => b.table)
+    expect(rtl?.bidiVisual).toBe(true)
+    // the number has no letters and follows its table
+    expect(rtl?.rows[1]?.map((c) => c.richParas?.[0]?.bidi === true)).toEqual([true, true])
+    expect(rtl?.rows[0]?.map((c) => c.richParas?.[0]?.align)).toEqual(['left', 'right'])
+    expect(ltr?.bidiVisual).toBeUndefined()
+  })
+})
+
 describe('legacy HTML content degrades to plain runs in docx export', () => {
   it('legacy styled HTML keeps its text without the styling', async () => {
     const parsed = await exportAndParse(

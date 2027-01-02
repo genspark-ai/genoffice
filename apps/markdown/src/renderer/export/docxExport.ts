@@ -167,6 +167,87 @@ function plainText(node: JSONContent): string {
   return (node.content ?? []).map(plainText).join('')
 }
 
+// ── right-to-left text ──
+
+const RTL_LETTER =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}]/u
+
+/** The first letter decides, as it does for a paragraph without a direction in Docs */
+function startsRtl(node: JSONContent, withoutLetters = false): boolean {
+  const letter = /\p{L}/u.exec(plainText(node))?.[0]
+  return letter === undefined ? withoutLetters : RTL_LETTER.test(letter)
+}
+
+const OPENER: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
+
+/** Closing bracket to its opening one, and the opening ones of pairs with right-to-left letters */
+function bracketPairs(text: string): { opener: Map<number, number>; rtl: Set<number> } {
+  const opener = new Map<number, number>()
+  const rtl = new Set<number>()
+  let open: Array<{ char: string; index: number; rtl: boolean }> = []
+  for (const { 0: char, index } of text.matchAll(/[\p{L}()[\]{}]/gu)) {
+    if (RTL_LETTER.test(char)) open.forEach((bracket) => (bracket.rtl = true))
+    else if ('([{'.includes(char)) open.push({ char, index, rtl: false })
+    else if (char in OPENER) {
+      const at = open.map((bracket) => bracket.char).lastIndexOf(OPENER[char])
+      if (at < 0) continue
+      opener.set(index, open[at].index)
+      if (open[at].rtl) rtl.add(open[at].index)
+      open = open.slice(0, at)
+    }
+  }
+  return { opener, rtl }
+}
+
+/**
+ * Start and end of each left-to-right phrase: its first letter to its last letter, digit
+ * or the bracket that closes one inside it. Other pairs of brackets end it.
+ */
+function ltrPhrases(text: string): Array<[number, number]> {
+  const pairs = bracketPairs(text)
+  const phrases: Array<[number, number]> = []
+  let open: [number, number] | null = null
+  for (const { 0: char, index } of text.matchAll(/[\p{L}\p{Nd}()[\]{}]/gu)) {
+    const end = index + char.length
+    if (RTL_LETTER.test(char) || pairs.rtl.has(index)) open = null
+    else if (/[\p{L}\p{Nd}]/u.test(char)) {
+      if (open) open[1] = end
+      else if (/\p{L}/u.test(char)) phrases.push((open = [index, end]))
+    } else if (open && pairs.opener.has(index)) {
+      if (pairs.opener.get(index)! >= open[0]) open[1] = end
+      else open = null
+    }
+  }
+  return phrases
+}
+
+/**
+ * Word lays out a run without w:rtl as left-to-right even in a w:bidi paragraph, which
+ * moves its punctuation to the wrong side: mark everything but the left-to-right phrases.
+ */
+function rtlRuns(runs: Run[]): Run[] {
+  const phrases = ltrPhrases(runs.map((run) => run.text).join(''))
+  let start = 0
+  return runs.flatMap((run) => {
+    const from = start
+    const to = (start += run.text.length)
+    if (!run.text || run.math || run.font === CODE_FONT) return [run]
+    const pieces: Run[] = []
+    const push = (a: number, b: number, rtl: boolean) => {
+      if (a < b)
+        pieces.push({ ...run, text: run.text.slice(a - from, b - from), ...(rtl && { rtl }) })
+    }
+    let at = from
+    for (const [a, b] of phrases) {
+      if (b <= from || a >= to) continue
+      push(at, a, true)
+      push(Math.max(a, from), (at = Math.min(b, to)), false)
+    }
+    push(at, to, true)
+    return pieces
+  })
+}
+
 // ── mapping walker ──
 
 interface WalkContext {
@@ -188,6 +269,20 @@ function pushParagraph(ctx: WalkContext, block: GeneratedBlock): void {
   ctx.blocks.push({ kind: 'generated', block })
 }
 
+/** A paragraph of the document's own text, in the direction `source` is written in */
+function pushText(
+  ctx: WalkContext,
+  source: JSONContent,
+  block: GeneratedBlock,
+  withoutLetters = false,
+): void {
+  if (!startsRtl(source, withoutLetters)) return pushParagraph(ctx, block)
+  const format: ParaFormat = { ...block.format, bidi: true }
+  // the bar of a quote stands where its lines start
+  if (format.borders === 'l') format.borders = 'r'
+  pushParagraph(ctx, { ...block, runs: rtlRuns(block.runs ?? []), format })
+}
+
 function walkList(
   ctx: WalkContext,
   node: JSONContent,
@@ -196,6 +291,8 @@ function walkList(
   numId: string,
   base?: ParaFormat,
 ): void {
+  // an item of numbers lines up with the rest of its list
+  const rtl = startsRtl(node)
   for (const item of node.content ?? []) {
     if (item.type !== 'listItem' && item.type !== 'taskItem') continue
     let firstPara = true
@@ -210,19 +307,12 @@ function walkList(
           runs.unshift({ text: item.attrs?.checked ? '☑ ' : '☐ ' })
         }
         if (firstPara && item.type !== 'taskItem') {
-          pushParagraph(ctx, {
-            type: 'listItem',
-            list: { kind, numId, ilvl: Math.min(ilvl, MAX_LIST_LEVEL) },
-            runs,
-            format: base,
-          })
+          const list = { kind, numId, ilvl: Math.min(ilvl, MAX_LIST_LEVEL) }
+          pushText(ctx, child, { type: 'listItem', list, runs, format: base }, rtl)
         } else {
           // task items and continuation paragraphs indent under the marker
-          pushParagraph(ctx, {
-            type: 'paragraph',
-            runs,
-            format: mergeFormat(base, { indentLeft: INDENT_STEP * (ilvl + 1) }),
-          })
+          const format = mergeFormat(base, { indentLeft: INDENT_STEP * (ilvl + 1) })
+          pushText(ctx, child, { type: 'paragraph', runs, format }, rtl)
         }
         firstPara = false
       } else if (child.type === 'bulletList' || child.type === 'taskList') {
@@ -251,12 +341,16 @@ function tableParagraphs(
   ctx: WalkContext,
   cell: JSONContent,
   maxWidthPx: number,
+  rtlTable: boolean,
 ): TableParagraph[] {
   const paras: TableParagraph[] = []
   const align: TableParagraph['align'] = cell.attrs?.align ?? undefined
   for (const child of cell.content ?? []) {
     if (child.type === 'paragraph') {
-      paras.push({ runs: runsFromInline(ctx, child.content, maxWidthPx), align })
+      const runs = runsFromInline(ctx, child.content, maxWidthPx)
+      // a cell of numbers lines up with the rest of its column
+      const bidi = startsRtl(child, rtlTable)
+      paras.push(bidi ? { runs: rtlRuns(runs), align, bidi } : { runs, align })
     }
   }
   return paras.length > 0 ? paras : [{ runs: [] }]
@@ -278,6 +372,7 @@ function columnCount(table: JSONContent): number {
 
 function mapTable(ctx: WalkContext, node: JSONContent): TableModel {
   const rows: TableCell[][] = []
+  const rtl = startsRtl(node)
   // the generated table splits the text column evenly
   const columnPx = DOCX_MAX_IMAGE_PX / columnCount(node)
   for (const row of node.content ?? []) {
@@ -291,6 +386,7 @@ function mapTable(ctx: WalkContext, node: JSONContent): TableModel {
         ctx,
         cell,
         Math.max(MIN_FIT_WIDTH_PX, Math.floor(columnPx * span) - CELL_PADDING_PX),
+        rtl,
       )
       cells.push({
         paras: rich.map((p) => p.runs.map((r) => r.text).join('')),
@@ -301,13 +397,13 @@ function mapTable(ctx: WalkContext, node: JSONContent): TableModel {
     }
     if (cells.length > 0) rows.push(cells)
   }
-  return { rows }
+  return { rows, ...(rtl ? { bidiVisual: true } : {}) }
 }
 
 function walkBlock(ctx: WalkContext, node: JSONContent, base?: ParaFormat): void {
   switch (node.type) {
     case 'paragraph':
-      pushParagraph(ctx, {
+      pushText(ctx, node, {
         type: 'paragraph',
         runs: runsFromInline(ctx, node.content, fitWidthPx(base?.indentLeft)),
         format: base,
@@ -315,7 +411,7 @@ function walkBlock(ctx: WalkContext, node: JSONContent, base?: ParaFormat): void
       break
     case 'heading': {
       const level = Math.min(Math.max(Number(node.attrs?.level) || 1, 1), 6) as number
-      pushParagraph(ctx, {
+      pushText(ctx, node, {
         type: 'heading',
         level,
         runs: runsFromInline(ctx, node.content, fitWidthPx(base?.indentLeft)),
@@ -388,7 +484,7 @@ function walkBlock(ctx: WalkContext, node: JSONContent, base?: ParaFormat): void
           ...runsFromInline(ctx, child.content, fitWidthPx((base?.indentLeft ?? 0) + INDENT_STEP)),
         )
       }
-      pushParagraph(ctx, {
+      pushText(ctx, node, {
         type: 'paragraph',
         runs,
         format: mergeFormat(base, { indentLeft: INDENT_STEP }),
@@ -398,7 +494,7 @@ function walkBlock(ctx: WalkContext, node: JSONContent, base?: ParaFormat): void
     default: {
       // unknown block: keep its text so nothing silently disappears
       const text = plainText(node)
-      if (text.trim()) pushParagraph(ctx, { type: 'paragraph', runs: [{ text }], format: base })
+      if (text.trim()) pushText(ctx, node, { type: 'paragraph', runs: [{ text }], format: base })
     }
   }
 }
