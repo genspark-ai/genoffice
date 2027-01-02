@@ -28,7 +28,6 @@ import {
   toSaveVisualAdds,
   toSaveVisualEdits,
   toSaveCellImageAdds,
-  toSaveCellImageRemovals,
 } from './edit-journal'
 import {
   activeCsvSheet,
@@ -490,7 +489,6 @@ export async function handleSave(
   const visualEdits = toSaveVisualEdits(state.editJournal)
   const visualAdditions = toSaveVisualAdds(state.editJournal)
   const cellImageAdditions = toSaveCellImageAdds(state.editJournal)
-  const cellImageRemovals = toSaveCellImageRemovals(state.editJournal)
   const tableAdditions = toSaveTableAdds(state.editJournal)
   const tableEdits = toSaveTableEdits(state.editJournal)
   const pivotAdditions = toSavePivotAdds(state.editJournal)
@@ -669,8 +667,6 @@ export async function handleSave(
     (themeState === null ? 0 : 1) +
     protectedRangeStates.length +
     visualAdditions.length +
-    cellImageAdditions.length +
-    cellImageRemovals.length +
     visualEdits.length +
     tableAdditions.length +
     tableEdits.length +
@@ -791,7 +787,6 @@ export async function handleSave(
     visualEdits,
     visualAdditions,
     cellImageAdditions,
-    cellImageRemovals,
     tableAdditions,
     tableEdits,
     pivotAdditions,
@@ -865,7 +860,6 @@ export async function handleSave(
       visualEdits,
       visualAdditions,
       cellImageAdditions,
-      cellImageRemovals,
       tableAdditions: splitSave && heldTables.length > 0 ? [] : tableAdditions,
       tableEdits: phaseOneTableEdits,
       pivotAdditions: splitSave && heldPivots.length > 0 ? [] : pivotAdditions,

@@ -43,6 +43,7 @@ import { SPARKLINE_COLOR, SPARKLINE_NEGATIVE_COLOR } from './app-constants'
 import { ColorDropdown } from './ColorDropdown'
 import { pickedRangeRef } from './function-arguments'
 import { observeGridRangePick } from './grid-range-pick'
+import type { CellPictureAt } from './edit-journal'
 import { t } from './i18n/locale'
 import { oleCaption, oleFrameStyle, oleRenderKind } from './ole-visual'
 import { VisualDeleteButton } from './VisualDeleteButton'
@@ -596,22 +597,13 @@ export function installSparklines(
   return disposables
 }
 
-export interface CellImageState {
-  readonly id: string
-  readonly row: number
-  readonly column: number
-  /// Session-embedded bytes (a data URL); file pictures resolve through the
-  /// media IPC by id instead.
-  readonly dataUrl?: string | undefined
-}
-
 /// In-cell rich-value pictures ("place picture in cell"): one pass-through
 /// float DOM per host cell, bytes fetched through the same media IPC as
 /// floating images.
 export function installCellImages(
   runtime: UniverRuntime,
   sessionId: string,
-  images: readonly CellImageState[],
+  images: readonly CellPictureAt[],
   sheetId: string,
 ): Disposable[] {
   const workbook = runtime.univerAPI.getActiveWorkbook()
@@ -620,10 +612,10 @@ export function installCellImages(
   const disposables: Disposable[] = []
   for (const image of images) {
     if (image.row >= worksheet.getMaxRows() || image.column >= worksheet.getMaxColumns()) continue
-    const componentKey = `cell-image-${sessionId}-${sheetId}-${image.id}`
+    const componentKey = `cell-image-${sessionId}-${sheetId}-${image.row}-${image.column}`
     disposables.push(
       runtime.univerAPI.registerComponent(componentKey, () => (
-        <CellImage sessionId={sessionId} imageId={image.id} dataUrl={image.dataUrl} />
+        <CellImage sessionId={sessionId} picture={image.id} />
       )),
     )
     const range =
@@ -639,21 +631,17 @@ export function installCellImages(
 /// while the bytes load the cell just stays blank.
 function CellImage({
   sessionId,
-  imageId,
-  dataUrl,
+  picture,
 }: {
   readonly sessionId: string
-  readonly imageId: string
-  readonly dataUrl?: string | undefined
+  readonly picture: string
 }): React.JSX.Element | null {
-  // Session embeds carry their bytes inline; only file pictures round-trip
-  // through the media IPC.
-  const { url, unavailable } = useWorkbookMediaUrl(
-    dataUrl === undefined ? sessionId : undefined,
-    imageId,
-  )
-  const source = dataUrl ?? url
-  if (source === null || (dataUrl === undefined && unavailable)) return null
+  // A picture placed this session is its own bytes; only file pictures
+  // round-trip through the media IPC.
+  const inline = picture.startsWith('data:')
+  const { url, unavailable } = useWorkbookMediaUrl(inline ? undefined : sessionId, picture)
+  const source = inline ? picture : url
+  if (source === null || (!inline && unavailable)) return null
   return (
     <div className="xlsx-cell-image">
       <img src={source} alt="" />

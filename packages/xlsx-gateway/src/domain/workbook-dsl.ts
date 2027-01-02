@@ -1674,6 +1674,7 @@ export type ExpandCellReader = (
   formula?: string | undefined
   /** raw model value when `value` is rendered display text (see CellState) */
   rawValue?: string | number | boolean | null | undefined
+  picture?: boolean | undefined
 }
 
 /// set_range guards, applied before any expansion. Jagged rows are rejected
@@ -1723,6 +1724,16 @@ function setRangeOrigin(operation: SetRangeOperation): { startRow: number; start
     }
   }
   return bounds
+}
+
+function rangeHasPicture(sheetId: string, range: string, readCell: ExpandCellReader): boolean {
+  const bounds = parseRange(range)
+  for (let row = bounds.startRow; row <= bounds.endRow; row += 1) {
+    for (let column = bounds.startColumn; column <= bounds.endColumn; column += 1) {
+      if (readCell(formatAddress(row, column), sheetId).picture) return true
+    }
+  }
+  return false
 }
 
 /// Expands set_range/clear_range into per-cell primitives so the preview,
@@ -1878,11 +1889,15 @@ export function expandToPrimitiveOps(
           `sort_range covers more than ${MAX_RANGE_OP_CELLS.toLocaleString('en-US')} cells — sort a smaller range.`,
         )
       }
-      if (sortCells > MAX_EXPANDED_CELL_OPS) {
+      if (
+        sortCells > MAX_EXPANDED_CELL_OPS ||
+        (readCell && rangeHasPicture(operation.sheetId, operation.range, readCell))
+      ) {
         // Large sorts stay range-level: a sort permutes nearly every cell, so
         // per-cell expansion would blow the preview/apply paths. The executor
         // reads the whole block, computes the row order, and writes it back
-        // in bulk.
+        // in bulk. So do sorts with pictures in cells: no set_cell value can
+        // carry one.
         expanded.push(operation)
         continue
       }

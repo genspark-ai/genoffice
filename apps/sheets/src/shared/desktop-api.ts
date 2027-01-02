@@ -453,8 +453,9 @@ const worksheetMetadataSchema = z
     /// because the save refuses to clone such sheets. Optional for an older
     /// sidecar binary.
     hasScopedDefinedNames: z.boolean().optional(),
-    /// In-cell rich-value pictures (Excel "place picture in cell"): the id is
-    /// a media lookup key for readWorkbookMedia, like a visual id.
+    /// In-cell rich-value pictures (Excel "place picture in cell"): the id
+    /// names the picture, not the cell, and is a media lookup key for
+    /// readWorkbookMedia, like a visual id.
     /// Defaulted for stale sidecar binaries, like sparklines.
     cellImages: z
       .array(
@@ -1141,6 +1142,8 @@ const workbookCellRecordSchema = z
     arrayRef: z.string().max(64).optional(),
     styleIndex: z.number().int().nonnegative().optional(),
     rich: z.array(richRunSchema).optional(),
+    /// The picture placed in the cell; an id like the sheet's `cellImages`.
+    picture: z.string().min(1).optional(),
   })
   .strict()
 
@@ -1938,16 +1941,6 @@ export const workbookCellImageAddSchema = z
   })
   .strict()
 
-/// A cell whose file picture was cleared: the save drops the cell's `vm=`
-/// link. Post-operation coordinates, like the additions.
-export const workbookCellImageRemovalSchema = z
-  .object({
-    sheetId: z.string().min(1),
-    row: z.number().int().nonnegative().max(1_048_575),
-    column: z.number().int().nonnegative().max(16_383),
-  })
-  .strict()
-
 /// Declarative note snapshot: the sheet's full comment set after the edit
 /// (empty list removes all comments).
 export const workbookNoteStateSchema = z
@@ -2389,11 +2382,7 @@ export const workbookSaveRequestSchema = z
     chartEdits: z.array(workbookChartEditSchema).max(100),
     visualEdits: z.array(workbookVisualEditSchema).max(100),
     visualAdditions: z.array(workbookVisualAddSchema).max(50),
-    cellImageAdditions: z.array(workbookCellImageAddSchema).max(50).optional(),
-    /// One per cleared file picture. The reader reports up to 500 pictures a
-    /// sheet, so the count grows with the sheets; the bound is the one for
-    /// other per-cell records and must never be what fails a save.
-    cellImageRemovals: z.array(workbookCellImageRemovalSchema).max(MAX_SAVE_EDITS).optional(),
+    cellImageAdditions: z.array(workbookCellImageAddSchema).max(MAX_SAVE_EDITS).optional(),
     tableAdditions: z.array(workbookTableAddSchema).max(50),
     tableEdits: z.array(workbookTableEditSchema).max(100).optional(),
     pivotAdditions: z.array(workbookPivotAddSchema).max(20),
@@ -2668,7 +2657,6 @@ export const workbookSaveRequestSchema = z
       request.protectedRangeStates.length > 0 ||
       request.visualAdditions.length > 0 ||
       (request.cellImageAdditions?.length ?? 0) > 0 ||
-      (request.cellImageRemovals?.length ?? 0) > 0 ||
       request.tableAdditions.length > 0 ||
       (request.tableEdits?.length ?? 0) > 0 ||
       request.pivotAdditions.length > 0 ||
@@ -3232,7 +3220,6 @@ export type ScreenCaptureResult = z.infer<typeof screenCaptureResultSchema>
 export type WorkbookVisualObject = z.infer<typeof visualObjectSchema>
 export type WorkbookVisualAdd = z.infer<typeof workbookVisualAddSchema>
 export type WorkbookCellImageAdd = z.infer<typeof workbookCellImageAddSchema>
-export type WorkbookCellImageRemoval = z.infer<typeof workbookCellImageRemovalSchema>
 export type WorkbookTableAdd = z.infer<typeof workbookTableAddSchema>
 export type WorkbookTableEdit = z.infer<typeof workbookTableEditSchema>
 export type WorkbookPivotAdd = z.infer<typeof workbookPivotAddSchema>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { customWithPicture } from '../src/renderer/cell-picture'
 import {
   cellHasMergeableValue,
   mergeWouldDiscardValues,
@@ -98,6 +99,11 @@ describe('cellHasMergeableValue & mergeWouldDiscardValues', () => {
     expect(cellHasMergeableValue({ v: false })).toBe(true)
     expect(cellHasMergeableValue({ f: '=SUM(A1:A2)' })).toBe(true)
     expect(cellHasMergeableValue({ p: { body: { dataStream: 'abc\r\n' } } })).toBe(true)
+  })
+
+  it('asks before a merge drops the text beside a picture, or a second picture', () => {
+    const picture = { custom: customWithPicture(null, '1') }
+    expect(cellHasMergeableValue(picture)).toBe(true)
   })
 
   it('detects value loss for merge mode when 2+ populated cells exist', () => {

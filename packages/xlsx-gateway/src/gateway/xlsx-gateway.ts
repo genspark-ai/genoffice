@@ -37,7 +37,7 @@ import {
 } from './xlsx-external-links'
 import { applyChartEdit } from './xlsx-chart'
 import { applyVisualEdits } from './xlsx-drawing-edit'
-import { applyCellImageAdditions, applyCellImageRemovals } from './xlsx-cell-image-add'
+import { applyCellImageAdditions } from './xlsx-cell-image-add'
 import {
   applyVisualAdditions,
   type ChartAdd,
@@ -909,14 +909,6 @@ export interface SheetCellImageAddition {
   readonly base64: string
 }
 
-/// A cell whose picture was cleared this session, in post-operation
-/// coordinates.
-export interface SheetCellImageRemoval {
-  readonly sheetName: string
-  readonly row: number
-  readonly column: number
-}
-
 export interface SheetTableAddition {
   readonly sheetName: string
   readonly area: TableArea
@@ -1136,7 +1128,6 @@ export async function planCellEditsToXlsx(
   // Truly last (same positional hazard): a nullable object after two array
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
-  cellImageRemovals: readonly SheetCellImageRemoval[] = [],
 ): Promise<MutationPlan> {
   // A pending pivot pins final coordinates for its source and output; shifts
   // on either sheet, and sheet renames (worksheetSource@sheet), would desync
@@ -1225,7 +1216,6 @@ export async function planCellEditsToXlsx(
       tabColorStates,
       tableEdits,
       cellImageAdditions,
-      cellImageRemovals,
     ]
     assertAddedSheetsKeepRenamedNames(
       sheetPlan,
@@ -1741,21 +1731,6 @@ export async function planCellEditsToXlsx(
       })
     }
     await applyVisualAdditions(pkg, resolved, touchedEntries)
-  }
-
-  // Before the additions: a new picture on a cleared cell keeps its own link.
-  if (cellImageRemovals.length > 0) {
-    const resolved: { worksheetPath: string; row: number; column: number }[] = []
-    for (const removal of cellImageRemovals) {
-      resolved.push({
-        worksheetPath:
-          additionPaths.get(removal.sheetName) ??
-          (await resolveWorksheetPath(pkg, removal.sheetName)),
-        row: removal.row,
-        column: removal.column,
-      })
-    }
-    await applyCellImageRemovals(pkg, resolved, touchedEntries)
   }
 
   // Pictures placed in cells write Excel's rich-value parts and a vm-marked
@@ -2979,6 +2954,14 @@ type CellItemApply<T> = (
   rowOpenTag: string,
 ) => string
 
+/// A formula can have a picture as its result. Writing the picture back into
+/// that cell (an undo, a merge) leaves the formula there.
+function showsPictureAlready(cellXml: string, cell: CellState): boolean {
+  const picture = cellValuePicture(cell.value)
+  if (picture === undefined || !/<f\b/.test(cellXml)) return false
+  return readXmlAttribute(/^<c\b([^>]*)>/.exec(cellXml)?.[1] ?? '', 'vm') === String(picture)
+}
+
 /// One journaled edit applied to a single cell's XML — the same
 /// patchCellKeepingStyle / patchCellStyleOnly semantics the save path always
 /// had, minus the whole-worksheet rescan per edit.
@@ -3003,7 +2986,7 @@ function applyEditToCellXml(
   } else if (cellXml === '' && (edit.cell.value !== null || edit.cell.formula)) {
     styleOverride = defaultStyle
   }
-  if (edit.writeValue) {
+  if (edit.writeValue && !showsPictureAlready(cellXml, edit.cell)) {
     if (cellXml !== '') {
       return patchCellKeepingStyle(cellXml, address, edit.cell, styleOverride, edit.rich)
     }

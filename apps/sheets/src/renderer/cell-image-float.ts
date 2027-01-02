@@ -1,25 +1,15 @@
 /**
  * "Convert to Floating Image": the picture in the active cell leaves the cell
  * and floats over it (Excel's "Place over Cells"), the reverse of
- * visual-arrange-actions' embed. The cell loses its picture the way a clear
- * takes it, the bytes become a session picture, and the pair is one undo step.
+ * visual-arrange-actions' embed, as one undo step.
  */
 import type { WorkbookVisualObject } from '../shared/desktop-api'
-import {
-  cellImageAddAt,
-  cellImageClearTargets,
-  fileCellImageAt,
-  isSheetRemoved,
-  journalSize,
-  recordVisualAdd,
-  removeVisualAdd,
-  setCellImagesCleared,
-  type FileCellImage,
-} from './edit-journal'
+import { cellPicture, embeddedImageType, setCellPicture } from './cell-picture'
+import { isSheetRemoved, journalSize, recordVisualAdd, removeVisualAdd } from './edit-journal'
 import { t } from './i18n/locale'
-import { measureImage, pushVisualUndo } from './univer-sync'
+import { asOneUndoStep, measureImage, pushVisualUndo } from './univer-sync'
 import type { LazyWorkbookState } from './univer-state'
-import { embeddedImageType, type VisualArrangeContext } from './visual-arrange-actions'
+import type { VisualArrangeContext } from './visual-arrange-actions'
 import { anchorForBox, cellOrigin, sheetMetrics, type SheetMetrics } from './visual-geometry'
 import { workbookMediaDataUrl } from './workbook-media'
 import { clearVisualSelection } from './WorkbookVisuals'
@@ -36,23 +26,6 @@ interface CellSpan {
   readonly endRow: number
   readonly startColumn: number
   readonly endColumn: number
-}
-
-function fileCellImages(state: LazyWorkbookState, sheetId: string): readonly FileCellImage[] {
-  return state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? []
-}
-
-export function cellHoldsPicture(
-  state: LazyWorkbookState,
-  sheetId: string,
-  row: number,
-  column: number,
-): boolean {
-  return (
-    cellImageAddAt(state.editJournal, sheetId, row, column) !== undefined ||
-    fileCellImageAt(state.editJournal, sheetId, fileCellImages(state, sheetId), row, column) !==
-      undefined
-  )
 }
 
 export function cellSpanBox(span: CellSpan, metrics: SheetMetrics): Box {
@@ -84,43 +57,16 @@ export function pictureBoxInCell(
   }
 }
 
-/// The picture the cell shows now: a session embed over the file's own.
-function shownCellPicture(
+/// A cell's picture as a data URL; null when its bytes cannot be read.
+export async function cellPictureDataUrl(
   state: LazyWorkbookState,
-  sheetId: string,
-  row: number,
-  column: number,
-): { readonly dataUrl: string } | { readonly fileId: string } | null {
-  const session = cellImageAddAt(state.editJournal, sheetId, row, column)
-  if (session) return { dataUrl: session.dataUrl }
-  const file = fileCellImageAt(
-    state.editJournal,
-    sheetId,
-    fileCellImages(state, sheetId),
-    row,
-    column,
-  )
-  return file ? { fileId: file.id } : null
-}
-
-function samePicture(
-  a: ReturnType<typeof shownCellPicture>,
-  b: ReturnType<typeof shownCellPicture>,
-): boolean {
-  if (a === null || b === null) return false
-  if ('dataUrl' in a) return 'dataUrl' in b && a.dataUrl === b.dataUrl
-  return 'fileId' in b && a.fileId === b.fileId
-}
-
-async function cellPictureDataUrl(
-  state: LazyWorkbookState,
-  shown: NonNullable<ReturnType<typeof shownCellPicture>>,
+  picture: string,
 ): Promise<string | null> {
-  if ('dataUrl' in shown) return shown.dataUrl
+  if (picture.startsWith('data:')) return picture
   try {
     const media = await window.desktopApi.readWorkbookMedia({
       sessionId: state.file.sessionId,
-      visualId: shown.fileId,
+      visualId: picture,
     })
     return await workbookMediaDataUrl(media)
   } catch {
@@ -140,9 +86,10 @@ export async function floatCellPicture(ctx: VisualArrangeContext): Promise<void>
   const column = active.getColumn()
   const journal = state.editJournal
   if (isSheetRemoved(journal, sheetId)) return
-  const shown = shownCellPicture(state, sheetId, row, column)
-  if (!shown) return
-  const dataUrl = await cellPictureDataUrl(state, shown)
+  const shown = (): string | undefined => cellPicture(worksheet.getSheet().getCellRaw(row, column))
+  const picture = shown()
+  if (picture === undefined) return
+  const dataUrl = await cellPictureDataUrl(state, picture)
   // The save writes floating pictures as PNG, JPEG or GIF only; anything
   // else stays in its cell rather than vanish from the file.
   const mediaType = dataUrl === null ? null : embeddedImageType(dataUrl)
@@ -156,17 +103,10 @@ export async function floatCellPicture(ctx: VisualArrangeContext): Promise<void>
   if (
     ctx.lazyWorkbookRef.current !== state ||
     isSheetRemoved(journal, sheetId) ||
-    !samePicture(shown, shownCellPicture(state, sheetId, row, column))
+    shown() !== picture
   ) {
     return
   }
-  const targets = cellImageClearTargets(
-    journal,
-    sheetId,
-    fileCellImages(state, sheetId),
-    (cellRow, cellColumn) => cellRow === row && cellColumn === column,
-  )
-  if (!targets) return
   const metrics = sheetMetrics(worksheet)
   const span = worksheet.getCellMergeData(row, column)?.getRange() ?? {
     startRow: row,
@@ -184,7 +124,6 @@ export async function floatCellPicture(ctx: VisualArrangeContext): Promise<void>
     name: 'Picture',
   }
   const apply = (floating: boolean): void => {
-    setCellImagesCleared(journal, sheetId, targets, floating)
     if (floating) {
       recordVisualAdd(journal, visual)
     } else {
@@ -193,8 +132,10 @@ export async function floatCellPicture(ctx: VisualArrangeContext): Promise<void>
     }
     ctx.setPendingEdits(journalSize(journal))
     ctx.refreshLazyVisuals(state)
-    ctx.refreshCellImages(state)
   }
-  apply(true)
-  pushVisualUndo(runtime, { undo: () => apply(false), redo: () => apply(true) })
+  asOneUndoStep(runtime, () => {
+    if (!setCellPicture(worksheet, row, column, undefined)) return
+    apply(true)
+    pushVisualUndo(runtime, { undo: () => apply(false), redo: () => apply(true) })
+  })
 }

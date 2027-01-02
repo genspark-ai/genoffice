@@ -41,10 +41,6 @@ import type { UniverRuntime } from './univer-state'
 /// visual edit steps; its params are registry tokens resolving to closures.
 export const VISUAL_UNDO_COMMAND_ID = 'sheets.mutation.visual-edit-step'
 
-/// Clears or restores pictures in cells (cell-image-clear.ts); its params
-/// name pictures of the pre-save file, so it cannot be carried either.
-export const CELL_IMAGE_CLEAR_MUTATION = 'sheets.mutation.cell-image-clear'
-
 interface CarriedMutation {
   id: string
   params?: unknown
@@ -73,7 +69,6 @@ export function carriableSuffix<T extends CarriedUndoItem>(items: readonly T[]):
     const visual = [...item.undoMutations, ...item.redoMutations].some(
       (mutation) =>
         mutation.id === VISUAL_UNDO_COMMAND_ID ||
-        mutation.id === CELL_IMAGE_CLEAR_MUTATION ||
         // its values came from a partly loaded grid (undo-journal.ts)
         (mutation.params as { uncarriable?: boolean } | undefined)?.uncarriable,
     )

@@ -95,6 +95,7 @@ import {
   type StreamedCellLike,
   type StreamedChartGrid,
 } from './chart-sync-pending'
+import { cellPicture, customWithPicture, PICTURE_PLACEHOLDER, setCellPicture } from './cell-picture'
 import {
   escapeCssLeadingDigit,
   journalStylePatch,
@@ -109,7 +110,7 @@ import {
   plainCellValue,
   recordHyperlinkEdit,
   recordSetRangeValues,
-  shownCellImages,
+  shownCellPictures,
   toRecalcUserInput,
   type EditJournal,
   type VisualEditEntry,
@@ -2039,6 +2040,7 @@ export interface RawCopyCell {
   /// the FILE's formula text for a value-only install (streamed mode) — the
   /// caller decides whether it can be carried (#1123 budget/pinning)
   fileFormula: string | null
+  picture?: string | undefined
 }
 
 /**
@@ -2133,6 +2135,7 @@ export async function readCopySourceDirect(
       const style = cell.styleIndex === undefined ? undefined : state.file.styles[cell.styleIndex]
       if (style) target.s = toUniverStyle(style) as unknown as Record<string, unknown>
       if (cell.formula && fileFormulasReliable) target.fileFormula = cell.formula
+      target.picture = cell.picture
       const value = cell.value
       if (typeof value === 'string') {
         target.v = value
@@ -2160,6 +2163,7 @@ export async function readCopySourceDirect(
         const content = journalCellContentAt(journal, sheetId, row, column)
         if (!content.found) continue
         target.fileFormula = null
+        target.picture = entry?.picture
         if (content.formula) {
           target.f = content.formula
           target.v = null
@@ -2659,6 +2663,18 @@ export function pushVisualUndo(runtime: UniverRuntime, step: VisualUndoStep): vo
       undoMutations: [{ id: VISUAL_UNDO_COMMAND_ID, params: { token, direction: 'undo' } }],
       redoMutations: [{ id: VISUAL_UNDO_COMMAND_ID, params: { token, direction: 'redo' } }],
     })
+}
+
+/// Runs `act` with everything it pushes onto the undo stack as one step.
+export function asOneUndoStep<T>(runtime: UniverRuntime, act: () => T): T {
+  const unitId = runtime.univerAPI.getActiveWorkbook()?.getId() ?? ''
+  const undoRedo = runtime.univer.__getInjector().get(IUndoRedoService)
+  const batch = undoRedo.__tempBatchingUndoRedo(unitId)
+  try {
+    return act()
+  } finally {
+    batch.dispose()
+  }
 }
 
 /// Bounding box of a set-range-values `cellValue` payload ({row: {col: …}}).
@@ -4917,7 +4933,10 @@ export function applyJournalOverlay(
       // load path; the cell's composed style is already installed here.
       const baseFont = (): IStyleData =>
         fontTextStyleOf(worksheet.getSheet().getComposedCellStyle(entry.row, entry.column))
-      if (entry.formula) cellRange.setValues([[{ f: entry.formula }]])
+      if (entry.picture) {
+        const placeholder = entry.pictureUnshown ? PICTURE_PLACEHOLDER : null
+        setCellPicture(worksheet, entry.row, entry.column, entry.picture, placeholder)
+      } else if (entry.formula) cellRange.setValues([[{ f: entry.formula }]])
       else if (entry.value === null) cellRange.clearContent()
       else if (entry.rich && typeof entry.value === 'string') {
         cellRange.setValues([[{ p: toRichTextDocument(entry.value, [...entry.rich], baseFont()) }]])
@@ -5875,7 +5894,7 @@ export function patchWorksheetRangeInner(
               },
             }
           : {}),
-        ...installCustom(shrinks && typeof displayValue === 'number', effectiveStyle),
+        ...installCustom(shrinks && typeof displayValue === 'number', effectiveStyle, cell.picture),
       }
       // Only cells with their own xf override row/col defaults.
       if (effectiveStyle && rowColStyleKeys?.size) {
@@ -7655,6 +7674,7 @@ export function journalRangeSnapshot(
       // Interned style ids mean nothing to the file; the pool resolves them
       // (and object styles) to the full style the sorted cell carries.
       const style = cell?.s ? (styles.getStyleByCell(cell) ?? undefined) : undefined
+      const picture = cellPicture(cell)
       const priorRow = order ? (priorRowOf.get(row) ?? row) : row
       const priorCell = cellDatas[priorRow - range.startRow]?.[columnOffset]
       // Without an order every cell counts as moved (move-range targets).
@@ -7666,6 +7686,7 @@ export function journalRangeSnapshot(
           (typeof cell.f === 'string' && cell.f.length > 0) ||
           (typeof cell.si === 'string' && cell.si.length > 0) ||
           cell.p !== undefined ||
+          picture !== undefined ||
           style !== undefined)
       if (!hasContent) {
         rowValues[column] = null
@@ -7679,14 +7700,17 @@ export function journalRangeSnapshot(
         : typeof cell.s === 'object' && cell.s !== null
           ? cell.s
           : undefined
+      // A blank cell takes the place of what was there, too.
+      const blank = cell.f == null && cell.si == null && cell.p == null
       rowValues[column] = {
-        ...('v' in cell ? { v: cell.v } : {}),
+        ...('v' in cell || blank ? { v: cell.v ?? null } : {}),
         ...(cell.t != null ? { t: cell.t } : {}),
         ...(typeof cell.f === 'string' && cell.f.length > 0 ? { f: cell.f } : {}),
         // shared-formula followers carry si without f; the journal's
         // resolver materializes the real formula from the group master
         ...(typeof cell.si === 'string' && cell.si.length > 0 ? { si: cell.si } : {}),
         ...(cell.p !== undefined ? { p: cell.p } : {}),
+        ...(picture !== undefined ? { custom: cell.custom } : {}),
         ...(styleOut !== undefined ? { s: styleOut } : {}),
       }
     }
@@ -8622,12 +8646,14 @@ function applyDxfFormat(
 function installCustom(
   shrink: boolean,
   style: WorkbookCellStyle | undefined,
-): { custom?: Record<string, boolean> } {
-  const custom = {
+  picture: string | undefined,
+): Pick<ICellData, 'custom'> {
+  const flags = {
     ...(shrink ? { [SHRINK_TO_FIT_KEY]: true } : {}),
     ...protectionCustom(style).custom,
   }
-  return Object.keys(custom).length > 0 ? { custom } : {}
+  const custom = customWithPicture(flags, picture)
+  return custom ? { custom } : {}
 }
 
 /// xf protection flags ride along in ICellData.custom (Univer has no model).
@@ -8980,7 +9006,11 @@ export function queueSparklineInstall(
         })),
     ]
     // In-cell rich-value pictures share the per-cell float DOM lifecycle.
-    const cellImages = shownCellImages(state.editJournal, sheetId, sheetMeta?.cellImages ?? [])
+    const cellImages = shownCellPictures(
+      state.editJournal,
+      sheetId,
+      lazySheetMeta(state, sheetId)?.cellImages ?? [],
+    )
     sparklineDisposablesRef.current = [
       ...(sparklines.length === 0 ? [] : installSparklines(runtime, sparklines, sheetId)),
       ...(cellImages.length === 0
@@ -9058,6 +9088,7 @@ export function lazyCellReader(worksheet: UniverWorksheet): (address: string) =>
     // and error values like #REF!/#DIV/0!; drift checks compare only formula
     // text for formula cells, see planStillMatches)
     if (formula) return { value, formula, rawValue }
+    if (cellPicture(rawCell) !== undefined) return { value, rawValue, picture: true }
     return { value, rawValue }
   }
 }

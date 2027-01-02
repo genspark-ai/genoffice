@@ -161,12 +161,11 @@ pub struct SheetProtectionMetadata {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CellImageInfo {
-    /// Media lookup key for the read_media command, like a visual id.
+    /// `CellPictures::id`: names the picture, not the cell, and is what the
+    /// read_media command looks up, like a visual id.
     pub id: String,
     pub row: usize,
     pub column: usize,
-    #[serde(skip_serializing)]
-    pub media_path: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -530,6 +529,9 @@ pub struct CellRecord {
     pub style_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rich: Option<Vec<RichRun>>,
+    /// The picture placed in this cell (`CellPictures::id`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
