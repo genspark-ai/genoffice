@@ -55,6 +55,8 @@ export interface TiptapDocument {
   doc: TiptapNode
   /** docx blocks with no Tiptap counterpart (section/body passthrough parts) */
   skipped: number
+  /** footnotes and endnotes of the docx: `doc` has their marks but not their text */
+  notes: { footnotes: number; endnotes: number }
   page?: TiptapPage
 }
 
@@ -74,7 +76,20 @@ const ALIGN: Partial<Record<ParaAlign, string>> = {
 /** Any Hancom word-processor file → Tiptap JSON, through the docx filter */
 export async function convertHwpToTiptap(bytes: Uint8Array): Promise<HwpToTiptapResult> {
   const converted = await convertHwpToDocx(bytes)
-  return { ...converted, ...(await docxToTiptap(converted.docx, { hwpOrigin: true })) }
+  const tiptap = await docxToTiptap(converted.docx, { hwpOrigin: true })
+  return { ...converted, ...tiptap, dropped: withNotes(converted.dropped, tiptap.notes) }
+}
+
+/** the filter's report plus the notes only the docx carries */
+function withNotes(
+  dropped: HwpxToDocxResult['dropped'],
+  notes: TiptapDocument['notes'],
+): HwpxToDocxResult['dropped'] {
+  const counts = new Map(dropped.map(({ what, count }) => [what, count]))
+  for (const [what, count] of Object.entries(notes)) {
+    if (count > 0) counts.set(what, (counts.get(what) ?? 0) + count)
+  }
+  return [...counts].map(([what, count]) => ({ what, count }))
 }
 
 /**
@@ -109,7 +124,8 @@ export async function docxToTiptap(
         marginLeftPt: pt(sheet.marginLeft),
       }
     : undefined
-  return { doc: { type: 'doc', content }, skipped, ...(page ? { page } : {}) }
+  const notes = { footnotes: parsed.footnotes.length, endnotes: parsed.endnotes.length }
+  return { doc: { type: 'doc', content }, skipped, notes, ...(page ? { page } : {}) }
 }
 
 let hwpOrigin = false
@@ -237,7 +253,7 @@ function runMarks(run: Run, halfWidth = false): TiptapMark[] {
   if (run.italic) marks.push({ type: 'italic' })
   if (run.underline) marks.push({ type: 'underline' })
   if (run.strike || run.dstrike) marks.push({ type: 'strike' })
-  if (run.vertAlign === 'superscript') marks.push({ type: 'superscript' })
+  if (run.vertAlign === 'superscript' || run.noteRef) marks.push({ type: 'superscript' })
   if (run.vertAlign === 'subscript') marks.push({ type: 'subscript' })
   if (run.link?.href) marks.push({ type: 'link', attrs: { href: run.link.href } })
   const style: Record<string, string> = {}
