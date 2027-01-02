@@ -9,6 +9,7 @@ interface Edge {
   from: string
   to: string
   label?: string
+  curved?: boolean
 }
 
 // a line ends this far from its object (connectors.ts)
@@ -150,9 +151,11 @@ export function routeLines(
     }
     const tracks = Math.max(0, ...runs.map((run) => run.track + 1))
     const arriving = (to: string) => lines.filter((index) => edges[index].to === to).length
-    // a label stands on the last run, over the object the line leads to; where more lines
-    // arrive there, on the run across
-    const onLast = (index: number) => edges[index].label && arriving(edges[index].to) === 1
+    // a label stands on the last run of an elbow, over the object the line leads to, where more
+    // lines arrive on the run across. A level last run is as short as the gap and has no room
+    // for the words beside its arrowhead, and a curve has no such run: theirs is halfway
+    const onLast = (index: number) =>
+      down && edges[index].label && !edges[index].curved && arriving(edges[index].to) === 1
     const used = room * (lines.some(onLast) ? ABOVE_LABELS : 1)
     for (const run of runs) {
       const turn = bottom[depth] + (used * (run.track + 1)) / (tracks + 1)

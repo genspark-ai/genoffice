@@ -453,6 +453,8 @@ export function applyOps<T extends Canvas>(
                 ...(avoid && op.route !== 'straight' ? { avoid } : {}),
               }
               if (turned) {
+                // nor is the place of the label one on the new path
+                delete next.labelAt
                 // the points of the old route are not bends of the new one: the line starts
                 // again from its two ends, as the route buttons do. Attached ends are routed
                 // with their objects; a free line between its own ends.

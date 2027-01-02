@@ -1528,7 +1528,12 @@ export function tidied(
         layers,
         at,
         down,
-        led.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
+        led.map(({ from, to, arrow }) => ({
+          from,
+          to,
+          label: arrow.label,
+          curved: arrow.route === 'curved',
+        })),
       )
   led.forEach(({ arrow }, index) => {
     const route = routes[index]
@@ -1545,7 +1550,8 @@ export function tidied(
       const style = ports.get(shape.id)
       const ends = style ?? shape
       const shift = lane ? lane.shift : shape.shift
-      const avoid = lane?.avoid || shape.avoid
+      // switched off by someone, it stays off
+      const avoid = shape.avoid ?? lane?.avoid
       const labelAt = !spots && lane ? lane.labelAt : shape.labelAt
       // a line the structure drew is an elbow again once the map is in another, or once its
       // topic is somewhere the structure draws no line of its own
@@ -1591,7 +1597,7 @@ export function tidied(
         ...(turn ? { axis: turn } : {}),
         ...(detour ? { detour } : {}),
         ...(shift ? { shift } : {}),
-        ...(avoid ? { avoid } : {}),
+        ...(avoid === undefined ? {} : { avoid }),
         ...(labelAt !== undefined ? { labelAt } : {}),
         ...(ends.fromAt ? { fromAt: ends.fromAt } : {}),
         ...(ends.toAt ? { toAt: ends.toAt } : {}),

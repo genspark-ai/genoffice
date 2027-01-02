@@ -130,6 +130,21 @@ describe('lines of a laid out diagram', () => {
     expect(behind(followConnectors(curved as Shape[]))).toEqual([])
   })
 
+  it('keep their arrowheads clear of the labels when they are level or curved', () => {
+    const fork: Spec = {
+      nodes: loop.nodes,
+      edges: [
+        { from: 'a', to: 'b', label: 'yes please' },
+        { from: 'a', to: 'c', label: 'no' },
+      ],
+    }
+    for (const line of arrows(draw({ ...fork, direction: 'right' })))
+      expect(line.labelAt).toBeUndefined()
+    const curved = draw(fork).map((s) => (s.type === 'arrow' ? { ...s, route: 'curved' } : s))
+    for (const line of arrows(relayout(curved as Shape[], none)))
+      expect(line.labelAt).toBeUndefined()
+  })
+
   it('turn between two objects that are moved together', () => {
     const fork = draw({
       nodes: loop.nodes,

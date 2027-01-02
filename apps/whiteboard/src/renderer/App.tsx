@@ -1322,8 +1322,10 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           return shape
         const points = routePoints(shape, byId)
         const ends = [points[0], points[points.length - 1]]
-        const { shift: _, avoid, ...rest } = shape
-        const next = { ...rest, route, ...(avoid && route !== 'straight' ? { avoid } : {}) }
+        // where the run and the label stood belongs to the old path; `avoid` waits in a straight
+        // line for the next route that bends
+        const { shift: _, labelAt: __, ...rest } = shape
+        const next = { ...rest, route }
         return arrowThrough(
           next,
           route === 'straight' ? ends : routePoints(arrowThrough(next, ends), byId),

@@ -758,10 +758,12 @@ export function withRunAt(
   const halfway = elbowRun(plain, byId)
   if (!halfway) return arrow
   const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, point[way] - halfway.a[way]))
-  if (Math.abs(by) < slack) return rest
   // kept as far as it is drawn: the run stays between the faces of its objects
   const drawn = elbowRun({ ...plain, shift: { [way]: by } }, byId)
-  return { ...rest, shift: { [way]: drawn ? drawn.a[way] - halfway.a[way] : by } }
+  const shift = { [way]: drawn ? drawn.a[way] - halfway.a[way] : by }
+  const next = Math.abs(by) < slack ? rest : { ...rest, shift }
+  // not into an object the line is led round: there the run would be gone under the pointer
+  return elbowRun(next, byId) ? next : arrow
 }
 
 /**
