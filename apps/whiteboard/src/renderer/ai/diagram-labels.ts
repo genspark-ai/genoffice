@@ -84,7 +84,13 @@ export function placeLabels(shapes: Shape[], ids: ReadonlySet<string>): Shape[] 
       area.x < box.x + box.width &&
       box.y < area.y + area.height &&
       area.y < box.y + box.height
-    const near = objects.filter(meets)
+    // what the line runs inside of is a backdrop, and no more covers its label than the line
+    const tip = line.path[line.path.length - 1]
+    const holds = (box: Box) =>
+      [line.path[0], tip].every(
+        (p) => p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height,
+      )
+    const near = objects.filter((box) => meets(box) && !holds(box))
     const others = lines.filter((other) => other !== line)
     const labels = others.flatMap((other) => (other.label && meets(other.label) ? other.label : []))
     const paths = others.filter((other) => meets(other.box))
@@ -92,18 +98,22 @@ export function placeLabels(shapes: Shape[], ids: ReadonlySet<string>): Shape[] 
       shape.route === 'curved'
         ? 0
         : path.slice(1, -1).filter((p) => covered({ ...p, width: 1, height: 1 }, box)).length
-    const head = line.path[line.path.length - 1]
-    const end = { x: head.x - HEAD, y: head.y - HEAD, width: HEAD * 2, height: HEAD * 2 }
+    const end = { x: tip.x - HEAD, y: tip.y - HEAD, width: HEAD * 2, height: HEAD * 2 }
     const cost = (at: number, box: Box) => {
       let sum = COST.off * Math.abs(at - 0.5) + COST.turn * turns(line, box)
       for (const other of labels) {
         const share = covered(box, other)
         if (share) sum += COST.label * (0.2 + share)
       }
+      let cut = 0
       for (const object of near) {
         const share = covered(box, object)
-        if (share) sum += COST.object * (0.2 + 2 * share)
+        sum += COST.object * share
+        cut = Math.max(cut, share)
       }
+      // the deepest cut counts most: words wider than their gap lose a letter at both ends
+      // rather than all of it at one
+      if (cut) sum += COST.object * (0.2 + 4 * cut)
       for (const other of paths) {
         const length = other.path.reduce(
           (all, p, i) => (i ? all + within(other.path[i - 1], p, box) : 0),
