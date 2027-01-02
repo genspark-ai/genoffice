@@ -243,6 +243,9 @@ for (const [app, item] of Object.entries(CASES)) {
       const page = await waitForPageWithUrl(launched.app, item.url)
       await item.edit(page)
       await launched.app.evaluate(({ dialog }, out) => {
+        const chosen = new Promise<void>((done) => {
+          ;(globalThis as Record<string, unknown>).chooseCopy = done
+        })
         const seen = ((globalThis as Record<string, unknown>).refusedSave ??= {
           starts: [],
           details: [],
@@ -250,6 +253,8 @@ for (const [app, item] of Object.entries(CASES)) {
         dialog.showSaveDialog = async (...args: unknown[]) => {
           const options = args[args.length - 1] as { defaultPath?: string }
           seen.starts.push(options.defaultPath ?? '')
+          // as open as a reader leaves it: an answer at once puts "Saved" over the advice
+          await chosen
           return { canceled: false, filePath: out }
         }
         dialog.showMessageBox = async (...args: unknown[]) => {
@@ -275,6 +280,9 @@ for (const [app, item] of Object.entries(CASES)) {
         await expect(page.getByText(ADVICE).first()).toBeVisible({ timeout: 30_000 })
         await page.screenshot({ path: screenshotPath(video) })
       }
+      await launched.app.evaluate(() =>
+        (globalThis as unknown as { chooseCopy: () => void }).chooseCopy(),
+      )
       await expect
         .poll(
           () =>
