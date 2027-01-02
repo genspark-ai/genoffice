@@ -900,6 +900,18 @@ describe('what a wrap change leaves of the anchor', () => {
     expect(applyImageWrap(two, 'behind', { x: 1000, y: 2000 }, undefined, 3, location)).toBe(two)
   })
 
+  it('edits the only drawing when an explicit location cannot name it', () => {
+    const shape = buildShapeParagraphXml({ prst: 'rect', withTextbox: false, id: 7 })
+    const moved = applyImageWrap(shape, 'behind', { x: 1000, y: 2000 }, undefined, 3, {
+      boxIndex: 0,
+    })
+    expect(moved).not.toBe(shape)
+    expect(moved).toContain('<wp:posOffset>1000</wp:posOffset>')
+    expect(moved).toContain('<wp:posOffset>2000</wp:posOffset>')
+    expect(moved).toContain('<wp:wrapNone/>')
+    expect(moved).toContain('behindDoc="1"')
+  })
+
   it('moves a textbox after an inline picture without converting the picture', () => {
     const box = buildShapeParagraphXml({ prst: 'rect', withTextbox: true, id: 2 })
     const before = IMAGE_PARAGRAPH_XML.replace(/<\/w:p>$/, '')

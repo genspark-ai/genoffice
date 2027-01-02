@@ -379,7 +379,13 @@ export function applyImageWrap(
   // Never strip or inject wrap elements across sibling drawings in one paragraph:
   // Word rejects an anchor with no wrap element (genoffice#3565).
   if (location) {
-    const seg = shapeDrawingSegment(xml, location)
+    let seg = strictShapeDrawingSegment(xml, location)
+    if (!seg) {
+      // A caller may not know a carried drawing's box or the first member of a
+      // group. Only the sole top-level drawing is unambiguous enough to edit.
+      const drawings = xmlSegments(xml, 'w:drawing', 0, xml.length)
+      seg = drawings.length === 1 ? (drawings[0] ?? null) : null
+    }
     if (!seg) return xml
     const drawing = xml.slice(seg.start, seg.end)
     const next = rewriteImageWrap(drawing, wrap, posOffset, marginAlign, zOrder)
@@ -480,22 +486,44 @@ export interface ShapeDrawingLocation {
   drawingIndex?: number
 }
 
+function findShapeDrawing(
+  paragraphXml: string,
+  shapeId: string,
+): { start: number; end: number } | null {
+  const found = xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length).find(
+    (seg) =>
+      /<(?:wps|pic):cNvPr\b[^>]*\bid="([^"]+)"/.exec(
+        paragraphXml.slice(seg.start, seg.end),
+      )?.[1] === shapeId,
+  )
+  return found ?? null
+}
+
+/** Address a drawing for the existing shape APIs, keeping a stale drawingIndex's boxIndex fallback. */
 function shapeDrawingSegment(
   paragraphXml: string,
   location: ShapeDrawingLocation,
 ): { start: number; end: number } | null {
   if (location.shapeId) {
     // an id was given: never fall back to a different drawing
-    const found = xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length).find(
-      (seg) =>
-        /<(?:wps|pic):cNvPr\b[^>]*\bid="([^"]+)"/.exec(
-          paragraphXml.slice(seg.start, seg.end),
-        )?.[1] === location.shapeId,
-    )
-    return found ?? null
+    return findShapeDrawing(paragraphXml, location.shapeId)
   }
   if (location.drawingIndex !== undefined) {
-    // A stale absolute index cannot safely be reinterpreted as a box ordinal.
+    const own = xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)[
+      location.drawingIndex
+    ]
+    if (own) return own
+  }
+  return boxDrawingSegments(paragraphXml)[location.boxIndex] ?? null
+}
+
+/** Address a drawing for a wrap edit: a stale drawingIndex must not select a box drawing. */
+function strictShapeDrawingSegment(
+  paragraphXml: string,
+  location: ShapeDrawingLocation,
+): { start: number; end: number } | null {
+  if (location.shapeId) return findShapeDrawing(paragraphXml, location.shapeId)
+  if (location.drawingIndex !== undefined) {
     return (
       xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)[location.drawingIndex] ?? null
     )

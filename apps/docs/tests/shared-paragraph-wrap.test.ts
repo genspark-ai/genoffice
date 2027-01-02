@@ -1,6 +1,7 @@
 /**
- * Dragging in a paragraph that holds several drawings: Word refuses a file with
- * a wp:anchor that has no wrap element, so every one of them must keep its own.
+ * Dragging drawings: a paragraph holding several of them keeps a wrap on
+ * each, and a single drawing whose explicit target cannot be resolved still
+ * moves through save and reopen when it is the only drawing there.
  */
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -92,5 +93,120 @@ describe('dragging a paragraph with several drawings', () => {
       ['inline', [], 0],
       ['anchor', [370, 40], 1],
     ])
+  })
+})
+
+const groupChild = (id: number, x: number, y: number, w: number, h: number, text = '') =>
+  `<wps:wsp><wps:cNvPr id="${id}" name="Child ${id}"/><wps:cNvSpPr/><wps:spPr>` +
+  `<a:xfrm><a:off x="${x * PX}" y="${y * PX}"/><a:ext cx="${w * PX}" cy="${h * PX}"/></a:xfrm>` +
+  `<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></wps:spPr>` +
+  (text
+    ? `<wps:txbx><w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent></wps:txbx>`
+    : '') +
+  `<wps:bodyPr/></wps:wsp>`
+
+const fileGroup = (children: string) =>
+  `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" ` +
+  `relativeHeight="5" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
+  `<wp:simplePos x="0" y="0"/>` +
+  `<wp:positionH relativeFrom="column"><wp:posOffset>${60 * PX}</wp:posOffset></wp:positionH>` +
+  `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${20 * PX}</wp:posOffset></wp:positionV>` +
+  `<wp:extent cx="${320 * PX}" cy="${160 * PX}"/><wp:wrapNone/><wp:docPr id="50" name="Group 50"/>` +
+  `<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">` +
+  `<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm>` +
+  `<a:off x="0" y="0"/><a:ext cx="${320 * PX}" cy="${160 * PX}"/>` +
+  `<a:chOff x="0" y="0"/><a:chExt cx="${320 * PX}" cy="${160 * PX}"/>` +
+  `</a:xfrm></wpg:grpSpPr>${children}</wpg:wgp>` +
+  `</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`
+
+async function openXml(bodyXml: string) {
+  return parseDocx(await buildDocx({ bodyXml }))
+}
+
+function objectAt(editor: Editor): number {
+  let at = -1
+  editor.state.doc.descendants((node, pos) => {
+    if (at === -1 && node.type.name === 'docProtected') at = pos
+    return at === -1
+  })
+  return at
+}
+
+async function savedDocumentXml(editor: Editor, parsed: Awaited<ReturnType<typeof parseDocx>>) {
+  const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+  const bytes = await saveDocx(parsed, plan.saveBlocks)
+  const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+  return { bytes, xml }
+}
+
+describe('dragging a drawing whose explicit target is missing', () => {
+  it('moves a carried drawing without text boxes and keeps its place after reopening', async () => {
+    const parsed = await openXml('<w:p><w:r><w:t>Body</w:t></w:r></w:p>')
+    editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    const carried = editor.schema.nodes.docProtected.create({
+      docxIndex: null,
+      blockType: 'passthrough',
+      label: 'Drawing',
+      genXml: buildShapeParagraphXml({ prst: 'rect', withTextbox: false, id: 7 }),
+    })
+    editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, carried))
+    const at = objectAt(editor)
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(at, undefined, {
+        ...editor.state.doc.nodeAt(at)!.attrs,
+        imageWrap: 'square-left',
+        imageOffsetXEmu: 600000,
+        imageOffsetYEmu: 700000,
+      }),
+    )
+    const { bytes, xml } = await savedDocumentXml(editor, parsed)
+    expect(xml).toContain('<wp:posOffset>600000</wp:posOffset>')
+    expect(xml).toContain('<wp:posOffset>700000</wp:posOffset>')
+    const reopened = await parseDocx(bytes)
+    const block = reopened.blocks.find((b) => b.originalXml?.includes('name="rect 7"'))
+    expect(block?.imageOffsetXEmu).toBe(600000)
+    expect(block?.imageOffsetYEmu).toBe(700000)
+  })
+
+  it('moves a dragged file group whose first XML member is not its first box', async () => {
+    const bodyXml = fileGroup(
+      groupChild(2, 140, 20, 80, 80) +
+        groupChild(1, 0, 0, 100, 60, 'One') +
+        groupChild(3, 60, 110, 120, 40, 'Three'),
+    )
+    const parsed = await openXml(bodyXml)
+    const original = parsed.blocks.find((b) => b.textboxes?.length)!
+    expect(original.textboxes!.map((b) => b.shapeId)).toEqual(['1', '3'])
+    const firstCnvPr = /<(?:wps|pic):cNvPr\b[^>]*\bid="([^"]+)"/.exec(original.originalXml!)
+    expect(firstCnvPr?.[1]).toBe('2')
+    editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    const at = objectAt(editor)
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(at, undefined, {
+        ...editor.state.doc.nodeAt(at)!.attrs,
+        imageOffsetXEmu: 70 * PX,
+        imageOffsetYEmu: 25 * PX,
+      }),
+    )
+    const { bytes, xml } = await savedDocumentXml(editor, parsed)
+    expect(xml).toContain(
+      `<wp:positionH relativeFrom="column"><wp:posOffset>${70 * PX}</wp:posOffset></wp:positionH>`,
+    )
+    expect(xml).toContain(
+      `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${25 * PX}</wp:posOffset></wp:positionV>`,
+    )
+    const reopened = await parseDocx(bytes)
+    const block = reopened.blocks.find((b) => b.textboxes?.length)!
+    expect(block.imageOffsetXEmu).toBe(70 * PX)
+    expect(block.imageOffsetYEmu).toBe(25 * PX)
+    expect(block.textboxes!.map((b) => b.shapeId)).toEqual(['1', '3'])
   })
 })
