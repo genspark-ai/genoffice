@@ -1004,6 +1004,7 @@ export function TextEditOverlay({
       vertText ? undefined : box.w - insets.l - insets.r,
       vertText,
     )
+    openedText.set(div, readParagraphs(div, norm))
     initialRef.current = JSON.stringify(extractParagraphs(div, norm))
     if (selection) {
       afterComposition(() => {
@@ -1434,6 +1435,30 @@ function splitSoftBreaks(runs: EditRun[]): EditRun[] {
   return out
 }
 
+/** What an open editor read before anything was typed in it */
+const openedText = new WeakMap<HTMLElement, EditParagraph[]>()
+
+/**
+ * The editor's content to commit. A paragraph that reads as it did when the text was opened is
+ * marked untouched. Blank lines typed at the end are dropped; those of the text are not, also
+ * one that was cleared.
+ */
+export function extractParagraphs(root: HTMLElement, norm: number): EditParagraph[] {
+  const paragraphs = readParagraphs(root, norm)
+  const opened = openedText.get(root) ?? []
+  const same = (p: EditParagraph) =>
+    p.srcPara != null && JSON.stringify(p) === JSON.stringify(opened[p.srcPara])
+  const ending: EditParagraph[] = []
+  while (paragraphs.length > 1 && paragraphs[paragraphs.length - 1]!.runs.every((r) => !r.text)) {
+    const p = paragraphs.pop()!
+    // one that was typed has the source of the line before it
+    if (p.srcPara != null && !paragraphs.some((q) => q.srcPara === p.srcPara)) ending.unshift(p)
+  }
+  return [...paragraphs, ...ending].map((p, i) =>
+    p.srcPara === i && same(p) ? { ...p, untouched: true } : p,
+  )
+}
+
 /** Walk the contentEditable DOM → paragraph/run structure. <br>/<div> split paragraphs, span styles → run format,
  * div/root text-align → paragraph alignment (product of execCommand justify*).
  * data-src-para/data-src-run carry back source indexes (browser Enter splits divs copying data attributes,
@@ -1441,7 +1466,7 @@ function splitSoftBreaks(runs: EditRun[]): EditRun[] {
  * bold/italic/underline are committed as explicit booleans (the DOM is the authoritative state), avoiding
  * the main process's ?? fallback inheriting wrongly.
  * norm = viewport scale × autofit fontScale: DOM font sizes are viewport px, divided by norm to model pt. */
-export function extractParagraphs(root: HTMLElement, norm: number): EditParagraph[] {
+function readParagraphs(root: HTMLElement, norm: number): EditParagraph[] {
   const paragraphs: EditParagraph[] = []
   let cur: EditRun[] = []
   const rootAlign = cssAlign(root.style.textAlign)
@@ -1705,10 +1730,6 @@ export function extractParagraphs(root: HTMLElement, norm: number): EditParagrap
 
   for (const child of Array.from(root.childNodes)) walk(child, {})
   pushPara()
-  // Drop trailing empty paragraphs (unless everything is empty)
-  while (paragraphs.length > 1 && paragraphs[paragraphs.length - 1]!.runs.every((r) => !r.text)) {
-    paragraphs.pop()
-  }
   return paragraphs
 }
 

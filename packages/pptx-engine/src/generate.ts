@@ -10,14 +10,10 @@
  *     (b/i/u/sz + solidFill color).
  *   - Untouched bytes (bodyPr/spPr/geometry/placeholder attributes…) are kept verbatim.
  *
- * If the model's run count doesn't match the original XML's <a:r> count, or any
- * paragraph's run count differs (runs added/removed / paragraph structure
- * changed), fall back to the "rebuild txBody per paragraph" path (still keeping
- * outer bytes like spPr where possible). A text edit whose traced paragraph/run
- * moved (element.textMoved) also rebuilds: the in-place patch would keep the
- * attributes of the old run now at that position. The Phase 3 editor uses the
- * former (lossless) when only text and formatting change in place; structural or
- * reordered edits use the latter.
+ * Every paragraph is decided on its own: one whose runs still line up with the file's is
+ * patched in place, one whose runs were added, removed or moved is written from the model.
+ * What happens to one paragraph never costs its neighbours their bytes. Only a change in
+ * the number or order of paragraphs rebuilds the whole txBody (outer bytes like spPr stay).
  */
 import type {
   SlideElement,
@@ -71,66 +67,139 @@ function bulletGlyphXml(b: BulletModel): string {
  */
 export function patchTextElementXml(el: TextElement, originalXml: string): string {
   if (!el.text || !el.text.paragraphs.length) return originalXml
-  // The in-place patch writes each run into the old run at the same position; when a
-  // traced paragraph/run moved, that position holds another run's attributes, so the
-  // model's own paragraphs are rebuilt from their traced runs instead.
-  if (el.textMoved) return rebuildTxBody(el, originalXml)
-  // a field is not among the run spans: with one deleted, the runs left would line up
-  // with the old plain runs and the field would stay in the file
-  if (originalXml.includes('<a:fld')) return rebuildTxBody(el, originalXml)
-
-  const modelParagraphs = el.text.paragraphs
-  // Collect all model runs (flattened across paragraphs, incl. "\n" soft-break sentinels),
-  // one-to-one with the original XML's <a:r>/<a:br> sequence (parse rewrites <a:br/>
-  // as a sentinel run, order preserved)
-  const modelRuns: TextRun[] = modelParagraphs.flatMap((p) => p.runs)
-  const runSpans = findRunSpans(originalXml)
-
-  // The flattened count can line up while the paragraph layout differs (4 one-run
-  // paragraphs vs 2 two-run paragraphs = 4 runs either way); each model run must stay in
-  // its own original paragraph or every run lands in the first <a:p>. Require the
-  // paragraph count and every paragraph's run count to match before patching in place.
-  const paragraphSpans = findParagraphSpans(originalXml)
-  const paragraphsAligned =
-    paragraphSpans.length === modelParagraphs.length &&
-    paragraphSpans.every(
-      (span, index) =>
-        findRunSpans(originalXml.slice(span.start, span.end)).length ===
-        modelParagraphs[index]!.runs.length,
+  // a paragraph that moved, came or went: the one now at its position is another's
+  const patched =
+    !el.textMoved &&
+    mapParagraphs(
+      originalXml,
+      el.text.paragraphs,
+      (para, p) =>
+        patchParagraph(para, p) ?? keepFieldParagraphProps(generateParagraphXml(p), para),
     )
+  return patched || rebuildTxBody(el, originalXml)
+}
 
-  // Count and kind aligned position by position (sentinel ⇔ <a:br>) → lossless in-place patch of each run, br bytes untouched
-  const aligned =
-    paragraphsAligned &&
-    runSpans.length === modelRuns.length &&
-    runSpans.length > 0 &&
-    runSpans.every(
-      (s, i) =>
-        (s.kind === 'br' || !!s.newlineOnly) === isSoftBreakRun(modelRuns[i]!) &&
-        // an equation where a run was (or a run where an equation was) is not a patch of that run
-        !!s.raw === !!modelRuns[i]!.rawXml,
-    )
-  if (aligned) {
-    let out = ''
+/**
+ * One paragraph with its runs patched in place, or null when the patch cannot write all that
+ * the model says about it: the number, the kind or the words of its runs.
+ */
+function patchParagraph(para: string, p: Paragraph): string | null {
+  if (p.keptRuns != null && p.keptRuns < p.runs.length) return null
+  const spans = findRunSpans(para)
+  const blank = p.runs.every((r) => !r.text && !r.field && !r.rawXml)
+  let out = ''
+  // an empty run may stand before the mark; what is typed goes into it, the height stays the mark's
+  const inMark = blank ? !spans.some((s) => hasWords(para, s)) : !spans.length
+  if (p.runs[0]?.paraMark && inMark) {
+    const marked = patchParagraphMark(para, p.runs)
+    if (marked == null) return null
+    out = marked
+  } else {
+    const pieces = spans.length === p.runs.length ? spans : joinLines(para, spans)
+    if (pieces.length !== p.runs.length) return null
     let cursor = 0
-    for (let i = 0; i < runSpans.length; i++) {
-      const span = runSpans[i]!
-      out += originalXml.slice(cursor, span.start)
-      const slice = originalXml.slice(span.start, span.end)
-      out +=
-        span.kind === 'br' || span.newlineOnly
-          ? slice
-          : span.raw
-            ? generateRunXml(modelRuns[i]!)
-            : patchRun(slice, modelRuns[i]!)
+    for (const [i, span] of pieces.entries()) {
+      const { start, end } = span.first ?? span
+      const run = patchRunSpan(para.slice(start, end), span, p.runs[i]!)
+      if (run == null) return null
+      out += para.slice(cursor, span.start) + run
       cursor = span.end
     }
-    out += originalXml.slice(cursor)
-    return patchParagraphAligns(out, modelParagraphs)
+    out += para.slice(cursor)
+    // PowerPoint gives an empty line the height of its mark: that of the text it had
+    if (blank && !p.runs.length && /<a:endParaRPr(?:\s+\w|>\s*<a:)/.test(para)) return null
+    if (blank && out !== para) {
+      const mark = runProps(out).replace(/(<\/?)a:rPr\b/g, '$1a:endParaRPr')
+      out = out.replace(/(?:<a:endParaRPr\b[\s\S]*)?(?=<\/a:p>$)/, () => mark)
+    }
   }
+  // a level the file does not have, with the indent that goes with it
+  if (levelOf(para) !== (p.level ?? 0))
+    out = patchParagraphPPrXml(out, p, { level: true, indents: !!p.pPrExplicit?.marL })
+  // The run patch leaves pPr alone: an explicit model alignment the file does not have (a
+  // change made in the editor) goes into algn. Inherited alignments and values the model
+  // cannot hold (dist…) are never written.
+  const want = p.align && (!p.pPrExplicit || p.pPrExplicit.align) && ALGN_VALUES[p.align]
+  return (want && alignParagraph(out, want)) || out
+}
 
-  // Structural change → rebuild the <p:txBody> content, keeping the txBody wrapper and bodyPr
-  return rebuildTxBody(el, originalXml)
+/** Whether a run of the file is more than an empty one before the mark of a blank line */
+function hasWords(para: string, span: Span): boolean {
+  const xml = para.slice(span.start, span.end)
+  return span.kind !== 'r' || !!span.raw || /<a:t(?:\s[^>]*)?>[^<]/.test(xml)
+}
+
+/** One run patched in place, or null when it is of another kind or its words do not fit in */
+function patchRunSpan(xml: string, span: Pick<Span, 'kind' | 'newlineOnly' | 'raw'>, run: TextRun) {
+  // sentinel ⇔ <a:br>
+  const isBreak = span.kind === 'br' || !!span.newlineOnly
+  if (isBreak !== isSoftBreakRun(run) || !!span.raw !== !!run.rawXml) return null
+  if (span.kind === 'fld' ? !isSameField(xml, run) : run.field) return null
+  // no properties to write the mark into
+  if (run.redact && !/<a:rPr\b/.test(xml)) return null
+  if (isBreak) return xml
+  if (span.raw) return generateRunXml(run)
+  // the words need an element to stand in
+  if (run.text && !/<a:t[\s/>]/.test(xml)) return null
+  const out = patchRun(xml, run)
+  if (run.field || !run.text.includes('\n') || out === xml) return out
+  // a line break is an element of its own: each line is this run with its own words
+  const lines = run.text.split('\n').map((text) => text && patchRun(xml, { ...run, text }))
+  return lines.join(`<a:br>${runProps(out)}</a:br>`)
+}
+
+/** The <a:rPr> of a run, as it is written */
+function runProps(runXml: string): string {
+  return /<a:rPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:rPr>)/.exec(runXml)?.[0] ?? ''
+}
+
+/** The spans with the lines of one run, as patchRunSpan writes them, taken together again */
+function joinLines(para: string, spans: Span[]): Span[] {
+  const look = (s: Span) => runProps(para.slice(s.start, s.end))
+  const out: Span[] = []
+  for (const [i, s] of spans.entries()) {
+    const last = out[out.length - 1]
+    const text = s.kind === 'r' && !s.raw && !s.newlineOnly
+    const afterBreak = text && spans[i - 1]?.kind === 'br'
+    if (last && s.kind === 'br' && (last.first || last.kind === 'br')) last.end = s.end
+    else if (last && afterBreak && last.kind === 'br')
+      out[out.length - 1] = { ...s, start: last.start, first: s }
+    else if (last?.first && afterBreak && look(last.first) === look(s)) last.end = s.end
+    else out.push({ ...s, ...(text ? { first: s } : {}) })
+  }
+  return out
+}
+
+/** The indent level the paragraph has in the file, as it is read */
+function levelOf(para: string): number {
+  const pPr = hasOwnPPr(para) ? /<a:pPr\b[^>]*>/.exec(para)![0] : ''
+  return Math.min(8, Number(/\slvl\s*=\s*["'](\d+)/.exec(pPr)?.[1] ?? 0))
+}
+
+/** Whether a field of the file is still the one the model has at its place */
+function isSameField(fldXml: string, run: TextRun): boolean {
+  const open = /^<a:fld\b[^>]*>/.exec(fldXml)![0]
+  const attr = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(open)?.[1]
+  if (open.endsWith('/>')) return false
+  return !!run.field && attr('type') === run.field && attr('id') === run.fieldId
+}
+
+/**
+ * An empty paragraph has no run in the file, only its mark (<a:endParaRPr>), which sets its
+ * height. Formatting goes into the mark; typed text becomes a run with the mark's look.
+ */
+function patchParagraphMark(para: string, runs: TextRun[]): string | null {
+  const run = runs[0]!
+  const at = para.lastIndexOf('<a:endParaRPr')
+  const end = para.lastIndexOf('</a:p>')
+  if (at < 0 || runs.length > 1) return null
+  const asRun = para.slice(at, end).replace(/(<\/?)a:endParaRPr\b/g, '$1a:rPr')
+  if (run.text || run.field || run.rawXml) {
+    const typed = patchRunSpan(`<a:r>${asRun.trim()}<a:t></a:t></a:r>`, { kind: 'r' }, run)
+    return typed && para.slice(0, at) + typed + para.slice(at)
+  }
+  const rPr = patchRunProps(`<a:r>${asRun}</a:r>`, run).slice('<a:r>'.length, -'</a:r>'.length)
+  return para.slice(0, at) + rPr.replace(/(<\/?)a:rPr\b/g, '$1a:endParaRPr') + para.slice(end)
 }
 
 const ALGN_VALUES: Record<string, string> = {
@@ -140,24 +209,9 @@ const ALGN_VALUES: Record<string, string> = {
   justify: 'just',
 }
 
-/**
- * The run patch leaves pPr alone: write an explicit model alignment the file does not
- * have (a change made in the editor) into that paragraph's algn, and touch nothing else.
- * Inherited alignments and values the model cannot hold (dist…) are never written.
- */
-function patchParagraphAligns(xml: string, paragraphs: Paragraph[]): string {
-  const parts: string[] = []
-  let cursor = 0
-  findParagraphSpans(xml).forEach(({ start, end }, i) => {
-    const p = paragraphs[i]
-    const want = p?.align && (!p.pPrExplicit || p.pPrExplicit.align) && ALGN_VALUES[p.align]
-    const patched = want ? alignParagraph(xml.slice(start, end), want) : null
-    if (patched == null) return
-    parts.push(xml.slice(cursor, start), patched)
-    cursor = end
-  })
-  parts.push(xml.slice(cursor))
-  return parts.join('')
+/** Whether the paragraph has a pPr of its own; one that comes after a field's tag is that field's copy */
+function hasOwnPPr(para: string): boolean {
+  return /<a:(pPr|fld)\b/.exec(para)?.[1] === 'pPr'
 }
 
 /** The paragraph with its pPr algn set to want, or null to leave it as it is */
@@ -166,7 +220,7 @@ function alignParagraph(para: string, want: string): string | null {
   const at = /^<a:p>(?:\s|<!--[\s\S]*?-->)*/.exec(para)![0].length + '<a:pPr'.length
   // the opening tag as name="value" pairs, so a quoted value can hold any character
   const tag = /^<a:pPr((?:\s+[\w:]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/.exec(para.slice(at - 6))
-  if (!tag) return /<a:pPr[\s/>]/.test(para) ? null : `<a:p><a:pPr algn="${want}"/>${para.slice(5)}`
+  if (!tag) return hasOwnPPr(para) ? null : `<a:p><a:pPr algn="${want}"/>${para.slice(5)}`
   for (const m of tag[1]!.matchAll(/(\s+([\w:]+)\s*=\s*)("[^"]*"|'[^']*')/g)) {
     if (m[2] !== 'algn') continue
     if (m[3]!.slice(1, -1) === want) return null
@@ -231,11 +285,9 @@ export function patchParagraphPPrXml(paraXml: string, p: Paragraph, which: PPrDi
   }
 
   // Locate/create pPr (self-closing expanded to a pair for uniform handling)
-  let m = /<a:pPr\b([^>]*?)(\/?)>/.exec(paraXml)
-  if (!m) {
-    paraXml = paraXml.replace(/^<a:p>/, '<a:p><a:pPr></a:pPr>')
-    m = /<a:pPr\b([^>]*?)(\/?)>/.exec(paraXml)!
-  } else if (m[2] === '/') {
+  if (!hasOwnPPr(paraXml)) paraXml = paraXml.replace(/^<a:p>/, '<a:p><a:pPr></a:pPr>')
+  let m = /<a:pPr\b([^>]*?)(\/?)>/.exec(paraXml)!
+  if (m[2] === '/') {
     paraXml =
       paraXml.slice(0, m.index) + `<a:pPr${m[1]}></a:pPr>` + paraXml.slice(m.index + m[0].length)
     m = /<a:pPr\b([^>]*?)(\/?)>/.exec(paraXml)!
@@ -248,7 +300,7 @@ export function patchParagraphPPrXml(paraXml: string, p: Paragraph, which: PPrDi
 
   // Attribute patch
   const setPPrAttr = (name: string, value: string | undefined) => {
-    const re = new RegExp(`\\s${name}="[^"]*"`)
+    const re = new RegExp(`\\s${name}\\s*=\\s*(?:"[^"]*"|'[^']*')`)
     if (value === undefined) {
       openTag = openTag.replace(re, '')
       return
@@ -286,19 +338,32 @@ export function patchParagraphPPrXml(paraXml: string, p: Paragraph, which: PPrDi
   return paraXml.slice(0, m.index) + openTag + block + inner + paraXml.slice(closeAt)
 }
 
-/** Locate all top-level <a:p>…</a:p> spans in the txBody in document order. */
-function findParagraphSpans(xml: string): Array<{ start: number; end: number }> {
-  const spans: Array<{ start: number; end: number }> = []
-  const re = /<a:p>/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(xml)) !== null) {
-    const close = xml.indexOf('</a:p>', re.lastIndex)
-    if (close < 0) break
-    const end = close + '</a:p>'.length
-    spans.push({ start: m.index, end })
-    re.lastIndex = end
+/** The xml with each paragraph as `write` returns it, or null when it does not hold one for each of the model */
+function mapParagraphs(
+  xml: string,
+  paragraphs: Paragraph[],
+  write: (para: string, p: Paragraph, i: number) => string,
+): string | null {
+  const re = /<a:p(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*>/g
+  let out = ''
+  let cursor = 0
+  let i = 0
+  for (let m = re.exec(xml); m; m = re.exec(xml), i++) {
+    const open = m[0]
+    const closed = open.endsWith('/>')
+    const end = closed ? re.lastIndex : xml.indexOf('</a:p>', re.lastIndex) + '</a:p>'.length
+    if (end < re.lastIndex || i >= paragraphs.length) return null
+    // whichever way the file opens it (<a:p/>, <a:p …>), `write` gets <a:p>…</a:p>
+    const para = closed ? '<a:p></a:p>' : '<a:p>' + xml.slice(re.lastIndex, end)
+    const written = write(para, paragraphs[i]!, i)
+    out += xml.slice(cursor, m.index)
+    out +=
+      written === para
+        ? xml.slice(m.index, end)
+        : open.replace(/\s*\/>$/, '>') + written.slice('<a:p>'.length)
+    cursor = re.lastIndex = end
   }
-  return spans
+  return i && i === paragraphs.length ? out + xml.slice(cursor) : null
 }
 
 /**
@@ -307,22 +372,11 @@ function findParagraphSpans(xml: string): Array<{ start: number; end: number }> 
  * (the caller falls back to rebuild).
  */
 export function patchElementPPr(el: TextElement, xml: string, which: PPrDirty): string | null {
-  const paras = el.text?.paragraphs ?? []
-  const spans = findParagraphSpans(xml)
-  if (spans.length !== paras.length || !spans.length) return null
-  let out = ''
-  let cursor = 0
-  for (let i = 0; i < spans.length; i++) {
-    const s = spans[i]!
-    out += xml.slice(cursor, s.start)
-    out +=
-      which.paraIndices && !which.paraIndices.includes(i)
-        ? xml.slice(s.start, s.end)
-        : patchParagraphPPrXml(xml.slice(s.start, s.end), paras[i]!, which)
-    cursor = s.end
-  }
-  out += xml.slice(cursor)
-  return out
+  return mapParagraphs(xml, el.text?.paragraphs ?? [], (para, p, i) =>
+    which.paraIndices && !which.paraIndices.includes(i)
+      ? para
+      : patchParagraphPPrXml(para, p, which),
+  )
 }
 
 /** Soft-break sentinel run (parse rewrites <a:br/> as a run with text="\n"). */
@@ -333,17 +387,19 @@ function isSoftBreakRun(r: TextRun): boolean {
 interface Span {
   start: number
   end: number
-  kind: 'r' | 'br'
+  kind: 'r' | 'br' | 'fld'
   newlineOnly?: boolean
   /** an equation (a14:m, or the block wrapping one) standing in the run sequence */
   raw?: boolean
+  /** of a run over several lines: its first one */
+  first?: Span
 }
 
-/** Locate all top-level <a:r>…</a:r> and <a:br/> (incl. paired form) spans in document order. */
+/** Locate all top-level <a:r>…</a:r>, <a:fld> and <a:br/> (incl. paired form) spans in document order. */
 function findRunSpans(xml: string): Span[] {
   const spans: Span[] = []
   const re =
-    /<a:r>|<a:r\s[^>]*>|<a:br\b[^>]*\/>|<a:br\b[^>]*>|<mc:AlternateContent\b[^>]*>|<a14:m\b[^>]*>/g
+    /<a:r>|<a:r\s[^>]*>|<a:fld\b[^>]*>|<a:br\b[^>]*\/>|<a:br\b[^>]*>|<mc:AlternateContent\b[^>]*>|<a14:m\b[^>]*>/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
     const start = m.index
@@ -377,6 +433,14 @@ function findRunSpans(xml: string): Span[] {
         spans.push({ start, end, kind: 'br' })
         re.lastIndex = end
       }
+      continue
+    }
+    if (m[0].startsWith('<a:fld')) {
+      const close = m[0].endsWith('/>') ? start : xml.indexOf('</a:fld>', re.lastIndex)
+      if (close < 0) break
+      const end = m[0].endsWith('/>') ? re.lastIndex : close + '</a:fld>'.length
+      spans.push({ start, end, kind: 'fld' })
+      re.lastIndex = end
       continue
     }
     const close = xml.indexOf('</a:r>', re.lastIndex)
@@ -434,12 +498,15 @@ function patchRun(runXml: string, run: TextRun): string {
   }
   out = out.replace(
     /(<a:t(?:\s[^>]*)?>)([\s\S]*?)(<\/a:t>)/,
-    (_all, open: string, _text: string, close: string) => {
-      return `${open}${escapeXmlText(run.text)}${close}`
+    (all, open: string, text: string, close: string) => {
+      const words = escapeXmlText(run.text)
+      // the file may write the same words another way
+      const same = text.replace(/&apos;/g, "'").replace(/&quot;/g, '"') === words
+      return same ? all : `${open}${words}${close}`
     },
   )
-  // If the original run has no <a:t> (rare), leave it alone
-  if (!/<a:t/.test(runXml)) return out
+  // If the original run has no <a:t> (rare), leave it alone; a field no one opened yet has none
+  if (!run.field && !/<a:t/.test(runXml)) return out
   // Still-empty paragraph-mark run: its props are <a:endParaRPr>'s, not the empty run's.
   // Once text is typed into it the run is real and takes the mark's props as its rPr.
   if (run.paraMark && !run.text) return out
@@ -561,8 +628,9 @@ function patchRunProps(runXml: string, run: TextRun): string {
     const fx = fxInner ? `<a:effectLst>${fxInner}</a:effectLst>` : ''
     // schema order: line, fill, effects, uFill, the font slots, hlinkClick
     const inner = ln + color + fx + underlineFillXml(run) + font + hlinkXml(run)
+    if (!attrs && !inner) return runXml
     const rpr = inner ? `<a:rPr${attrs}>${inner}</a:rPr>` : `<a:rPr${attrs}/>`
-    runXml = runXml.replace(/(<a:r(?:\s[^>]*)?>)/, `$1${rpr}`)
+    runXml = runXml.replace(/(<a:(?:r|fld)(?:\s[^>]*)?>)/, `$1${rpr}`)
   }
   return runXml
 }
@@ -1266,7 +1334,9 @@ function generateRunXml(r: TextRun): string {
     ? `<a:solidFill>${r.colorNodeXml}</a:solidFill>`
     : r.color && !r.colorInherited
       ? `<a:solidFill><a:srgbClr val="${hex6(r.color)}"/></a:solidFill>`
-      : ''
+      : r.gradient
+        ? buildFillXml(r.gradient)
+        : ''
   // Text highlight (CT_TextCharacterProperties order: after the fill group, before the font slots)
   const highlight = r.highlight
     ? `<a:highlight><a:srgbClr val="${hex6(r.highlight)}"/></a:highlight>`

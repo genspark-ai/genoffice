@@ -105,18 +105,14 @@ function centerParagraphs(paragraphs: Paragraph[]): void {
 }
 
 /**
- * True when a traced paragraph or run landed at a different index than its source
- * (reordered, split or inserted). The in-place run patch then writes the text into
- * the old run at its new position and keeps that run's attributes, so setText flags
- * the element and save rebuilds the txBody from the traced model runs instead. The
- * flag stays set until the element is reparsed/materialized.
+ * True when a traced paragraph landed at a different index than its source
+ * (reordered, split or inserted). The in-place patch then writes the text into the
+ * old paragraph at its new position and keeps that one's attributes, so setText flags
+ * the element and save rebuilds the txBody from the traced model instead. The flag
+ * stays set until the element is reparsed/materialized.
  */
 function textMovedInPlace(paragraphs: EditParagraph[]): boolean {
-  return paragraphs.some(
-    (p, pi) =>
-      (p.srcPara != null && p.srcPara !== pi) ||
-      p.runs.some((r, ri) => r.srcRun != null && r.srcRun !== ri),
-  )
+  return paragraphs.some((p, pi) => p.srcPara != null && p.srcPara !== pi)
 }
 
 // ── setText ─────────────────────────────────────────────────────────────
@@ -262,7 +258,6 @@ register({
     cleanupSupersededSlideResources(ctx.opened, slide, previousXml, patchSlideXml(slide))
     if (levelDirty && index >= 0) {
       // Level changes affect inheritance (font size/bullet/indent take master defaults by lvl); bake into bytes then reparse
-      te.dirtyPPr = { ...te.dirtyPPr, level: true, indents: true }
       materializeSlide(ctx.opened, index)
     }
     return { op, before, after: { levelDirty, note } }
