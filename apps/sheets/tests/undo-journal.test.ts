@@ -84,9 +84,21 @@ describe('undo of a cell write on a streamed workbook', () => {
     expect(carried(500)).toBe(0) // unloaded row
   })
 
-  it('leaves a fully loaded workbook alone', () => {
+  it('keeps the formula of a cell that a fully loaded workbook shows as its result', () => {
+    // =Rate*2 in the file, 8 in the grid
+    const state = workbook({
+      formulaMode: true,
+      formulaText: new Map([[SHEET, new Map([['3:0', '=Rate*2']])]]),
+    })
+    const { undo } = write(state, 3, 'typed', { v: 8 })
+    expect(journaled(state, '3:0')?.value).toBe('typed')
+    undoWrite(state, undo)
+    expect(journaled(state, '3:0')).toBeUndefined()
+  })
+
+  it('carries every step of a fully loaded workbook over a save', () => {
     const state = workbook({ formulaMode: true })
-    const { undo } = write(state, 500, 'pasted', { v: 'old' })
-    expect(undo).not.toHaveProperty('journalBefore')
+    const { item } = write(state, 500, 'pasted', { v: 'old' })
+    expect(carriableSuffix([{ unitID: 'unit', ...item }])).toHaveLength(1)
   })
 })

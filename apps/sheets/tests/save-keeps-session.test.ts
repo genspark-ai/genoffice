@@ -194,6 +194,20 @@ describe('handleSave with keepSession', () => {
     expect(writeWorkbookRecovery).not.toHaveBeenCalled()
   })
 
+  it('writes the file again when everything an AutoSave wrote is undone', async () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'typed' } } })
+    const { ctx } = setup(journal)
+    saveWorkbookEdits.mockResolvedValue(kept)
+    await autoSave(ctx)
+    journal.cells.delete('sheet-1') // what undo-journal.ts does
+    expect(journalSize(journal)).toBe(1)
+    await expect(autoSave(ctx)).resolves.toMatchObject({ ok: true })
+    expect(saveWorkbookEdits.mock.calls[1]?.[0]).toMatchObject({ edits: [], keepSession: true })
+    expect(journalSize(journal)).toBe(0)
+    await expect(autoSave(ctx)).resolves.toMatchObject({ ok: false, reason: 'no-edits' })
+  })
+
   it('a new workbook can still be saved when an AutoSave has left nothing to write', async () => {
     const { ctx } = setup(createEditJournal(), { unsavedNew: true })
     saveWorkbookEdits.mockResolvedValue({ canceled: true })

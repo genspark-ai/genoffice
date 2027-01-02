@@ -272,7 +272,7 @@ export interface EditJournal {
   >
   /// Set by a save that wrote the journal to the file but kept this session
   /// (and so the journal) alive; see JournalFlush.
-  readonly flushed: { mark: JournalFlush | null }
+  readonly flushed: { mark: JournalFlush | null; inFile: boolean }
 }
 
 /// The journal as a background save wrote it while the workbook stayed open.
@@ -376,7 +376,7 @@ export function createEditJournal(): EditJournal {
     hyperlinks: new Map(),
     pageSetup: new Map(),
     noteDirty: new Set(),
-    flushed: { mark: null },
+    flushed: { mark: null, inFile: false },
     notePictures: [],
     pivotCacheRefresh: new Set(),
     pivotRefreshUpdates: new Map(),
@@ -3134,7 +3134,14 @@ export function carryLateJournalCells(
 /// exactly as it stands (see JournalFlush), the write count otherwise.
 export function journalSize(journal: EditJournal): number {
   const total = journalWriteCount(journal)
+  if (total === 0) return undoneSinceFlush(journal) ? 1 : 0
   return journalMatchesFlush(journal, total) ? 0 : total
+}
+
+/// Whether every edit that a background save wrote is undone. The journal is empty
+/// then, but the file still has the edits.
+export function undoneSinceFlush(journal: EditJournal): boolean {
+  return journal.flushed.inFile && journalWriteCount(journal) === 0
 }
 
 /// Whether the session changed the workbook at all, saved since or not.
@@ -3158,6 +3165,7 @@ export function captureJournalFlush(journal: EditJournal): JournalFlush | null {
 
 export function commitJournalFlush(journal: EditJournal, flush: JournalFlush): void {
   journal.flushed.mark = flush
+  journal.flushed.inFile = flush.size > 0
 }
 
 function journalMatchesFlush(journal: EditJournal, size: number): boolean {

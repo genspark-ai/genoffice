@@ -5,6 +5,9 @@
  * would save that loss. The undo of a cell write instead puts the edit journal
  * back to what it was before the write.
  *
+ * A fully loaded workbook has such results too: of a formula with a defined name,
+ * with a function the engine lacks, or of a list that Excel spilled.
+ *
  * A save starts a new session whose file holds the written cells, so that
  * journal state no longer applies: undo steps that need it are not carried
  * over the save (carriableSuffix).
@@ -41,7 +44,7 @@ function keysOf(cellValue: WriteParams['cellValue']): string[] {
 /** Call before the write is journaled. */
 export function rememberJournalBefore(state: LazyWorkbookState, params: object): void {
   const { subUnitId, cellValue } = params as WriteParams
-  if (state.formulaMode || !subUnitId) return
+  if (!subUnitId) return
   const journaled = state.editJournal.cells.get(subUnitId)
   const cells: Record<string, JournalEntry | null> = {}
   for (const key of keysOf(cellValue)) cells[key] = journaled?.get(key) ?? null
@@ -105,7 +108,8 @@ export function attachJournalBefore(state: LazyWorkbookState, item: UndoItem): v
       sessionId,
       cells: Object.fromEntries(keys.map((key) => [key, sheet[key]!])),
     }
-    write.uncarriable = keys.some((key) => gridIsPartial(state, write.subUnitId!, key))
+    write.uncarriable =
+      !state.formulaMode && keys.some((key) => gridIsPartial(state, write.subUnitId!, key))
   }
 }
 

@@ -2918,6 +2918,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
   if (
     input.mode !== 'save-as' &&
     input.restoreWriteBack !== true &&
+    input.keepSession !== true &&
     input.editsTransferId === undefined &&
     input.edits.length === 0 &&
     (input.bulkConstantFills?.length ?? 0) === 0 &&
