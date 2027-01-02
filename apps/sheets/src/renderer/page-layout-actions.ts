@@ -395,6 +395,30 @@ export function handleApplyHeaderFooter(
   return null
 }
 
+/// The conditional formats of `sheets`, ready to be read from their cells. Once for all sheets of
+/// a job: the waits are the same for one sheet and for a hundred.
+async function settleHighlights(
+  ctx: PageLayoutContext,
+  state: LazyWorkbookState | null,
+  sheets: readonly FWorksheet[],
+): Promise<void> {
+  if (state) {
+    for (const sheet of sheets) await ensureConditionalRules(state, sheet, ctx.lazyWorkbookRef)
+  }
+  const rules = sheets.flatMap((sheet) => sheet.getConditionalFormattingRules())
+  if (rules.length === 0) return
+  // a rule written as a formula (=$B1>30) is calculated by the formula engine once it is
+  // installed; until that has ended no cell matches it
+  if (rules.some(({ rule }) => 'subType' in rule && rule.subType === 'formula')) {
+    await lastEditsCalculated(ctx.univerRef.current)
+  }
+  // Univer refreshes the highlights in batches of 100 ms after a cell or a rule changed. An
+  // export that follows the load closely read the cells before that and printed them without
+  // their fill. The batch's timer is already running here, so a longer one started now always
+  // ends after it, also on a busy computer.
+  await new Promise((resolve) => setTimeout(resolve, CF_REFRESH_MS))
+}
+
 /// One sheet laid out as print pages with its Page Layout settings, the
 /// dialog's unsaved overrides on top; `selection` prints that range instead
 /// of the print area.
@@ -414,13 +438,6 @@ async function sheetPrintDocument(
   // the file's. Index it on demand; when that does not finish in time, the
   // defaults print as before.
   if (state) await ensureSheetFileState(state, sheetId, ctx.lazyWorkbookRef)
-  if (state) await ensureConditionalRules(state, worksheet, ctx.lazyWorkbookRef)
-  const rules = worksheet.getConditionalFormattingRules()
-  // a rule written as a formula (=$B1>30) is calculated by the formula engine once it is
-  // installed; until that has ended no cell matches it
-  if (rules.some(({ rule }) => 'subType' in rule && rule.subType === 'formula')) {
-    await lastEditsCalculated(ctx.univerRef.current)
-  }
   const journal = { ...(state?.editJournal.pageSetup.get(sheetId) ?? {}), ...overrides }
   const fileSetup = state?.sheetFilePageSetups.get(sheetId) ?? null
   const fileSheet = state?.file.sheets.find((sheet) => sheet.id === sheetId)
@@ -438,13 +455,6 @@ async function sheetPrintDocument(
     ? await loadHeaderFooterPictures(state.file.sessionId, setup.headerFooterPictures)
     : new Map<string, HeaderFooterPictureImage>()
   const frames = withVisuals ? await settledVisualFrames(ctx, state, sheetId) : []
-  // Univer refreshes the highlights of conditional formats in batches of 100 ms after a cell
-  // or a rule changed. An export that follows the load closely read the cells before that and
-  // printed them without their fill. The batch's timer is already running here, so a longer one
-  // started now always ends after it, also on a busy computer.
-  if (rules.length > 0) {
-    await new Promise((resolve) => setTimeout(resolve, CF_REFRESH_MS))
-  }
   return layoutSheetPrint(
     worksheet as unknown as PrintWorksheet,
     setup,
@@ -595,6 +605,7 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
       }
       const now = new Date()
       const sheets = range === 'workbook' ? printableSheets() : [worksheet]
+      await settleHighlights(ctx, state, sheets)
       const documents: SheetPrintDocument[] = []
       for (const sheet of sheets) {
         const isActive = sheet.getSheetId() === sheetId
@@ -768,6 +779,7 @@ async function activeSheetPrintPayload(
 
   ctx.setMessage(messages.preparing)
   const sheetId = worksheet.getSheetId()
+  await settleHighlights(ctx, state, [worksheet])
   const document = await sheetPrintDocument(ctx, state, worksheet, {}, null, new Date(), true)
   if (ctx.lazyWorkbookRef.current !== state || activeSheet()?.getSheetId() !== sheetId) return null
   return { documents: [document], fileName: `${document.fileName}.pdf` }
@@ -809,6 +821,7 @@ async function workbookPrintPayload(
       (sheet) =>
         !sheet.isSheetHidden() && !(state && isSheetRemoved(state.editJournal, sheet.getSheetId())),
     )
+  await settleHighlights(ctx, state, sheets)
   const now = new Date()
   const documents: SheetPrintDocument[] = []
   for (const sheet of sheets) {
