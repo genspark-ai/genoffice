@@ -1330,7 +1330,10 @@ async function writeCells(
     touch(sheetName, cells)
   }
   for (const { sheetName, cells } of opts.formulaValues ?? []) touch(sheetName, cells)
-  for (const { sheetName } of structuralOps) touched.set(renames[sheetName] ?? sheetName, 'all')
+  // moved and hidden rows or columns change what a chart shows as well
+  for (const { sheetName } of [...structuralOps, ...gateway.filterStates]) {
+    touched.set(renames[sheetName] ?? sheetName, 'all')
+  }
   // same rule as the app: a picture placed in a cell is that cell's content
   for (const image of gateway.cellImageAdditions) {
     const replaced = edits.some(
@@ -1532,7 +1535,7 @@ async function refreshCharts(path: string, touched: TouchedCells): Promise<void>
           if (span.styleIndex !== undefined) columnStyles.set(c, span.styleIndex)
         }
       }
-      let pending = false
+      const pending: { row: number; column: number }[] = []
       for (const band of recalcBands(range, RANGE_CELL_CAP)) {
         const r = await readRangeIndexed(client, wb.sessionId, meta.id, band)
         const rowStyles = new Map((r.rows ?? []).map((row) => [row.row, row.styleIndex]))
@@ -1541,7 +1544,7 @@ async function refreshCharts(path: string, touched: TouchedCells): Promise<void>
           const row = rows[c.row - range.startRow]
           if (!row || c.column < range.startColumn || c.column > range.endColumn) continue
           if (c.value === undefined || c.value === null) {
-            if (c.formula) pending = true
+            if (c.formula) pending.push({ row: c.row, column: c.column })
             continue
           }
           const style = c.styleIndex ?? rowStyles.get(c.row) ?? columnStyles.get(c.column)
@@ -1550,11 +1553,28 @@ async function refreshCharts(path: string, touched: TouchedCells): Promise<void>
           row[c.column - range.startColumn] = { value: c.value, text }
         }
       }
-      return { rows, hiddenRows, hiddenColumns, pending }
+      if (pending.length) {
+        // a formula that computes the empty string is saved without a value, like one that could
+        // not be computed: only the engine tells them apart
+        const open = new Set(pending.map((cell) => `${cell.row} ${cell.column}`))
+        const evaluated = await recalcRange(client, path, sheetName, boundingBox(pending))
+        for (const cell of evaluated.cells) {
+          if (!open.delete(`${cell.row} ${cell.column}`)) continue
+          if ([UNKNOWN_FUNCTION_RESULT, UNPARSED_RESULT].includes(cell.formatted)) return undefined
+          const value = cell.boolean ?? cell.number ?? cell.formatted
+          rows[cell.row - range.startRow]![cell.column - range.startColumn] = {
+            value,
+            text: cell.formatted,
+          }
+        }
+        if (open.size > 0) return undefined
+      }
+      return { rows, hiddenRows, hiddenColumns }
     }
     for (const chart of charts) {
       const before = await entries.readText(chart)
-      const after = await refreshChartCaches(before, touched, read)
+      // one chart that cannot be read must not keep the others from it
+      const after = await refreshChartCaches(before, touched, read).catch(() => before)
       if (after !== before) replaced.set(chart, after)
     }
   })

@@ -12,37 +12,75 @@ const values = (xml: string, tag: 'cat' | 'val') =>
   )
 
 describe.skipIf(!xlsxSidecarPath())('charts of an edited workbook', () => {
-  it('draw the new values, those of recalculated formulas included', async () => {
+  /** a workbook of `rows` with a chart over `range`, its labels and values after `ops` */
+  async function charted(rows: unknown[][], range: string, before: object[], ops: object[]) {
     const dir = tempDir()
-    const file = await book(dir, [
+    const file = await book(dir, rows)
+    const sheet = 'table'
+    const chart = { op: 'add_chart', chartType: 'column', dataRange: range, title: 'T' }
+    for (const batch of [[...before, chart], ops]) {
+      const path = join(dir, 'ops.json')
+      writeFileSync(path, JSON.stringify(batch.map((op) => ({ sheet, ...op }))))
+      expect((await run(['sheet', 'apply', file, '--ops', path])).code).toBe(0)
+    }
+    expect((await run(['sheet', 'read', file])).code).toBe(0)
+    const xml = await part(file, 'xl/charts/chart1.xml')
+    return { labels: values(xml, 'cat')[0], values: values(xml, 'val') }
+  }
+  const set = (start: string, value: unknown) => ({ op: 'set_range', start, values: [[value]] })
+
+  it('draw the new values, those of recalculated formulas included', async () => {
+    const rows = [
       ['Name', 'Cost', 'Twice'],
       ['A', 1, '=B2*2'],
       ['B', 2, '=B3*2'],
       ['C', 3, '=B4*2'],
-    ])
-    const ops = join(dir, 'ops.json')
-    writeFileSync(
-      ops,
-      JSON.stringify([
-        { op: 'add_chart', sheet: 'table', chartType: 'column', dataRange: 'A1:C4', title: 'T' },
-      ]),
+    ]
+    expect(await charted(rows, 'A1:C4', [], [set('B2', 50), set('A3', 'R&D')])).toEqual({
+      labels: ['A', 'R&amp;D', 'C'],
+      values: [
+        ['50', '2', '3'],
+        ['100', '4', '6'],
+      ],
+    })
+  })
+
+  const plain = [
+    ['Name', 'Cost'],
+    ['A', 1],
+    ['B', 2],
+    ['C', 3],
+    ['D', 4],
+  ]
+
+  it('keep a workbook readable whose label holds a control character', async () => {
+    const { labels } = await charted(
+      plain,
+      'A1:B5',
+      [set('A4', 'x\u000by')],
+      [set('A2', 'a\u000bb')],
     )
-    expect((await run(['sheet', 'apply', file, '--ops', ops])).code).toBe(0)
-    const edits = join(dir, 'cells.json')
-    writeFileSync(
-      edits,
-      JSON.stringify([
-        { cell: 'B2', value: 50 },
-        { cell: 'A3', value: 'R&D' },
-      ]),
-    )
-    expect((await run(['sheet', 'apply', file, '--cells', edits])).code).toBe(0)
-    const xml = await part(file, 'xl/charts/chart1.xml')
-    expect(values(xml, 'val')).toEqual([
-      ['50', '2', '3'],
-      ['100', '4', '6'],
-    ])
-    expect(values(xml, 'cat')[0]).toEqual(['A', 'R&amp;D', 'C'])
+    expect(labels).toEqual(['ab', 'B', 'xy', 'D'])
+  })
+
+  it('keep labels and values together when rows are hidden or filtered', async () => {
+    const hide = { op: 'set_rows_hidden', row: 3, count: 1, hidden: true }
+    const shown = { labels: ['A', 'C', 'D'], values: [['50', '3', '4']] }
+    expect(await charted(plain, 'A1:B5', [hide], [set('B2', 50)])).toEqual(shown)
+    expect(await charted(plain, 'A1:B5', [], [hide, set('B2', 50)])).toEqual(shown)
+  })
+
+  it('count the empty text of a formula as 0', async () => {
+    const rows = [
+      ['Name', 'Cost', 'Base'],
+      ['A', '=C2*1', 1],
+      ['B', '=IF(C3>0,C3,"")', 0],
+      ['C', '=C4*1', 3],
+    ]
+    expect(await charted(rows, 'A1:B4', [], [set('C2', 9)])).toEqual({
+      labels: ['A', 'B', 'C'],
+      values: [['9', '0', '3']],
+    })
   })
 })
 
@@ -56,7 +94,6 @@ describe('refreshChartCaches', () => {
     rows: [[cell(7)], [undefined], [cell('#N/A')], [cell(9)]],
     hiddenRows: new Set([4]),
     hiddenColumns: new Set(),
-    pending: false,
   }
   const touched = (row: number) => new Map([['My data', [{ row, column: 1 }]]])
   const points = (xml: string) =>
@@ -84,9 +121,40 @@ describe('refreshChartCaches', () => {
     )
   })
 
-  it('leaves a chart alone when no cell of it changed or a formula has no result', async () => {
+  it('renews every level of labels in two columns', async () => {
+    const level = (...names: string[]) =>
+      `<c:lvl>${names.map((v, i) => (v ? `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>` : '')).join('')}</c:lvl>`
+    const labels = (names: string[][]) =>
+      `<c:ser><c:cat><c:multiLvlStrRef><c:f>S!$A$1:$B$2</c:f><c:multiLvlStrCache>` +
+      `<c:ptCount val="2"/>${names.map((n) => level(...n)).join('')}</c:multiLvlStrCache>` +
+      `</c:multiLvlStrRef></c:cat></c:ser>`
+    const two = {
+      ...grid,
+      rows: [
+        [cell('2026'), cell('Q1')],
+        [undefined, cell('Q3')],
+      ],
+    }
+    const edited = new Map([['S', 'all' as const]])
+    const before = labels([
+      ['Q1', 'Q2'],
+      ['2026', ''],
+    ])
+    expect(await refreshChartCaches(before, edited, async () => two)).toBe(
+      labels([
+        ['Q1', 'Q3'],
+        ['2026', ''],
+      ]),
+    )
+  })
+
+  it('leaves a chart alone when no cell of it changed or one of its ranges cannot be read', async () => {
     expect(await refreshChartCaches(chart(1), touched(9), async () => grid)).toBe(chart(1))
-    const pending = { ...grid, pending: true }
-    expect(await refreshChartCaches(chart(1), touched(1), async () => pending)).toBe(chart(1))
+    const named = chart(1).replace(
+      '<c:val>',
+      '<c:cat><c:strRef><c:f>Names</c:f><c:strCache><c:ptCount val="1"/></c:strCache></c:strRef></c:cat><c:val>',
+    )
+    expect(await refreshChartCaches(named, touched(1), async () => grid)).toBe(named)
+    expect(await refreshChartCaches(chart(1), touched(1), async () => undefined)).toBe(chart(1))
   })
 })

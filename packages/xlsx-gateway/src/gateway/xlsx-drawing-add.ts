@@ -2,6 +2,7 @@
 /// OOXML parts: a chart part, a drawing part (created or extended), the
 /// worksheet/drawing relationships, and the [Content_Types].xml overrides.
 
+import { escapeXmlText } from './xlsx-chart'
 import { ensureRelationshipNamespace } from './xlsx-namespace'
 import { nextFreeRelationshipId } from './xlsx-sheets'
 
@@ -1087,10 +1088,6 @@ export async function registerContentTypeOverride(
     `ContentType="${escapeXmlAttribute(contentType)}"/>`
   pkg.write(path, xml.slice(0, closeAt) + element + xml.slice(closeAt))
   touchedEntries.add(path)
-}
-
-function escapeXmlText(input: string): string {
-  return input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
 function escapeXmlAttribute(input: string): string {
