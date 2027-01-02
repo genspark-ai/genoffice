@@ -188,6 +188,33 @@ describe('tracked change save fidelity', () => {
     expect(applyTrackedChangesXml(block.originalXml!, 'reject').xml).toBe(body)
   })
 
+  it.each([0, 1, 2, 3])('deletes paragraph %i of content controls in a row', async (index) => {
+    const control = (id: number, content: string) =>
+      `<w:sdt><w:sdtPr><w:id w:val="${id}"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`
+    const line = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const inner = [line('One'), line('Two'), line('Three') + line('Four')]
+    const body = control(1, inner.map((content, i) => control(i + 2, content)).join('')).replace(
+      /<w:sdt>(?=<w:sdtPr><w:id w:val="4")/,
+      '<w:sdt xmlns:w16="http://schemas.microsoft.com/office/word/2018/wordml">',
+    )
+    const doc = await parseDocx(await buildDocx({ bodyXml: body }))
+    const revision = { kind: 'del' as const, author: 'Alice', date: '2026-07-01T10:00:00Z' }
+    const saved = await saveDocx(
+      doc,
+      doc.blocks
+        .filter((block) => !block.hidden)
+        .map((block, i) =>
+          i === index
+            ? { kind: 'xml', xml: block.originalXml!, docxIndex: i, revision }
+            : { kind: 'original', docxIndex: i },
+        ),
+    )
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(xml.match(/<w:delText>/g)).toHaveLength(1)
+    expect(xml).toContain(`<w:delText>${['One', 'Two', 'Three', 'Four'][index]}<`)
+    expect(applyTrackedChangesXml(xml, 'reject').xml).toContain(body)
+  })
+
   it('re-emits w:ins / w:del wrappers when the paragraph is regenerated', async () => {
     const parsed = await parseDocx(await buildDocx({ bodyXml: REVISED_P }))
     const block = parsed.blocks[0]
