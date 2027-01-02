@@ -393,20 +393,19 @@ function lanePlace(
   return { at, sizes, length: along - GAP.along + LANE_PAD }
 }
 
-// edges that skip a layer or point back would cross the nodes between: run them beside the column
 // an elbow, or the curve that leaves and enters as one: both are led by `axis` and `detour`
 const cornered = (arrow: ArrowShape) => arrow.route === 'elbow' || arrow.route === 'curved'
 
 const sameLane = (a: ArrowShape['detour'], b: ArrowShape['detour']) =>
   a?.side === b?.side && a?.offset === b?.offset && a?.from === b?.from && a?.to === b?.to
 
+// edges that skip a layer or point back would cross the nodes between: run them beside the column
 function detours(layers: string[][], down: boolean) {
   const rank = new Map<string, number>()
   layers.forEach((layer, depth) => layer.forEach((id) => rank.set(id, depth)))
   const lanes = { after: 0, before: 0 }
   return (edge: { from: string; to: string }): ArrowShape['detour'] => {
     const span = rank.get(edge.to)! - rank.get(edge.from)!
-    if (span === 1) return undefined
     const after = span < 0 || lanes.after <= lanes.before
     const count = after ? ++lanes.after : ++lanes.before
     const side = down ? (after ? 'right' : 'left') : after ? 'bottom' : 'top'

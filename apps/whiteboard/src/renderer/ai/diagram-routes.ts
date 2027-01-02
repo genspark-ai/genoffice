@@ -23,10 +23,13 @@ const MAX_ASIDE = 20000
 
 const round = (value: number) => Math.round(value * 100) / 100
 
+// from here on, scripts are drawn about twice as wide as Latin, Cyrillic or Arabic letters
+const WIDE = 0x2e80
+
 // about how wide a label is drawn, with its padding
 function labelWidth(text: string): number {
   const wide = (line: string) =>
-    Array.from(line).reduce((sum, char) => sum + (char.codePointAt(0)! > 255 ? 13 : 7), 0)
+    Array.from(line).reduce((sum, char) => sum + (char.codePointAt(0)! >= WIDE ? 13 : 7), 0)
   return Math.min(LINE_LABEL.wide, Math.max(...text.split('\n').map(wide))) + LINE_LABEL.pad
 }
 
@@ -255,7 +258,7 @@ export function roomForWords(shape: Shape): Shape {
 function lines(text: string, width: number): number {
   const most = Math.max(4, Math.floor(width / 8.6))
   const units = (word: string) =>
-    Array.from(word).reduce((sum, char) => sum + (char.codePointAt(0)! > 255 ? 2 : 1), 0)
+    Array.from(word).reduce((sum, char) => sum + (char.codePointAt(0)! >= WIDE ? 2 : 1), 0)
   return text.split('\n').reduce((sum, row) => {
     let [rows, used] = [1, 0]
     for (const word of row.split(' ')) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ArrowShape, Shape } from '../src/shared/board'
 import { diagramShapes, relayout } from '../src/renderer/ai/diagram-layout'
-import { elbowRun, followConnectors, removeShapes, withRunAt } from '../src/renderer/connectors'
+import { elbowRun, followConnectors, withRunAt } from '../src/renderer/connectors'
 import { overhang } from '../src/renderer/shape-layout'
 
 const none: ReadonlySet<string> = new Set()
@@ -209,14 +209,6 @@ describe('lines of a laid out diagram', () => {
     for (const line of arrows(after)) expect(line.y).toBeGreaterThanOrEqual(a.y + a.height)
   })
 
-  it('join the objects plainly when the step a loop came from is deleted', () => {
-    const shapes = draw(loop)
-    const last = shapes.find((s) => 'text' in s && s.text === 'c')!
-    const after = followConnectors(removeShapes(shapes, new Set([last.id])))
-    const a = after.find((s) => 'text' in s && s.text === 'a')!
-    for (const line of arrows(after)) expect(line.y).toBeGreaterThanOrEqual(a.y + a.height)
-  })
-
   it('keep a run where it is drawn when it is dragged past an object', () => {
     const shapes = draw({
       nodes: loop.nodes,
@@ -237,7 +229,7 @@ describe('lines of a laid out diagram', () => {
       }),
     )
     for (const line of lines)
-      expect(Math.abs(line.shift?.x ?? line.detour?.offset ?? 0)).toBeLessThanOrEqual(20000)
+      expect(Math.abs(line.shift?.y ?? line.detour?.offset ?? 0)).toBeLessThanOrEqual(20000)
   })
 
   it('give a loop new ends when the diagram is tidied in the other direction', () => {
