@@ -277,7 +277,7 @@ const BORDER_LINE_STYLE_TYPES: Record<string, BorderStyleTypes> = {
 type ActiveRange = NonNullable<ReturnType<ActiveWorkbook['getActiveRange']>>
 
 /// What the gate on the engine's reorder commands (App) answers for these cells.
-function reorderVerdict(
+export function reorderVerdict(
   state: LazyWorkbookState,
   sheetId: string,
   bounds: readonly SortBounds[],

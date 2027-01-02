@@ -38,6 +38,46 @@ function sheetXml(workbookPath: string): string {
 }
 
 test.describe('sheets: ribbon batch-1 features', () => {
+  test('Data Tools stays usable at normal and folded widths and rejects unequal ranges', async () => {
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'sheets-data-tools',
+      openFile: FIXTURE,
+    })
+    try {
+      const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
+      await waitForWorkbook(sheets)
+      await sheets.getByRole('button', { name: 'Data', exact: true }).click()
+      const tools = sheets.locator('[data-group="appGroupDataTools"]')
+      const remove = sheets.locator('button[data-tip="Remove Duplicates"]')
+      const compare = sheets.locator('button[data-tip="Compare Data"]')
+      await launched.app.evaluate(({ BrowserWindow }) => {
+        for (const win of BrowserWindow.getAllWindows()) win.setContentSize(760, 800)
+      })
+      await expect(tools).toHaveClass(/ribbon-collapsed/)
+      await (await reveal(sheets, remove)).click()
+      const dedupe = sheets.getByRole('dialog', { name: 'Remove Duplicates' })
+      await dedupe.getByRole('button', { name: 'Cancel' }).click()
+      await (await reveal(sheets, compare)).click()
+      const dialog = sheets.getByRole('dialog', { name: 'Compare Data' })
+      await dialog.getByLabel('Range 1').fill('A1:B3')
+      await dialog.getByLabel('Range 2').fill('C1:C3')
+      await dialog.getByRole('button', { name: 'OK' }).click()
+      await expect(dialog).toContainText('Select two ranges with the same number of columns.')
+      await expect(dialog.getByLabel('Range 1')).toHaveValue('A1:B3')
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await launched.app.evaluate(({ BrowserWindow }) => {
+        for (const win of BrowserWindow.getAllWindows()) win.setContentSize(1280, 800)
+      })
+      await expect(tools).not.toHaveClass(/ribbon-collapsed/)
+      await expect(remove).toBeVisible()
+      await expect(compare).toBeVisible()
+      await expect(tools.locator('button[data-tip="Highlight Duplicates"]')).toBeVisible()
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-data-tools')
+    }
+  })
+
   test('a folded group opened in a narrow window stays closed after the window widens and narrows again', async () => {
     const launched = await launchShell({
       onboardingSeen: true,

@@ -374,6 +374,29 @@ export const DATA_GLYPHS = {
     knock: () => <Clear d={X_MARK} />,
     badge: () => <path className="wd-s-red" style={MARK} d={X_MARK} />,
   },
+  highlightDuplicates: {
+    box: 32,
+    // Reserve the red X for Remove Duplicates when the ribbon hides labels.
+    body: () => (
+      <>
+        <Sheet32 header />
+        <g className="wd-f-orange" style={{ stroke: 'none' }}>
+          <rect x="4" y="13" width="7" height="6" />
+          <rect x="20" y="13" width="7" height="6" />
+        </g>
+      </>
+    ),
+  },
+  dataCompare: {
+    box: 32,
+    body: () => (
+      <>
+        <Grid x={2.5} y={5.5} w={7} h={21} cols={1} rows={3} header />
+        <Grid x={22.5} y={5.5} w={7} h={21} cols={1} rows={3} header />
+        <path className="wd-s-blue" style={MARK} d="M12 16h8m-3-3 3 3-3 3m-2 0-3-3 3-3" />
+      </>
+    ),
+  },
   dataValidation: {
     box: 32,
     // two entry boxes and a line between: a green check on the top one, a red

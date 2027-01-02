@@ -594,6 +594,7 @@ import {
   prepareCustomSort as prepareCustomSortImpl,
   type RibbonCommandContext,
 } from './ribbon-actions'
+import { defaultCompareRangeA, runDataCompare, runHighlightDuplicates } from './compare-actions'
 import {
   handleApplyHeaderFooter as handleApplyHeaderFooterImpl,
   handleExportPdf as handleExportPdfImpl,
@@ -5723,6 +5724,10 @@ export function App({
   }
 
   function handleRibbonCommand(command: string): void {
+    if (command === 'cf-highlight-duplicates' || command === 'cf-highlight-unique') {
+      runHighlightDuplicates(ribbonContext(), command === 'cf-highlight-unique')
+      return
+    }
     if (command.startsWith('query-refresh:')) {
       void refreshQueryConnection(command.slice('query-refresh:'.length))
       return
@@ -7282,6 +7287,8 @@ export function App({
         />
       )}
       <ExcelShell
+        onGetCompareRangeA={() => defaultCompareRangeA(ribbonContext())}
+        onApplyDataCompare={(config) => runDataCompare(ribbonContext(), config)}
         sidePane={formatPane}
         openingWorkbook={openingWorkbook}
         prompt={prompt}

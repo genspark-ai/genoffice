@@ -84,6 +84,8 @@ import {
 import { stepFontSize } from './font-size-ladder'
 import { COLLAPSED_CLASS, installRibbonFit } from './ribbon-fit'
 import { scrollRibbonOnWheel } from './ribbon-wheel'
+import { CompareDataDialog } from './CompareDataDialog'
+import type { DataCompareConfig } from './compare-actions'
 
 import type { ChartSeriesVisualState } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import type { ChangePlan } from '@genoffice/xlsx-gateway/domain/workbook.types'
@@ -468,6 +470,10 @@ interface ExcelShellProps {
   /// data is asked about first, and may have grown by then. `keyColumn` is the sheet column the
   /// first level starts on, null for the first one of the selection.
   readonly onPrepareCustomSort: (open: (keyColumn: number | null) => void) => void
+  /// Default first range for the Data Comparison dialog (the active selection)
+  readonly onGetCompareRangeA: () => string
+  /// Apply the comparison; returns an error message, or null on success
+  readonly onApplyDataCompare: (config: DataCompareConfig) => Promise<string | null>
   /// Effective protection of the active sheet (null = unknown / demo).
   readonly onGetSheetProtection: () => { protected: boolean; hasPassword: boolean } | null
   /// Protect Sheet dialog result; resolve to an error message or null.
@@ -656,6 +662,8 @@ export function ExcelShell({
   onAttach,
   onGetSortColumns,
   onPrepareCustomSort,
+  onGetCompareRangeA,
+  onApplyDataCompare,
   onGetSheetProtection,
   onProtectSheet,
   onUnprotectSheet,
@@ -817,6 +825,7 @@ export function ExcelShell({
   /// Non-null while the Sort dialog is open; see onPrepareCustomSort for `keyColumn`.
   const [sortDialog, setSortDialog] = useState<{ readonly keyColumn: number | null } | null>(null)
   const [showDedupeDialog, setShowDedupeDialog] = useState(false)
+  const [showCompareDialog, setShowCompareDialog] = useState(false)
   const [showCreateTable, setShowCreateTable] = useState(false)
   const [showResizeTable, setShowResizeTable] = useState(false)
   const [showNameManager, setShowNameManager] = useState(false)
@@ -922,6 +931,7 @@ export function ExcelShell({
     else if (command === 'sort-custom-open')
       onPrepareCustomSort((keyColumn) => setSortDialog({ keyColumn }))
     else if (command === 'remove-duplicates-open') setShowDedupeDialog(true)
+    else if (command === 'data-compare-open') setShowCompareDialog(true)
     else if (command === 'table-create-open') setShowCreateTable(true)
     else if (command === 'table-resize-open') setShowResizeTable(true)
     else if (command === 'name-manager-open') setShowNameManager(true)
@@ -1489,6 +1499,13 @@ export function ExcelShell({
       )}
       {showDedupeDialog && (
         <RemoveDuplicatesDialog onCommand={onCommand} onClose={() => setShowDedupeDialog(false)} />
+      )}
+      {showCompareDialog && (
+        <CompareDataDialog
+          defaultRangeA={onGetCompareRangeA()}
+          onApply={onApplyDataCompare}
+          onClose={() => setShowCompareDialog(false)}
+        />
       )}
       {showCreateTable && (
         <TableRangeDialog
@@ -3438,6 +3455,20 @@ function Ribbon({
             detail={t('appInSelection')}
             icon="removeDuplicates"
             onClick={() => onCommand('remove-duplicates-open')}
+          />
+          <RibbonButton
+            large
+            label={t('appHighlightDuplicates')}
+            detail={t('appHighlightDuplicatesDetail')}
+            icon="highlightDuplicates"
+            onClick={() => onCommand('cf-highlight-duplicates')}
+          />
+          <RibbonButton
+            large
+            label={t('appDataCompare')}
+            detail={t('appDataCompareDetail')}
+            icon="dataCompare"
+            onClick={() => onCommand('data-compare-open')}
           />
           <RibbonButton
             large
