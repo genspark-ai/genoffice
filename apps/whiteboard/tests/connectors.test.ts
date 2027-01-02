@@ -750,6 +750,12 @@ describe('an end fixed to a side, and an elbow run set aside', () => {
     )
   })
 
+  it('keeps a run that was set out past an object where it was set', () => {
+    const past = withRunAt(link('a', 'b', { route: 'elbow' }), [a, b], { x: -40, y: 0 }, 6)
+    expect(past.shift).toEqual({ x: -240 })
+    expect(route(past)[1].x).toBe(-40)
+  })
+
   it('follows its objects with the run still set aside by as much', () => {
     const moved = withRunAt(link('a', 'b', { route: 'elbow' }), [a, b], { x: 140, y: 0 }, 6)
     const far = box('b', 500, 200)

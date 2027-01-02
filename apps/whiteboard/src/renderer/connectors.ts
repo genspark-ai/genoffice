@@ -200,19 +200,12 @@ function elbow(
   }
   const p = side(from, start, b)
   const q = side(to, end, a)
-  // the run across stays between the two faces when the objects come closer: past one of them
-  // it would pass behind that object
-  const between = (one: number, other: number, moved = 0) => {
-    const half = Math.abs(one - other) / 2
-    const most = from && to ? Math.max(0, half - GAP) : Infinity
-    return (one + other) / 2 + Math.max(-most, Math.min(most, moved))
-  }
   if (horizontal ? Math.abs(p.y - q.y) < 1 : Math.abs(p.x - q.x) < 1) return [p, q]
   if (horizontal) {
-    const mid = between(p.x, q.x, shift.x)
+    const mid = (p.x + q.x) / 2 + (shift.x ?? 0)
     return [p, { x: mid, y: p.y }, { x: mid, y: q.y }, q]
   }
-  const mid = between(p.y, q.y, shift.y)
+  const mid = (p.y + q.y) / 2 + (shift.y ?? 0)
   return [p, { x: p.x, y: mid }, { x: q.x, y: mid }, q]
 }
 
@@ -758,10 +751,7 @@ export function withRunAt(
   const halfway = elbowRun(plain, byId)
   if (!halfway) return arrow
   const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, point[way] - halfway.a[way]))
-  // kept as far as it is drawn: the run stays between the faces of its objects
-  const drawn = elbowRun({ ...plain, shift: { [way]: by } }, byId)
-  const shift = { [way]: drawn ? drawn.a[way] - halfway.a[way] : by }
-  const next = Math.abs(by) < slack ? rest : { ...rest, shift }
+  const next = Math.abs(by) < slack ? rest : { ...rest, shift: { [way]: by } }
   // not into an object the line is led round: there the run would be gone under the pointer
   return elbowRun(next, byId) ? next : arrow
 }
