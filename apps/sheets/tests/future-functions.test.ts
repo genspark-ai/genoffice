@@ -53,6 +53,38 @@ describe('withFutureFunctionMarkers', () => {
   })
 })
 
+describe('names bound by LET and LAMBDA', () => {
+  // The stored form; the formula bar shows the plain one.
+  it.each([
+    '_xlfn.LET(_xlpm.x,2,_xlpm.x*21)',
+    '_xlfn.LET(_xlpm.bags,B2,_xlpm.total,_xlpm.bags*4,_xlpm.total+_xlpm.bags)',
+    '_xlfn.LET(_xlpm.rows,_xlfn._xlws.FILTER(A2:A9,B2:B9>0),SUM(_xlpm.rows))',
+    '_xlfn.LAMBDA(_xlpm.a,_xlpm.b,_xlpm.a+_xlpm.b)(1,2)',
+    '_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.n,_xlpm.n+1),_xlpm.f(3))',
+    '_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a,_xlpm.a*_xlpm.b))(A5)',
+    'SUM(_xlfn.MAP(A1:A3,_xlfn.LAMBDA(_xlpm.v,IF(_xlpm.v>1,{1,2},0))))',
+  ])('marks them for storage: %s', (stored) => {
+    const typed = stored.replace(/_xlop\.(\w+)/g, '[$1]').replace(/_xl(?:fn|ws|pm)\./g, '')
+    expect(withFutureFunctionMarkers(typed)).toBe(stored)
+    expect(withFutureFunctionMarkers(stored)).toBe(stored)
+  })
+
+  it('leaves text, sheets, tables, columns and names outside the call alone', () => {
+    expect(withFutureFunctionMarkers('x+LET(x,1,x&"x"&x!A1&\'x\'!A1&x[x]&SUM(x:x))+x')).toBe(
+      'x+_xlfn.LET(_xlpm.x,1,_xlpm.x&"x"&x!A1&\'x\'!A1&x[x]&SUM(x:x))+x',
+    )
+    // The value of a name cannot use that name.
+    expect(withFutureFunctionMarkers('LET(rate,rate+1,Rate*2)')).toBe(
+      '_xlfn.LET(_xlpm.rate,rate+1,_xlpm.Rate*2)',
+    )
+  })
+
+  it('does not take an unfinished call for a declaration', () => {
+    expect(withFutureFunctionMarkers('LET(x,1)')).toBe('_xlfn.LET(x,1)')
+    expect(withFutureFunctionMarkers('OUTLET(x,1,x)')).toBe('OUTLET(x,1,x)')
+  })
+})
+
 describe('spillsDynamicArray', () => {
   it('recognises spill functions at any depth, in any case, with or without markers', () => {
     expect(spillsDynamicArray('FILTER(A:A,B:B>0)')).toBe(true)

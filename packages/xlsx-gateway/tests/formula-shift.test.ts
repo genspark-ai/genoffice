@@ -351,6 +351,7 @@ describe('future function markers', () => {
     const saved = applyDefinedNamesState(workbook, {
       names: [
         { name: 'Budget_xlfn.Total', formula: 'Budget_xlfn.Total(A1)' },
+        { name: 'AddTax', formula: 'LAMBDA(price,price*1.2)' },
         { name: 'FutureTotal', formula: `'Data_xlfn.Total'!MINIFS(A1:A3,A1:A3,">0")` },
       ],
       preserveNames: [],
@@ -358,6 +359,9 @@ describe('future function markers', () => {
 
     expect(saved).toContain(
       '<definedName name="Budget_xlfn.Total">Budget_xlfn.Total(A1)</definedName>',
+    )
+    expect(saved).toContain(
+      '<definedName name="AddTax">_xlfn.LAMBDA(_xlpm.price,_xlpm.price*1.2)</definedName>',
     )
     expect(saved).toContain(
       `<definedName name="FutureTotal">'Data_xlfn.Total'!_xlfn.MINIFS(A1:A3,A1:A3,"&gt;0")</definedName>`,
