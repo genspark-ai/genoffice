@@ -52,6 +52,7 @@ import { planExternalLinkBreak } from '@genoffice/xlsx-gateway/gateway/xlsx-exte
 import { CliError, EXIT } from '../result'
 import { sheetNotFoundHints } from '../suggest'
 import { xlsxSidecarPath } from '../resources'
+import { refreshChartCaches, type ChartCell, type TouchedCells } from './xlsx-chart-caches'
 
 export type Scalar = string | number | boolean | null
 
@@ -1273,6 +1274,17 @@ export interface WriteOutcome {
   notes?: { code: string; message: string }[]
 }
 
+interface WriteOptions {
+  plan?: SheetEditPlan
+  structuralOps?: readonly SheetStructuralOps[]
+  /** original → new sheet names applied by `plan`; the written file carries the new ones */
+  renames?: Record<string, string>
+  /** the declarative save payloads of the DSL ops the in-memory workbook cannot hold */
+  gateway?: GatewayPayloads
+  /** cached formula results to write as `<v>` (formulas untouched) */
+  formulaValues?: readonly SheetFormulaValues[]
+}
+
 /**
  * Writes the edits, then evaluates the formulas on the written file and
  * re-applies the same edits with the results as cached values, so readers
@@ -1284,19 +1296,44 @@ export async function writeWorkbook(
   source: Buffer,
   edits: readonly CellEdit[],
   outputPath: string,
-  opts: {
-    plan?: SheetEditPlan
-    structuralOps?: readonly SheetStructuralOps[]
-    /** original → new sheet names applied by `plan`; the written file carries the new ones */
-    renames?: Record<string, string>
-    /** the declarative save payloads of the DSL ops the in-memory workbook cannot hold */
-    gateway?: GatewayPayloads
-    /** cached formula results to write as `<v>` (formulas untouched) */
-    formulaValues?: readonly SheetFormulaValues[]
-  } = {},
+  opts: WriteOptions = {},
+): Promise<WriteOutcome> {
+  const touched: TouchedCells = new Map()
+  const outcome = await writeCells(source, edits, outputPath, opts, touched)
+  try {
+    await refreshCharts(outputPath, touched)
+  } catch {
+    // best effort like the formula caches: the file is complete, and Excel renews a chart on open
+  }
+  return outcome
+}
+
+async function writeCells(
+  source: Buffer,
+  edits: readonly CellEdit[],
+  outputPath: string,
+  opts: WriteOptions,
+  /** filled with the cells whose value the written file changed */
+  touched: TouchedCells,
 ): Promise<WriteOutcome> {
   const { plan, structuralOps = [], renames = {}, gateway = EMPTY_PAYLOADS } = opts
   const notes: { code: string; message: string }[] = []
+  const touch = (sheetName: string, cells: readonly { row: number; column: number }[]) => {
+    const name = renames[sheetName] ?? sheetName
+    const before = touched.get(name) ?? []
+    if (before !== 'all') touched.set(name, [...before, ...cells])
+  }
+  for (const [sheetName, cells] of Map.groupBy(
+    edits.filter((e) => e.writeValue),
+    (e) => e.sheetName,
+  )) {
+    touch(sheetName, cells)
+  }
+  for (const { sheetName, cells } of opts.formulaValues ?? []) touch(sheetName, cells)
+  // moved and hidden rows or columns change what a chart shows as well
+  for (const { sheetName } of [...structuralOps, ...gateway.filterStates]) {
+    touched.set(renames[sheetName] ?? sheetName, 'all')
+  }
   // same rule as the app: a picture placed in a cell is that cell's content
   for (const image of gateway.cellImageAdditions) {
     const replaced = edits.some(
@@ -1398,6 +1435,7 @@ export async function writeWorkbook(
     if (values.length) {
       const second = await save(values)
       await atomicWriteFile(outputPath, second.buffer)
+      for (const { sheetName, cells } of values) touch(sheetName, cells)
     }
     // A skipped audit (the engine has no 1904 date system support) means no
     // cache was compared, so no cache may be claimed current.
@@ -1466,6 +1504,97 @@ export async function writeWorkbook(
       dependentsWarning: `formula caches were not refreshed (${message}); formula cells that depend on the edited cells keep their previous cached values and recalculate on open`,
     }
   }
+}
+
+/** Renews the data the charts of a written workbook keep of the cells in `touched`. */
+async function refreshCharts(path: string, touched: TouchedCells): Promise<void> {
+  if (touched.size === 0 || !xlsxSidecarPath()) return
+  const source = await readFile(path)
+  const entries = await createBufferEntrySource(source)
+  const charts = (await entries.paths()).filter((p) => /^xl\/charts\/chart[^/]*\.xml$/.test(p))
+  if (charts.length === 0) return
+  const replaced = new Map<string, string>()
+  await withOpenWorkbook(path, async (client, wb) => {
+    const styles = wb.styles ?? []
+    const read = async (sheetName: string, range: Bounds) => {
+      const meta = wb.sheets.find((s) => s.name === sheetName)
+      if (!meta) return undefined
+      const rows = Array.from({ length: range.endRow - range.startRow + 1 }, () =>
+        Array<ChartCell | undefined>(range.endColumn - range.startColumn + 1).fill(undefined),
+      )
+      const hiddenRows = new Set<number>()
+      const hiddenColumns = new Set<number>()
+      const columnStyles = new Map<number, number>()
+      for (const span of meta.columnWidths ?? []) {
+        for (
+          let c = Math.max(span.startColumn, range.startColumn);
+          c <= Math.min(span.endColumn, range.endColumn);
+          c++
+        ) {
+          if (span.hidden) hiddenColumns.add(c)
+          if (span.styleIndex !== undefined) columnStyles.set(c, span.styleIndex)
+        }
+      }
+      const pending: { row: number; column: number }[] = []
+      // a chart often refers to rows kept free for later, past the last one in use: the engine
+      // refuses to read there, and they are blank
+      const used = {
+        ...range,
+        endRow: Math.min(range.endRow, meta.rowCount - 1),
+        endColumn: Math.min(range.endColumn, meta.columnCount - 1),
+      }
+      for (const band of recalcBands(used, RANGE_CELL_CAP)) {
+        const r = await readRangeIndexed(client, wb.sessionId, meta.id, band)
+        const rowStyles = new Map((r.rows ?? []).map((row) => [row.row, row.styleIndex]))
+        for (const row of r.rows ?? []) if (row.hidden) hiddenRows.add(row.row)
+        for (const c of r.cells) {
+          const row = rows[c.row - range.startRow]
+          if (!row || c.column < range.startColumn || c.column > range.endColumn) continue
+          if (c.value === undefined || c.value === null) {
+            if (c.formula) pending.push({ row: c.row, column: c.column })
+            continue
+          }
+          const style = c.styleIndex ?? rowStyles.get(c.row) ?? columnStyles.get(c.column)
+          const format = style === undefined ? undefined : styles[style]?.numberFormat
+          const text = displayText(c.value, format, wb.date1904 === true)
+          row[c.column - range.startColumn] = { value: c.value, text }
+        }
+      }
+      if (pending.length) {
+        // a formula that computes the empty string is saved without a value, like one that could
+        // not be computed: only the engine tells them apart
+        const open = new Set(pending.map((cell) => `${cell.row} ${cell.column}`))
+        const evaluated = await recalcRange(client, path, sheetName, boundingBox(pending))
+        for (const cell of evaluated.cells) {
+          if (!open.delete(`${cell.row} ${cell.column}`)) continue
+          if ([UNKNOWN_FUNCTION_RESULT, UNPARSED_RESULT].includes(cell.formatted)) return undefined
+          const value = cell.boolean ?? cell.number ?? cell.formatted
+          rows[cell.row - range.startRow]![cell.column - range.startColumn] = {
+            value,
+            text: cell.formatted,
+          }
+        }
+        if (open.size > 0) return undefined
+      }
+      return { rows, hiddenRows, hiddenColumns }
+    }
+    for (const chart of charts) {
+      const before = await entries.readText(chart)
+      // one chart that cannot be read must not keep the others from it
+      const after = await refreshChartCaches(before, touched, read).catch(() => before)
+      if (after !== before) replaced.set(chart, after)
+    }
+  })
+  if (replaced.size === 0) return
+  const { buffer } = await assembleWithJsZip(source, {
+    replaced,
+    added: new Map(),
+    addedBinary: new Map(),
+    touchedEntries: [...replaced.keys()],
+    removedEntries: [],
+    addedEntries: [],
+  })
+  await atomicWriteFile(path, buffer)
 }
 
 // ── external links (genoffice#2109) ────────────────────────────────────

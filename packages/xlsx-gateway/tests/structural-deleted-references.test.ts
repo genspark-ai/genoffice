@@ -217,6 +217,18 @@ describe('references whose cells are all deleted', () => {
     )
   })
 
+  it('are forgotten as the full range of filtered error bars, which Excel cannot open', () => {
+    const plus = (full: string, shown: string): string =>
+      `<c:errBars><c:plus><c:numRef>${full}<c:f>${shown}</c:f></c:numRef></c:plus></c:errBars>`
+    const full =
+      '<c:extLst><c:ext uri="{1}"><c15:fullRef><c15:sqref>Data!$E$2:$E$5</c15:sqref></c15:fullRef></c:ext></c:extLst>'
+    expect(
+      shiftChartReferences(plus(full, 'Data!$E$2:$E$4'), SHEET, [
+        { kind: 'remove-cols', index: 4, count: 1 },
+      ]),
+    ).toBe(plus('', '#REF!'))
+  })
+
   it('still abort in the formula of a cell', () => {
     const cell = '<row r="9"><c r="A9"><f>Data!A2*2</f><v>4</v></c></row>'
     const xml = `<worksheet><sheetData>${cell}</sheetData></worksheet>`
