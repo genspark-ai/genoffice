@@ -188,7 +188,7 @@ import {
   patchZoteroDocumentDataXml,
 } from './zotero-doc-props'
 import { applyPropertyChanges, type PropertyChanges } from './doc-properties'
-import { patchHfPicturesXml } from './run-picture'
+import { patchHfPictureAlignXml, patchHfPicturesXml } from './run-picture'
 import {
   injectIntoParagraph,
   paragraphPermMarkers,
@@ -1720,9 +1720,10 @@ export async function saveDocx(
         ? patchHfPictureHyperlinksXml(linked, hf.pictureHyperlinks)
         : linked
     const base = led && hf.linkFieldEdits ? applyLinkFieldEdits(led, hf.linkFieldEdits) : led
-    if (base && (hf.pictureOnly || hf.keepContent)) return base
-    if (base && hf.replaces) return replacedHfPartXml(kind, hf, base, options.pageCount)
-    return headerFooterPartXml(kind, hf, undefined, base, options.pageCount, basis)
+    const aligned = base ? patchHfPictureAlignXml(base, hf.pictureAlign) : base
+    if (aligned && (hf.pictureOnly || hf.keepContent)) return aligned
+    if (aligned && hf.replaces) return replacedHfPartXml(kind, hf, aligned, options.pageCount)
+    return headerFooterPartXml(kind, hf, undefined, aligned, options.pageCount, basis)
   }
   const planHeaderFooter = async (
     kind: 'header' | 'footer',

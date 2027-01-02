@@ -2614,7 +2614,8 @@ export function makeHfPictureLineEl(
     const turn = hfPictureTurnDecls(img)
     if (turn.length) node.setAttribute('style', `${node.style.cssText};${turn.join(';')}`)
     // the strip's editing selects it by this (hf-float-edit), and Insert Link links it
-    if (img.hlinkDrawing != null) node.dataset.hfOwnDrawing = String(img.hlinkDrawing)
+    const ownDrawing = img.drawing ?? img.hlinkDrawing
+    if (ownDrawing != null) node.dataset.hfOwnDrawing = String(ownDrawing)
     el.append(node)
   }
   return el

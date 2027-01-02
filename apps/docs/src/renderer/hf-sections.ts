@@ -162,10 +162,11 @@ function pendingForRef(
 }
 
 /** results per edit maps and image list: consumers compare image lists by identity */
-const editedImagesMemo = new WeakMap<
+type EditedImagesMemo = WeakMap<
   object,
-  WeakMap<object, WeakMap<object, WeakMap<HfImage[], HfImage[]>>>
->()
+  WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<HfImage[], HfImage[]>>>>
+>
+const editedImagesMemo: EditedImagesMemo = new WeakMap()
 const NO_EDITS = {}
 
 const bytesUrl = (bytes: NonNullable<HfPictureLink['bytes']>): string =>
@@ -182,21 +183,25 @@ export function withHfPictureEdits(
   const edits = value?.pictureEdits
   const links = value?.pictureLinks
   const leads = value?.pictureHyperlinks
-  if (!images || (!edits && !links && !leads)) return images
+  const alignMap = value?.pictureAlign
+  if (!images || (!edits && !links && !leads && !alignMap)) return images
   let byLinks = editedImagesMemo.get(edits ?? NO_EDITS)
   if (!byLinks) editedImagesMemo.set(edits ?? NO_EDITS, (byLinks = new WeakMap()))
   let byLeads = byLinks.get(links ?? NO_EDITS)
   if (!byLeads) byLinks.set(links ?? NO_EDITS, (byLeads = new WeakMap()))
-  let memo = byLeads.get(leads ?? NO_EDITS)
-  if (!memo) byLeads.set(leads ?? NO_EDITS, (memo = new WeakMap()))
+  let byAlign = byLeads.get(leads ?? NO_EDITS)
+  if (!byAlign) byLeads.set(leads ?? NO_EDITS, (byAlign = new WeakMap()))
+  let memo = byAlign.get(alignMap ?? NO_EDITS)
+  if (!memo) byAlign.set(alignMap ?? NO_EDITS, (memo = new WeakMap()))
   const hit = memo.get(images)
   if (hit) return hit
   const out = images.map((image): HfImage => {
+    const alignment = alignMap?.[image.line?.n ?? -1]
+    let img = alignment ? { ...image, align: alignment } : image
     const bytes = image.linkDrawing == null ? undefined : links?.[image.linkDrawing]?.bytes
-    let img = image
     if (bytes) {
       // the save drops the crop with the old bytes
-      const { crop: _old, ...rest } = image
+      const { crop: _old, ...rest } = img
       img = { ...rest, dataUrl: bytesUrl(bytes) }
     }
     // where it leads from now on: a link put on, changed or taken off since the file was read
@@ -344,6 +349,7 @@ export function hfTextCommit(prev: HeaderFooter | undefined, next: HeaderFooter)
   const pictureEdits = prev?.pictureEdits ?? next.pictureEdits
   const pictureLinks = prev?.pictureLinks ?? next.pictureLinks
   const pictureHyperlinks = prev?.pictureHyperlinks ?? next.pictureHyperlinks
+  const pictureAlign = prev?.pictureAlign ?? next.pictureAlign
   const linkFieldEdits = prev?.linkFieldEdits ?? next.linkFieldEdits
   // a commit that carries the runs but not what their placeholders stand for keeps the bytes
   const newPictures =
@@ -357,6 +363,7 @@ export function hfTextCommit(prev: HeaderFooter | undefined, next: HeaderFooter)
     ...(pictureEdits ? { pictureEdits } : {}),
     ...(pictureLinks ? { pictureLinks } : {}),
     ...(pictureHyperlinks ? { pictureHyperlinks } : {}),
+    ...(pictureAlign ? { pictureAlign } : {}),
     ...(linkFieldEdits ? { linkFieldEdits } : {}),
     ...(newPictures ? { newPictures } : {}),
   }
@@ -625,6 +632,34 @@ export function withHfPictureEdit(
     edits: {
       ...state.edits,
       [target.key]: { ...cur, pictureEdits: { ...cur.pictureEdits, [drawing]: merged } },
+    },
+    links: state.links,
+  }
+}
+
+/** Align only a picture on a line of its own. A pending text edit must still be saved. */
+export function withHfPictureAlignment(
+  state: HfSectionState,
+  si: number,
+  kind: HfKind,
+  variant: HfView,
+  drawing: number,
+  align: 'left' | 'center' | 'right',
+): Pick<HfSectionState, 'edits' | 'links'> | null {
+  const target = hfCommitTarget(state, si, kind, variant)
+  if (!target) return null
+  const shown = resolveHf(state, si, kind, variant)
+  const image = shown.images?.find((img) => img.drawing === drawing || img.hlinkDrawing === drawing)
+  const line = image?.line?.n
+  if (line == null) return null
+  const resolved = shown.value ?? { text: '' }
+  const cur =
+    state.edits[target.key] ??
+    (Object.values(state.edits).includes(resolved) ? resolved : { ...resolved, pictureOnly: true })
+  return {
+    edits: {
+      ...state.edits,
+      [target.key]: { ...cur, pictureAlign: { ...cur.pictureAlign, [line]: align } },
     },
     links: state.links,
   }

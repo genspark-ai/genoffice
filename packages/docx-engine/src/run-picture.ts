@@ -1,17 +1,57 @@
 import {
   applyImageWrap,
   applyImageZOrder,
+  mergePPrFormat,
   patchImageParagraphXml,
   resizeAnchoredPictureXml,
   resizeInlinePictureXml,
   setAnchorWrapDistances,
   setDrawingAltText,
   swapAnchorWrap,
+  xmlSegments,
 } from './generate'
 import { HF_DRAWING_RE, hfMovablePictureFrag, picTransformOf, runPictureAnchorOf } from './parse'
+import { rawPPrOf } from './parse-props'
 import { decodeEntities } from './parse-xml-text'
 import { noteTurnRoom } from './picture-turn'
 import type { HfPictureEdit, ImageWrap } from './types'
+
+/** Write w:jc back onto picture-only inline paragraphs of a header/footer part (#3540).
+ *  The ordinal matches HfImage.line.n (picture lines in document order); drawings
+ *  with text of their own or floating anchors are left byte-for-byte alone. */
+export function patchHfPictureAlignXml(
+  partXml: string,
+  align: Record<number, 'left' | 'center' | 'right'> | undefined,
+): string {
+  if (!align || Object.keys(align).length === 0) return partXml
+  let line = -1
+  let out = ''
+  let cursor = 0
+  // Pictures inside a layout table belong to its cell runs, outside HfImage.line.
+  const tables = xmlSegments(partXml, 'w:tbl', 0, partXml.length)
+  for (const seg of xmlSegments(partXml, 'w:p', 0, partXml.length)) {
+    if (tables.some((table) => seg.start > table.start && seg.start < table.end)) continue
+    const para = partXml.slice(seg.start, seg.end)
+    if (!/<w:drawing[\s>]/.test(para) || !/<wp:inline[\s>]/.test(para) || /<w:t[\s>]/.test(para))
+      continue
+    line++
+    const val = align[line]
+    if (!val) continue
+    out += partXml.slice(cursor, seg.start) + setPictureParaJc(para, val)
+    cursor = seg.end
+  }
+  return cursor === 0 ? partXml : out + partXml.slice(cursor)
+}
+
+function setPictureParaJc(para: string, value: 'left' | 'center' | 'right'): string {
+  // Read only this paragraph's own properties, including <w:pPr/>. The shared
+  // merger orders w:jc and leaves the nested properties of w:pPrChange intact.
+  const raw = rawPPrOf(para)
+  const expanded = raw?.replace(/\s*\/>$/, '></w:pPr>') ?? ''
+  const next = mergePPrFormat(expanded, { align: value }, undefined, new Set(['w:jc']))
+  const at = raw ? para.indexOf(raw) : para.indexOf('>') + 1
+  return para.slice(0, at) + next + para.slice(at + (raw?.length ?? 0))
+}
 
 const EMU_PER_PX = 9525
 

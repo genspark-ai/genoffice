@@ -314,6 +314,7 @@ export {
 export { turnedBoxOf } from './picture-turn'
 export {
   patchHfPicturesXml,
+  patchHfPictureAlignXml,
   patchRunPictureXml,
   runPictureAltOf,
   setRunPictureAlt,

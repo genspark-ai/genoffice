@@ -12,6 +12,7 @@ import {
   resolveHf,
   withHfEdit,
   withHfLink,
+  withHfPictureAlignment,
   withHfPictureEdit,
   type HfSectionState,
 } from '../src/renderer/hf-sections'
@@ -329,6 +330,40 @@ describe('hfSaveOptions', () => {
       kind: 'header',
       variant: 'even',
     })
+  })
+})
+
+describe('alignment of header picture lines', () => {
+  function withPictures() {
+    const s = threeSections()
+    s.parsed!.hfParts!.rH1.images = [
+      { dataUrl: 'first', hlinkDrawing: 0, line: { n: 0, before: 0 } },
+      { dataUrl: 'banner', floating: true, drawing: 1 },
+      { dataUrl: 'last', hlinkDrawing: 2, line: { n: 1, before: 1 } },
+    ]
+    return s
+  }
+
+  it('does not redirect a floating or missing picture to the first line', () => {
+    const s = withPictures()
+    expect(withHfPictureAlignment(s, 0, 'header', 'default', 1, 'right')).toBeNull()
+    expect(withHfPictureAlignment(s, 0, 'header', 'default', 99, 'right')).toBeNull()
+  })
+
+  it('keeps text edits made before and after alignment of a linked header', () => {
+    const s = withPictures()
+    const key = editKey(10, 'header', 'default')
+    Object.assign(s, withHfPictureAlignment(s, 1, 'header', 'default', 2, 'center'))
+    expect(s.edits[key]).toMatchObject({ pictureOnly: true, pictureAlign: { 1: 'center' } })
+    Object.assign(s, withHfEdit(s, 0, 'header', 'default', hf('typed')))
+    Object.assign(s, withHfPictureAlignment(s, 1, 'header', 'default', 0, 'right'))
+    expect(s.edits[key].pictureOnly).toBeUndefined()
+    expect(s.edits[key]).toMatchObject({ text: 'typed', pictureAlign: { 0: 'right', 1: 'center' } })
+    expect(resolveHf(s, 1, 'header', 'default').images?.map((img) => img.align)).toEqual([
+      'right',
+      undefined,
+      'center',
+    ])
   })
 })
 
