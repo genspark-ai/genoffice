@@ -370,20 +370,26 @@ export function applyImageWrap(
   },
   marginAlign?: { h: 'left' | 'center' | 'right'; v: 'top' | 'center' | 'bottom' },
   zOrder?: number,
-  /** address one drawing in a paragraph that carries several; defaults to the first */
+  /**
+   * address one drawing in a paragraph that carries several; without it,
+   * edit the first floating drawing, else the first (#3566)
+   */
   location?: ShapeDrawingLocation,
 ): string {
   // Never strip or inject wrap elements across sibling drawings in one paragraph:
   // Word rejects an anchor with no wrap element (genoffice#3565).
-  const seg = location
-    ? shapeDrawingSegment(xml, location)
-    : xmlSegments(xml, 'w:drawing', 0, xml.length)[0]
-  // A caller without a location may pass a bare wp:anchor or wp:inline fragment.
-  // A missing explicit target must never broaden the edit to the paragraph.
-  if (!seg) return location ? xml : rewriteImageWrap(xml, wrap, posOffset, marginAlign, zOrder)
-  const drawing = xml.slice(seg.start, seg.end)
-  const next = rewriteImageWrap(drawing, wrap, posOffset, marginAlign, zOrder)
-  return xml.slice(0, seg.start) + next + xml.slice(seg.end)
+  if (location) {
+    const seg = shapeDrawingSegment(xml, location)
+    if (!seg) return xml
+    const drawing = xml.slice(seg.start, seg.end)
+    const next = rewriteImageWrap(drawing, wrap, posOffset, marginAlign, zOrder)
+    return xml.slice(0, seg.start) + next + xml.slice(seg.end)
+  }
+  const among = inOneDrawing(xml, (drawing) =>
+    rewriteImageWrap(drawing, wrap, posOffset, marginAlign, zOrder),
+  )
+  if (among !== null) return among
+  return rewriteImageWrap(xml, wrap, posOffset, marginAlign, zOrder)
 }
 
 function rewriteImageWrap(
@@ -393,8 +399,6 @@ function rewriteImageWrap(
   marginAlign?: Parameters<typeof applyImageWrap>[3],
   zOrder?: number,
 ): string {
-  const among = inOneDrawing(xml, (d) => applyImageWrap(d, wrap, posOffset, marginAlign, zOrder))
-  if (among !== null) return among
   const hasAnchor = /<wp:anchor[\s>]/.test(xml)
   // Original wrapTight/wrapThrough bytes (including wp:wrapPolygon) — reused as a whole
   // when the target is still the same wrap kind
