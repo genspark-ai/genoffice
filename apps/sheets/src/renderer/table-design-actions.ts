@@ -394,6 +394,16 @@ function planHeaderRoom(
   return { area: { ...area, endRow: area.endRow + 1 }, shiftDown: true }
 }
 
+/// Copies of a range's cells, to write elsewhere. getCellDatas returns the
+/// grid's own objects, which every write changes. What a cell lacks is null, so
+/// that it also clears the cell it lands on.
+function cellCopies(range: ReturnType<UniverWorksheet['getRange']>): unknown[][] {
+  const cells = (range as unknown as { getCellDatas(): (object | null)[][] }).getCellDatas()
+  return cells.map((row) =>
+    row.map((cell) => cell && { v: null, p: null, s: null, ...structuredClone(cell) }),
+  )
+}
+
 /// A plain copy cannot re-point formulas, so blocks holding any are refused
 /// (the user leaves a free row instead).
 function shiftDataDown(worksheet: UniverWorksheet, area: TableRegion): void {
@@ -404,7 +414,7 @@ function shiftDataDown(worksheet: UniverWorksheet, area: TableRegion): void {
   if (formulas.some((row) => row.some((formula) => formula.length > 0))) {
     throw new Error(t('appTableNoRoomForHeader'))
   }
-  const cells = (source as unknown as { getCellDatas(): unknown[][] }).getCellDatas()
+  const cells = cellCopies(source)
   worksheet.getRange(area.startRow + 1, area.startColumn, rows, width).setValues(cells as never)
   worksheet.getRange(area.startRow, area.startColumn, 1, width).clearContent()
 }
@@ -816,7 +826,7 @@ function moveTotalsRow(worksheet: UniverWorksheet, current: TableRegion, next: T
   if (!rowIsFree(worksheet, next.endRow, destination)) return
   const oldWidth = current.endColumn - current.startColumn + 1
   const source = worksheet.getRange(current.endRow, current.startColumn, 1, oldWidth)
-  const cells = (source as unknown as { getCellDatas(): unknown[][] }).getCellDatas()[0] ?? []
+  const cells = cellCopies(source)[0] ?? []
   source.clearContent()
   source.setFontWeight(null)
   const width = next.endColumn - next.startColumn + 1

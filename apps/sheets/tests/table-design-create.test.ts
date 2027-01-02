@@ -1,6 +1,10 @@
+import { LocaleType, LogLevel, Univer, UniverInstanceType } from '@univerjs/core'
+import { FUniver } from '@univerjs/core/facade'
+import { UniverSheetsPlugin } from '@univerjs/sheets'
+import '@univerjs/sheets/facade'
 import { describe, expect, it, vi } from 'vitest'
 
-import { createEditJournal } from '../src/renderer/edit-journal'
+import { createEditJournal, recordTableAdd } from '../src/renderer/edit-journal'
 import { t } from '../src/renderer/i18n/locale'
 import type { LazyWorkbookState, UniverRuntime } from '../src/renderer/univer-state'
 
@@ -88,5 +92,80 @@ describe('Create Table completion signal', () => {
     )
     await flush()
     expect(created).not.toHaveBeenCalled()
+  })
+})
+
+/// A real grid with the list in A1:B4, as the table commands see it.
+function openList() {
+  const univer = new Univer({
+    locale: LocaleType.EN_US,
+    locales: { [LocaleType.EN_US]: {} },
+    logLevel: LogLevel.ERROR,
+  })
+  univer.registerPlugin(UniverSheetsPlugin)
+  univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
+    id: 'book',
+    sheetOrder: ['s1'],
+    sheets: {
+      s1: {
+        id: 's1',
+        cellData: {
+          0: { 0: { v: 'Item' }, 1: { v: 'Stock' } },
+          1: { 0: { v: 'Bolt' }, 1: { v: 30 } },
+          2: { 0: { v: 'Nut' }, 1: { s: { bl: 1 } } },
+          3: { 0: { v: 'Cap' }, 1: { v: 20 } },
+        },
+      },
+    },
+  })
+  const univerAPI = FUniver.newAPI(univer)
+  const sheet = univerAPI.getActiveWorkbook()!.getActiveSheet()
+  const { state } = fakeSheet(10)
+  const ctx = {
+    univerRef: { current: { univer, univerAPI } as unknown as UniverRuntime },
+    lazyWorkbookRef: { current: state },
+    setMessage: () => undefined,
+    setPendingEdits: () => undefined,
+    refreshSelection: () => undefined,
+  }
+  return { univer, sheet, state, ctx }
+}
+
+describe('cells that a table moves', () => {
+  it('keep their rows when a new header pushes them down', async () => {
+    const { handleTableDesignCommand } = await import('../src/renderer/table-design-actions')
+    const { univer, sheet, ctx } = openList()
+    handleTableDesignCommand(ctx, 'table-create:A2:B4:0')
+    await flush()
+    expect(sheet.getRange('A1:B5').getValues()).toEqual([
+      ['Item', 'Stock'],
+      [null, null], // the header names, which the mocked add_table writes
+      ['Bolt', 30],
+      ['Nut', null],
+      ['Cap', 20],
+    ])
+    univer.dispose()
+  })
+
+  it('are still in the totals row after a resize', async () => {
+    const { handleTableDesignCommand } = await import('../src/renderer/table-design-actions')
+    const { univer, sheet, state, ctx } = openList()
+    recordTableAdd(state.editJournal, {
+      sheetId: 's1',
+      area: { startRow: 0, startColumn: 0, endRow: 3, endColumn: 1 },
+      name: 'Table1',
+      columnNames: ['Item', 'Stock'],
+      bandedRows: true,
+      totalsRow: true,
+    })
+    sheet.getRange('A1').activate()
+    handleTableDesignCommand(ctx, 'table-resize:A1:B6')
+    await flush()
+    expect(sheet.getRange('A4:B6').getValues()).toEqual([
+      [null, null],
+      [null, null],
+      ['Cap', 20],
+    ])
+    univer.dispose()
   })
 })
