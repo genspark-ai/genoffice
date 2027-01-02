@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
 import {
   addElement,
+  commitSaved,
   createBlankPptx,
   groupElements,
   openPptx,
@@ -9,6 +10,7 @@ import {
   savePptx,
   type GroupElement,
   type OpenedPptx,
+  type Paragraph,
   type TextElement,
 } from '@genoffice/pptx-engine'
 import { runTxn } from '../src/ops/executor'
@@ -194,6 +196,159 @@ describe('setText alignment', () => {
     setText([para('a', 0, { align: 'right' })])
     const to = from === 'pPr' ? 'pPr algn="r"' : from.replace(/(["'])ctr\1/, '"r"')
     expect(xml()).toBe(from ? input.replace(from, to) : input)
+  })
+
+  const GAP = '<a:p><a:endParaRPr lang="en-US" sz="600" dirty="0"/></a:p>'
+  const TABS =
+    '<a:p><a:pPr fontAlgn="base"><a:buClrTx/><a:tabLst/></a:pPr><a:r><a:t>c</a:t></a:r></a:p>'
+  const boxParagraphs = () =>
+    paragraphSlices(opened.deck.slides[0]!.elements[0]!.anchor.originalXml)
+  const reopen = async () => void (opened = await openPptx(await savePptx(opened)))
+
+  it('leaves the paragraphs beside the edited one as they are', async () => {
+    await fromXml(`${GAP}<a:p><a:r><a:t>on Monday</a:t></a:r></a:p>${TABS}`)
+    const op = { op: 'findReplace', find: 'Monday', replace: 'Friday' }
+    expect(runTxn(opened, { ops: [op] }).applied).toBe(true)
+    await reopen()
+    expect(boxParagraphs()).toEqual([GAP, '<a:p><a:r><a:t>on Friday</a:t></a:r></a:p>', TABS])
+  })
+
+  it('does not give new text the look of a run or paragraph deleted before the save', async () => {
+    const bold = '<a:r><a:rPr b="1" sz="4000"/><a:t>BOLD</a:t></a:r>'
+    await fromXml(`<a:p><a:r><a:t>a </a:t></a:r>${bold}</a:p>${GAP}<a:p>${bold}</a:p>`)
+    const first = { srcPara: 0, runs: [{ text: 'a ', srcRun: 0 }] }
+    expect(setText([first, para('', 1)]).applied).toBe(true)
+    const more = { ...first, runs: [...first.runs, { text: 'new' }] }
+    expect(setText([more, para('', 1), { runs: [{ text: 'last' }] }]).applied).toBe(true)
+    const inSession = textElement().text!.paragraphs
+    await reopen()
+    const look = (p: Paragraph) => p.runs.map((r) => [r.text, !!r.bold, r.fontSize])
+    const read = (opened.deck.slides[0]!.elements[0] as TextElement).text!.paragraphs
+    expect(read.map(look)).toEqual(inSession.map(look))
+    expect(read[0]!.runs.map((r) => !!r.bold)).toEqual([false, false])
+  })
+
+  it('keeps the effects of a word when a run added beside it is taken out again', async () => {
+    const word = `${RICH.slice(0, RICH.indexOf('</a:r>'))}</a:r></a:p>`
+    await fromXml(GAP + word)
+    const runs = [{ text: 'a', srcRun: 0 }]
+    expect(setText([para('', 0), { srcPara: 1, runs: [...runs, { text: '!' }] }]).applied).toBe(
+      true,
+    )
+    expect(setText([para('', 0), { srcPara: 1, runs }]).applied).toBe(true)
+    await reopen()
+    expect(boxParagraphs()).toEqual([GAP, word])
+  })
+
+  const PAGE =
+    '<a:fld id="{B5C3E2A1-7D4F-4E1B-9A60-3F2C8D10E955}" type="slidenum"><a:pPr algn="r"/>' +
+    '<a:t>7</a:t></a:fld>'
+
+  it('saves a new level and a new bullet in a group, beside a blank line and a field', async () => {
+    await fromXml(`<a:p><a:r><a:t>a</a:t></a:r>${PAGE}</a:p>${GAP}`)
+    const slide = opened.deck.slides[0]!
+    const other = addElement(slide, { kind: 'textbox', offset: { x: 0, y: 0, cx: 9525, cy: 9525 } })
+    groupElements(opened, 0, [textId, other.id])
+    const box = () => {
+      const group = opened.deck.slides[0]!.elements[0] as GroupElement
+      return { group: group.id, el: group.children[0] as TextElement }
+    }
+    const first = {
+      srcPara: 0,
+      runs: [
+        { text: 'a', srcRun: 0 },
+        { text: '7', srcRun: 1, field: 'slidenum' },
+      ],
+    }
+    for (const format of [{ bullet: 'char' }, { level: 2 }]) {
+      await reopen()
+      const { group, el } = box()
+      const paragraphs = [{ ...first, ...format }, para('', 1)]
+      const op = { op: 'setText', target: { slide: 0, el: el.id }, group, paragraphs }
+      expect(runTxn(opened, { ops: [op] }).applied).toBe(true)
+    }
+    await reopen()
+    const [edited, gap] = box().el.text!.paragraphs
+    expect(edited).toMatchObject({ level: 2, bullet: { type: 'char' } })
+    expect(gap!.runs[0]!.fontSize).toBe(6)
+  })
+
+  /** What a person sees of the paragraphs, a break aside: that has no look of its own */
+  const seen = () =>
+    (opened.deck.slides[0]!.elements[0] as TextElement).text!.paragraphs.map((p) => ({
+      level: p.level ?? 0,
+      size: p.runs[0]?.text === '\n' ? undefined : p.runs[0]?.fontSize,
+      text: p.runs.map((r) => (r.rawXml ? 'equation ' : (r.field ?? '')) + r.text).join(''),
+    }))
+
+  const BIG = '<a:p><a:r><a:rPr sz="3200"/><a:t>c</a:t></a:r><a:endParaRPr sz="4000"/></a:p>'
+  const NO_TEXT = '<a:p><a:r><a:rPr lang="en-US" sz="1200"/></a:r></a:p>'
+  const PYTHON = '<a:p/>'
+  const typed = (text: string, more = {}) => [{ text, ...more }]
+  it.each([
+    ['an equation on a blank line', GAP, { runs: typed('x^2', { equation: 'x^2' }) }],
+    ['a slide number on a blank line', GAP, { runs: typed('7', { field: 'slidenum' }) }],
+    ['a line break on a blank line', GAP, { runs: typed('\n') }],
+    ['two lines on a blank line', GAP, { runs: typed('one\ntwo') }],
+    ['two lines in a run', BIG, { runs: typed('one\ntwo', { srcRun: 0 }) }],
+    ['a line that is cleared', BIG, { runs: typed('', { srcRun: 0 }) }],
+    ['words in a run without any', NO_TEXT, { runs: typed('Hi', { srcRun: 0 }) }],
+    ['a blank line python-pptx wrote', PYTHON, { runs: typed('Hi') }],
+    ['a level on that one', PYTHON, { level: 2, runs: [] }],
+    ['a level in a list', TABS, { level: 1, runs: typed('c', { srcRun: 0 }) }],
+  ])('saves what it shows, and the lines around it as they were: %s', async (_, line, change) => {
+    await fromXml(TABS + PYTHON + line + GAP)
+    const [first, python, , last] = textElement().text!.paragraphs.map((p, srcPara) => ({
+      srcPara,
+      runs: p.runs.map((r, srcRun) => ({ text: r.text, srcRun })),
+    }))
+    expect(setText([first, python, { srcPara: 2, ...change }, last]).applied).toBe(true)
+    const shown = seen()
+    await reopen()
+    const xml = opened.deck.slides[0]!.elements[0]!.anchor.originalXml
+    expect(xml).toContain(`${TABS}${PYTHON}<a:p>`)
+    expect(xml).toContain(`</a:p>${GAP}`)
+    expect(seen()).toEqual(shown)
+    expect(xml).not.toMatch(/<a:t>[^<]*\n/)
+  })
+
+  it('keeps the look of a run that gets more lines, later loses them, or its text', async () => {
+    const pPr = '<a:pPr fontAlgn="base"><a:tabLst/></a:pPr>'
+    const look = '<a:gradFill/><a:effectLst><a:reflection/></a:effectLst>'
+    const rPr = `<a:rPr sz="3200">${look}</a:rPr>`
+    const run = (text: string) => `<a:r>${rPr}<a:t>${text}</a:t></a:r>`
+    const end = '<a:endParaRPr sz="4000"/>'
+    await fromXml(`<a:p>${pPr}${run('word')}${end}</a:p>`)
+    const findReplace = async (find: string, replace: string) => {
+      expect(runTxn(opened, { ops: [{ op: 'findReplace', find, replace }] }).applied).toBe(true)
+      await savePptx(opened)
+      // from here on the file has more pieces than the model
+      commitSaved(opened)
+      return paragraphSlices(textElement().anchor.originalXml)
+    }
+    const br = `<a:br>${rPr}</a:br>`
+    expect(await findReplace('word', 'x\n\ny')).toEqual([
+      `<a:p>${pPr}${run('x')}${br}${br}${run('y')}${end}</a:p>`,
+    ])
+    expect(await findReplace('y', 'z\nz')).toEqual([
+      `<a:p>${pPr}${run('x')}${br}${br}${run('z')}${br}${run('z')}${end}</a:p>`,
+    ])
+    expect(await findReplace('x\n\nz\nz', '')).toEqual([
+      `<a:p>${pPr}${run('')}<a:endParaRPr sz="3200">${look}</a:endParaRPr></a:p>`,
+    ])
+    const font = { op: 'setFont', target: { slide: 0, el: textId }, font: { fontSizePt: 20 } }
+    expect(runTxn(opened, { ops: [font] }).applied).toBe(true)
+    await reopen()
+    expect(seen()[0]!.size).toBe(20)
+  })
+
+  it('goes by the words, not the place, when the slide changed while the editor was open', async () => {
+    await fromXml(GAP + TABS + TABS.replace('>c<', '>d<'))
+    const sent = [para('', 0), para('c', 1), para('d', 2)].map((p) => ({ ...p, untouched: true }))
+    expect(setText([para('', 0), para('new', 1), para('c', 1), para('d', 2)]).applied).toBe(true)
+    expect(setText(sent).applied).toBe(true)
+    const text = textElement().text!.paragraphs.map((p) => p.runs.map((r) => r.text).join(''))
+    expect(text).toEqual(['', 'c', 'd'])
   })
 
   it('leaves the bytes alone without an alignment change, dist included', async () => {

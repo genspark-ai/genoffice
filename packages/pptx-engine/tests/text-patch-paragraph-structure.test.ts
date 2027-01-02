@@ -5,6 +5,8 @@ import type { TextElement } from '../src/types'
 interface RunModel {
   text: string
   bold?: boolean
+  fontSize?: number
+  paraMark?: boolean
   field?: string
   fieldId?: string
 }
@@ -130,5 +132,52 @@ describe('patchTextElementXml paragraph structure', () => {
     const copied = patchTextElementXml(model([[...runs, { text: '7', field: 'slidenum' }]]), xml)
     expect(copied.match(/<a:fld\b/g)).toHaveLength(2)
     expect(copied.split(pPr)).toHaveLength(2)
+  })
+
+  const sp = (...paragraphs: string[]) =>
+    `<p:sp><p:txBody><a:bodyPr/>${paragraphs.join('')}</p:txBody></p:sp>`
+  const MARK = '<a:p><a:endParaRPr lang="en-US" sz="600"><a:ln w="9"/></a:endParaRPr></a:p>'
+  const markRun = { text: '', fontSize: 6, paraMark: true }
+
+  it('writes a new size into the mark of an empty paragraph', () => {
+    const out = patchTextElementXml(model([[{ ...markRun, fontSize: 20 }]]), sp(MARK))
+    expect(out).toBe(sp(MARK.replace('sz="600"', 'sz="2000"')))
+  })
+
+  it('gives text typed into an empty paragraph the look of its mark', () => {
+    const out = patchTextElementXml(model([[{ ...markRun, text: 'Hi' }]]), sp(MARK))
+    const run = '<a:r><a:rPr lang="en-US" sz="600"><a:ln w="9"/></a:rPr><a:t>Hi</a:t></a:r>'
+    expect(out).toBe(sp(MARK.replace('<a:p>', '<a:p>' + run)))
+  })
+
+  const fieldId = '{B5C3E2A1-7D4F-4E1B-9A60-3F2C8D10E955}'
+  const FIELD = `<a:fld id="${fieldId}" type="slidenum"><a:pPr marL="5"/></a:fld>`
+  const field = { text: '', field: 'slidenum', fieldId }
+
+  it('patches a field where it stands', () => {
+    const xml = sp(`<a:p>${FIELD}</a:p>`, '<a:p><a:r><a:t>a</a:t></a:r></a:p>')
+    const same = patchTextElementXml(model([[field], [{ text: 'b' }]]), xml)
+    expect(same).toBe(xml.replace('>a<', '>b<'))
+    const el = model([[{ ...field, bold: true }], [{ text: 'a' }]])
+    el.text!.paragraphs[0]!.align = 'right'
+    expect(patchTextElementXml(el, xml)).toBe(
+      xml
+        .replace('<a:p>', '<a:p><a:pPr algn="r"/>')
+        .replace('"slidenum">', '"slidenum"><a:rPr b="1"/>'),
+    )
+  })
+
+  it('writes again a field that has nothing in it', () => {
+    const empty = `<a:p><a:fld id="${fieldId}" type="slidenum"/></a:p>`
+    const out = patchTextElementXml(model([[{ ...field, bold: true }], [markRun]]), sp(empty, MARK))
+    expect(out).toContain(`type="slidenum"><a:rPr b="1"/><a:t></a:t></a:fld></a:p>${MARK}`)
+  })
+
+  it('writes a field of another kind in place of the old one, and nothing else', () => {
+    const date = { text: '1/2/2027', field: 'datetime1', fieldId }
+    const out = patchTextElementXml(model([[date], [markRun]]), sp(`<a:p>${FIELD}</a:p>`, MARK))
+    expect(out).toContain('type="datetime1"')
+    expect(out).not.toContain('slidenum')
+    expect(out).toContain(MARK)
   })
 })

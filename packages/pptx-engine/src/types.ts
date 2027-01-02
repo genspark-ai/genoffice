@@ -367,6 +367,11 @@ export interface ParagraphDefaultRunProps {
 
 export interface Paragraph {
   runs: TextRun[]
+  /**
+   * How many leading runs are still the ones the file has at their places (absent = all).
+   * With fewer than `runs`, this paragraph is rebuilt and its neighbours are not.
+   */
+  keptRuns?: number
   align?: TextAlign
   /** provenance of align: 'paragraph' or the inheritance layer */
   alignSrc?: string
@@ -530,9 +535,9 @@ interface ElementBase {
   /** Editor dirty flag: when true, save must regenerate OOXML; otherwise originalXml passes through */
   dirty?: boolean
   /**
-   * Text-moved flag: a traced paragraph/run landed at a different index than its
-   * source (reorder, split or insert), so the in-place run patch would inherit the
-   * attributes of the old run now sitting at that position. Set by setText and
+   * Text-moved flag: a traced paragraph landed at a different index than its
+   * source (reorder, split or insert), so the in-place patch would inherit the
+   * attributes of the old paragraph now sitting at that position. Set by setText and
    * consumed by patchTextElementXml, which rebuilds the txBody instead; it stays
    * set until the element is reparsed/materialized (a rebuild cannot clear it while
    * the moved text still occupies a foreign position).

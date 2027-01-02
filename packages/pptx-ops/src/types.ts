@@ -78,6 +78,8 @@ export interface EditParagraph {
   level?: number
   /** Source model paragraph index; the main process uses it to inherit bullet/line spacing etc. (both halves of a split share a source) */
   srcPara?: number
+  /** The editor was not used on this paragraph: the source stands as it is, whatever the runs say */
+  untouched?: true
   /** Per-paragraph format explicitly changed during this edit session (absent = keep the original) */
   bullet?: 'char' | 'number' | 'blip' | 'none'
   bulletChar?: string

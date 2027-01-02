@@ -79,6 +79,18 @@ function dominantRun(runs: TextRun[]): TextRun | undefined {
 
 const FIELD_ID_RE = /^\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$/
 
+/**
+ * Whether the old paragraph still has the words the editor was opened with: the slide can change
+ * while it is open. Fields and equations show what the file does not say.
+ */
+function sameWords(old: Paragraph, p: EditParagraph): boolean {
+  const words = (texts: string[]) => texts.join('').replace(/\s+/g, '')
+  return (
+    words(old.runs.map((r) => (r.field || r.rawXml ? '' : r.text))) ===
+    words(p.runs.map((r) => (r.field || r.equation || r.equationXml ? '' : r.text)))
+  )
+}
+
 export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph[]): Paragraph[] {
   // a field copied in the editor arrives twice: the copy is a field of its own
   const fieldIds = new Set<string>()
@@ -91,6 +103,11 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
   )
   return edited.map((p, pi) => {
     const oldPara = templateParagraph(oldParas, p, pi)
+    // what the editor shows (a rounded size, a space with no glyph) is not what the file says
+    if (p.untouched && oldPara && sameWords(oldPara, p)) {
+      for (const r of oldPara.runs) if (r.fieldId) fieldIds.add(r.fieldId)
+      return oldPara
+    }
     // An untraced single run replacing a mixed paragraph ("Label: text" with a
     // bold label) takes the formatting of the run that carried the text, not
     // the first run's — a rewrite of the whole paragraph is not a rewrite of
@@ -99,12 +116,17 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
       p.runs.length === 1 && p.runs[0]!.srcRun == null && (oldPara?.runs.length ?? 0) > 1
         ? dominantRun(oldPara!.runs)
         : undefined
+    // the runs up to the first one that came, went or moved are still the file's own
+    const intact = oldPara === oldParas[pi] ? (oldPara?.keptRuns ?? oldPara?.runs.length ?? 0) : 0
+    const newLevel = p.level != null && p.level !== (oldPara?.level ?? 0)
+    const moved = p.runs.findIndex((r, ri) => ri >= intact || (r.srcRun ?? ri) !== ri)
     // the fields this edit accounts for itself, by the run each came from
     const keptFields = new Set(
       p.runs.filter((r) => r.field && r.srcRun != null).map((r) => r.srcRun),
     )
     return {
       ...oldPara, // keep unedited paragraph attributes such as bullet/level/line spacing
+      keptRuns: moved < 0 ? undefined : moved,
       runs: p.runs.map((r, ri) => {
         let oldRun =
           r.srcRun != null
@@ -341,11 +363,11 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
       // (lvl attribute removed). For a paragraph with its own bullet (explicit marL + hanging
       // indent), the left indent steps with the level; inherited indents are re-resolved by
       // materialize
-      ...(p.level != null && p.level !== (oldPara?.level ?? 0)
+      ...(newLevel
         ? {
             level: p.level || undefined,
             ...(oldPara?.pPrExplicit?.marL && oldPara.indent != null && oldPara.indent < 0
-              ? { marL: -oldPara.indent * (p.level + 1) }
+              ? { marL: -oldPara.indent * (p.level! + 1) }
               : {}),
           }
         : {}),
@@ -404,7 +426,7 @@ export function collectParagraphFormatPatches(
   return out
 }
 
-/** Whether the edited result differs from the original paragraphs in level (caller uses this to mark dirtyPPr.level + materialize). */
+/** Whether the edited result differs from the original paragraphs in level (caller uses this to materialize). */
 export function levelsChanged(oldParas: Paragraph[], edited: EditParagraph[]): boolean {
   return edited.some((p, pi) => {
     if (p.level == null) return false
