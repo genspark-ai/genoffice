@@ -6,7 +6,8 @@
  *
  * A gutter is a tall blank vertical band with running text on BOTH sides, that
  * is, lines that fill their column. Table columns almost never do, which is what
- * tells a gutter from the gap between two table columns.
+ * tells a gutter from the gap between two table columns. One side may be mostly
+ * a table, as long as the other one is mostly text.
  *
  * Suppression bias is "miss rather than misfire": a page without a certain
  * gutter comes back as a single region and is analyzed exactly as before.
@@ -22,14 +23,20 @@ const MIN_HEIGHT_PT = 80
 const MIN_GAP_EMS = 0.7
 /** each column spans at least this share of the page's written width */
 const MIN_COLUMN_SHARE = 0.2
-/** a line is full when its running text spans this share of its column's width… */
+/** a line is full when it spans this share of its column's width… */
 const FULL_LINE_RATIO = 0.8
-/** …where a wider gap, in ems, separates table cells and not words… */
-const MAX_WORD_GAP_EMS = 1.5
 /** …and at least this share of a column's lines must be full */
 const FULL_LINES_SHARE = 0.35
+/** full lines that must be running text, as a table row may fill its column too… */
+const MIN_PROSE_LINES = 2
+/** …where a wider gap, in ems, separates table cells and not words */
+const MAX_WORD_GAP_EMS = 1.5
 /** two gutters belong to one zone when they share this much of their height */
 const SAME_ZONE_OVERLAP = 0.8
+/** a drawn line cuts off at least this many lines of text */
+const MIN_PART_LINES = 2
+/** |angle| above this (radians, ~15°) makes a char rotated: it has no place in a line */
+const ROTATED_RAD = 0.26
 /** pages with fewer visible chars than this have no columns worth telling apart */
 const MIN_CHARS = 100
 
@@ -87,31 +94,106 @@ function textLength(line: PdfChar[], minStretch: number, maxGap: number): number
   return stretches.reduce((sum, s) => sum + (s.hi - s.lo >= minStretch ? s.hi - s.lo : 0), 0)
 }
 
-/** true when the chars read as one or more columns of running text */
-function isRunningText(chars: readonly PdfChar[], minWidth: number, em: number): boolean {
-  if (chars.length === 0) return false
+/** the running text of a column: its share of the lines, and its longest paragraph in lines */
+interface ColumnText {
+  share: number
+  paragraph: number
+}
+
+/** undefined when the chars cannot be a column, or several, with some running text */
+function columnText(
+  chars: readonly PdfChar[],
+  minWidth: number,
+  em: number,
+): ColumnText | undefined {
+  if (chars.length === 0) return undefined
   const width = maxOf(chars.map((c) => c.box.x1)) - minOf(chars.map((c) => c.box.x0))
-  if (width < minWidth) return false
+  if (width < minWidth) return undefined
   const lines: PdfChar[][] = []
   for (const c of [...chars].sort((a, b) => b.originY - a.originY)) {
     const last = lines[lines.length - 1]
     if (last && last[0]!.originY - c.originY < 0.5 * em) last.push(c)
     else lines.push([c])
   }
+  const minLength = FULL_LINE_RATIO * width
   const minStretch = FULL_LINE_RATIO * minWidth
-  const full = lines.filter(
-    (l) => textLength(l, minStretch, MAX_WORD_GAP_EMS * em) >= FULL_LINE_RATIO * width,
-  )
-  return lines.length >= MIN_LINES && full.length >= FULL_LINES_SHARE * lines.length
+  let full = 0
+  let prose = 0
+  let run = 0
+  let paragraph = 0
+  for (const l of lines) {
+    if (maxOf(l.map((c) => c.box.x1)) - minOf(l.map((c) => c.box.x0)) >= minLength) full++
+    const runs = textLength(l, minStretch, MAX_WORD_GAP_EMS * em) >= minLength
+    run = runs ? run + 1 : 0
+    if (runs) prose++
+    paragraph = Math.max(paragraph, run)
+  }
+  if (lines.length < MIN_LINES || full < FULL_LINES_SHARE * lines.length) return undefined
+  return prose >= MIN_PROSE_LINES ? { share: prose / lines.length, paragraph } : undefined
+}
+
+/**
+ * True when every gutter lies between two columns of text, or between one with a
+ * whole paragraph and one that may be mostly a table. Without that paragraph the
+ * band is a gap inside a table, even if a few lines of text sit above it.
+ */
+function areTextColumns(columns: readonly PdfChar[][], minWidth: number, em: number): boolean {
+  const texts = columns.map((col) => columnText(col, minWidth, em))
+  return texts.every((text, i) => {
+    if (!text) return false
+    const prev = texts[i - 1]
+    if (!prev) return i === 0
+    const mostlyText = [prev, text].filter((t) => t.share >= FULL_LINES_SHARE)
+    return mostlyText.length === 2 || mostlyText.some((t) => t.paragraph >= MIN_LINES)
+  })
+}
+
+/** lines at one height whose ends meet, as a table draws one piece per cell */
+function joinRules(rules: readonly Rect[]): Rect[] {
+  const joined: Rect[] = []
+  for (const r of [...rules].sort((a, b) => a.x0 - b.x0)) {
+    const prev = joined.find((j) => Math.abs(j.y0 - r.y0) <= 1 && r.x0 - j.x1 <= 2)
+    if (prev) prev.x1 = Math.max(prev.x1, r.x1)
+    else joined.push({ ...r })
+  }
+  return joined
+}
+
+/**
+ * The parts of a zone between the drawn lines that run over the text of two
+ * neighboring columns. A wide table may have a gap right on the gutter of the
+ * text around it, and its lines are what tells them apart. Lines never make a
+ * zone, they only shorten it, and a single line of text at either end, such as a
+ * running title, is no reason to.
+ */
+function partsBetweenRules(
+  zone: ColumnZone,
+  columns: readonly PdfChar[][],
+  rules: readonly Rect[],
+  em: number,
+): ColumnZone[] {
+  const ends = columns.map((col) => ({
+    lo: minOf(col.map((c) => c.box.x0)),
+    hi: maxOf(col.map((c) => c.box.x1)),
+  }))
+  const minPart = MIN_PART_LINES * 1.2 * em
+  const cuts = rules
+    .filter((r) => ends.some((e, i) => i > 0 && r.x0 < ends[i - 1]!.hi - em && r.x1 > e.lo + em))
+    .map((r) => (r.y0 + r.y1) / 2)
+    .filter((y) => y - zone.y0 >= minPart && zone.y1 - y >= minPart)
+    .sort((a, b) => a - b)
+  return [...cuts, zone.y1].map((y1, i) => ({ ...zone, y0: cuts[i - 1] ?? zone.y0, y1 }))
 }
 
 /**
  * The multi-column zones of a page, top to bottom. `obstacles` are images and
  * ruled tables: they interrupt a gutter the same way a full-width title does.
+ * `rules` are the horizontal lines drawn on the page.
  */
 export function detectColumnZones(
   chars: readonly PdfChar[],
   obstacles: readonly Rect[],
+  rules: readonly Rect[] = [],
 ): ColumnZone[] {
   const ink = chars.filter((c) => c.text.trim() !== '')
   if (ink.length < MIN_CHARS) return []
@@ -161,6 +243,8 @@ export function detectColumnZones(
   // tallest first: a channel that also crosses the end of a short line is
   // shorter than the true gutter it touches
   const minWidth = MIN_COLUMN_SHARE * (right - left)
+  const upright = ink.filter((c) => Math.abs(c.angle) <= ROTATED_RAD)
+  const isZone = (z: ColumnZone): boolean => areTextColumns(splitZone(upright, z), minWidth, em)
   const zones: ColumnZone[] = []
   for (const c of channels.sort((a, b) => heightOf(b) - heightOf(a))) {
     if (c.hi - c.lo < MIN_GAP_EMS * em) continue
@@ -173,11 +257,17 @@ export function detectColumnZones(
       y1: Math.min(zone?.y1 ?? c.y1, c.y1),
       gutters: [...(zone?.gutters ?? []), { lo: c.lo, hi: c.hi }].sort((a, b) => a.lo - b.lo),
     }
-    if (!splitZone(ink, trial).every((col) => isRunningText(col, minWidth, em))) continue
+    if (!isZone(trial)) continue
     if (zone) Object.assign(zone, trial)
     else zones.push(trial)
   }
-  return zones.sort((a, b) => b.y1 - a.y1)
+  const wholeRules = joinRules(rules)
+  return zones
+    .flatMap((z) => {
+      const parts = partsBetweenRules(z, splitZone(upright, z), wholeRules, em)
+      return parts.length === 1 ? parts : parts.filter((p) => heightOf(p) >= minHeight && isZone(p))
+    })
+    .sort((a, b) => b.y1 - a.y1)
 }
 
 const inZone = (z: ColumnZone, b: Rect): boolean => {

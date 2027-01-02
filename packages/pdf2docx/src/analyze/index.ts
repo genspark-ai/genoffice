@@ -678,12 +678,16 @@ export function analyzePage(extracted: ExtractedPage, opts: AnalyzeOptions = {})
   const columnZones =
     extracted.widthPt > extracted.heightPt
       ? []
-      : detectColumnZones(prepped, [
-          ...latticeBoxes,
-          ...extracted.images
-            .map((img) => img.box)
-            .filter((box) => rectArea(box) < BACKDROP_IMAGE_SHARE * pageArea),
-        ])
+      : detectColumnZones(
+          prepped,
+          [
+            ...latticeBoxes,
+            ...extracted.images
+              .map((img) => img.box)
+              .filter((box) => rectArea(box) < BACKDROP_IMAGE_SHARE * pageArea),
+          ],
+          shapes.strokes.filter((s) => s.orientation === 'h').map((s) => s.box),
+        )
   const regions = splitByZones(prepped, columnZones).map((chars) => {
     const rawLines = groupIntoLines(chars)
     // checkbox form rows (P6) — checked before the stream pass: their single
