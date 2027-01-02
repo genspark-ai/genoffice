@@ -934,6 +934,13 @@ export function slidesIsDirty(webContentsId: number): boolean {
 }
 
 /**
+ * Editors that were let go because another window had the same deck. When the
+ * app quits, all its windows close at once: without this each would count on
+ * the others, and the last changes would be gone without a prompt.
+ */
+const leavingEditors = new Set<number>()
+
+/**
  * Close guard for the slides renderer: true means proceed with closing.
  * Clean -> true; with changes -> Save/Don't Save/Cancel. Choosing Save asks the renderer to run
  * the existing save flow (flushNotes + adoptSavedSlides + Save As dialog for untitled) and
@@ -948,7 +955,13 @@ export async function requestSlidesClose(
   // without a save prompt — the changes are not being discarded. View-only
   // attachments (presenter audience) don't count: they cannot save.
   const shared = sessions.get(contents.id)
-  if (shared && editorAttachedIds(shared).length > 1) return true
+  const wcId = contents.id
+  const staying = (id: number) => id !== wcId && !leavingEditors.has(id)
+  if (shared && editorAttachedIds(shared).some(staying)) {
+    leavingEditors.add(wcId)
+    contents.once('destroyed', () => leavingEditors.delete(wcId))
+    return true
+  }
   // Autosave on and a path exists: save silently and proceed without bothering the user; only a failed save falls through to the dialog
   if (autoSavePrefByWc.get(contents.id) && sessions.get(contents.id)?.path) {
     if (await requestRendererSave(contents)) return true
@@ -8140,13 +8153,21 @@ export function createSlidesWindow(openPath?: string | null): BrowserWindow {
   // the renderer's static <title> must not overwrite them
   win.on('page-title-updated', (event) => event.preventDefault())
   // Close guard for standalone-window mode (tab mode runs the same flow via the shell's tab-manager/window-close path)
+  // A quit closes every window again once one of them has answered; the prompt that is open stays the only one
+  let closePromptInFlight = false
   win.on('close', (event) => {
     if (!slidesIsDirty(win.webContents.id)) return
     event.preventDefault()
-    void requestSlidesClose(win.webContents, win).then((proceed) => {
-      // destroy() exits bypassing this handler (close() would re-enter the guard)
-      if (proceed && !win.isDestroyed()) win.destroy()
-    })
+    if (closePromptInFlight) return
+    closePromptInFlight = true
+    void requestSlidesClose(win.webContents, win)
+      .then((proceed) => {
+        // destroy() exits bypassing this handler (close() would re-enter the guard)
+        if (proceed && !win.isDestroyed()) win.destroy()
+      })
+      .finally(() => {
+        closePromptInFlight = false
+      })
   })
 
   void win.loadURL(rendererUrl(runtime.rendererDevUrl, 'slides'))
