@@ -408,6 +408,7 @@ import { installTsvClipboardFix } from './clipboard-tsv'
 import { installFilteredCopyHook } from './filtered-copy'
 import { installRuleMoves } from './rule-moves'
 import { installSortFormulaRefs } from './sort-formula-refs'
+import { installSortFix } from './sort-function'
 import { installPinyinSortCompare } from './sort-pinyin-compare'
 import { installDeletedLineInfo } from './deleted-line-info'
 import { installFilterRangeOutlineSuppression } from './filter-range-outline'
@@ -2939,6 +2940,8 @@ export function App({
     const couponDisposable = installCouponFix(runtime)
     // OFFSET(A1,0,0,2.5,1) has two rows.
     const offsetDisposable = installOffsetFix(runtime)
+    // =SUMPRODUCT(B2:B4,C2:C4) doesn't get the cells in the order of =SORT(B2:B4).
+    const sortDisposable = installSortFix(runtime)
     // One formula that fails doesn't stop all the others.
     const failedFormulaDisposable = installFailedFormulaFix(runtime)
     // SUM(Costs) uses the new cells of Costs after a row was inserted there.
@@ -4758,6 +4761,7 @@ export function App({
       bondDisposable.dispose()
       couponDisposable.dispose()
       offsetDisposable.dispose()
+      sortDisposable.dispose()
       failedFormulaDisposable.dispose()
       definedNameCacheDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
