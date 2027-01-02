@@ -177,42 +177,288 @@ const CANONICAL_NS_PREFIX: Record<string, string> = {
   'http://schemas.openxmlformats.org/package/2006/content-types': '',
 }
 
-const ROOT_START_TAG = /<(?!\?|!)[^>]*>/
-const XMLNS_DECL = /\sxmlns(?::([A-Za-z_][\w.-]*))?=(["'])([^"']*)\2/g
+interface ParsedAttr {
+  ws: string
+  name: string
+  rawRest: string
+}
+
+interface ParsedStartTag {
+  tagName: string
+  attrs: ParsedAttr[]
+  xmlns: Map<string, string>
+  tail: string
+}
+
+/** Advance past an XML tag body starting after `<`, ignoring `>` inside quoted attribute values. */
+function findTagEnd(xml: string, start: number): number {
+  let quote = ''
+  for (let i = start; i < xml.length; i++) {
+    const ch = xml[i]!
+    if (quote) {
+      if (ch === quote) quote = ''
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return i
+    }
+  }
+  return -1
+}
+
+/** Advance past a markup declaration (`<!DOCTYPE ...>`) including any `[ ... ]` internal subset. */
+function findMarkupDeclEnd(xml: string, start: number): number {
+  let quote = ''
+  let inSubset = false
+  for (let i = start; i < xml.length; i++) {
+    const ch = xml[i]!
+    if (quote) {
+      if (ch === quote) quote = ''
+    } else if (inSubset && xml.startsWith('<!--', i)) {
+      const end = xml.indexOf('-->', i + 4)
+      if (end < 0) return -1
+      i = end + 2
+    } else if (inSubset && xml.startsWith('<?', i)) {
+      const end = xml.indexOf('?>', i + 2)
+      if (end < 0) return -1
+      i = end + 1
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (!inSubset && ch === '[') {
+      inSubset = true
+    } else if (inSubset && ch === ']') {
+      inSubset = false
+    } else if (!inSubset && ch === '>') {
+      return i
+    }
+  }
+  return -1
+}
+
+/** Parse a start or empty-element tag (`<...>`) into its name, tokenized attributes, and xmlns bindings. */
+function parseStartTag(tag: string): ParsedStartTag | null {
+  if (!tag.startsWith('<') || tag.startsWith('</') || !tag.endsWith('>')) return null
+  let i = 1
+  const nameStart = i
+  while (i < tag.length && !/[\s/>]/.test(tag[i]!)) i++
+  const tagName = tag.slice(nameStart, i)
+  if (!tagName) return null
+
+  const attrs: ParsedAttr[] = []
+  const xmlns = new Map<string, string>()
+  while (i < tag.length) {
+    const wsStart = i
+    while (i < tag.length && /\s/.test(tag[i]!)) i++
+    const ws = tag.slice(wsStart, i)
+    if (i === tag.length - 1 && tag[i] === '>') {
+      return { tagName, attrs, xmlns, tail: `${ws}>` }
+    }
+    if (i === tag.length - 2 && tag[i] === '/' && tag[i + 1] === '>') {
+      return { tagName, attrs, xmlns, tail: `${ws}/>` }
+    }
+    if (!ws) return null
+
+    const attrStart = i
+    while (i < tag.length && !/[\s=/>]/.test(tag[i]!)) i++
+    const name = tag.slice(attrStart, i)
+    if (!name) return null
+
+    const eqStart = i
+    while (i < tag.length && /\s/.test(tag[i]!)) i++
+    if (tag[i] !== '=') return null
+    i++
+    while (i < tag.length && /\s/.test(tag[i]!)) i++
+    const q = tag[i]
+    if (q !== '"' && q !== "'") return null
+    const endQuote = tag.indexOf(q, i + 1)
+    if (endQuote < 0) return null
+    const value = tag.slice(i + 1, endQuote)
+    i = endQuote + 1
+    const rawRest = tag.slice(eqStart, i)
+
+    if (name === 'xmlns' || name.startsWith('xmlns:')) {
+      const prefix = name === 'xmlns' ? '' : name.slice(6)
+      if (name.startsWith('xmlns:') && !prefix) return null
+      if (xmlns.has(prefix)) return null
+      xmlns.set(prefix, value)
+    }
+    attrs.push({ ws, name, rawRest })
+  }
+  return null
+}
+
+/** Find the first element start tag, skipping comments, processing instructions, and declarations. */
+function findRootStartTag(xml: string): string | null {
+  let i = 0
+  while (i < xml.length) {
+    const lt = xml.indexOf('<', i)
+    if (lt < 0) return null
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4)
+      if (end < 0) return null
+      i = end + 3
+    } else if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9)
+      if (end < 0) return null
+      i = end + 3
+    } else if (xml.startsWith('<?', lt)) {
+      const end = xml.indexOf('?>', lt + 2)
+      if (end < 0) return null
+      i = end + 2
+    } else if (xml.startsWith('<!', lt)) {
+      const end = findMarkupDeclEnd(xml, lt + 2)
+      if (end < 0) return null
+      i = end + 1
+    } else if (xml[lt + 1] === '/') {
+      return null
+    } else {
+      const end = findTagEnd(xml, lt + 1)
+      return end < 0 ? null : xml.slice(lt, end + 1)
+    }
+  }
+  return null
+}
+
+function rewriteQualifiedName(
+  name: string,
+  renames: ReadonlyMap<string, string>,
+  forAttr: boolean,
+): string | null {
+  const colon = name.indexOf(':')
+  if (colon < 0) return name
+  if (colon === 0 || colon === name.length - 1) return null
+  const prefix = name.slice(0, colon)
+  const want = renames.get(prefix)
+  if (want === undefined) return name
+  // Default namespace declarations do not apply to attributes (XML Namespaces 1.0 §6.2).
+  if (forAttr && want === '') return null
+  const local = name.slice(colon + 1)
+  return want ? `${want}:${local}` : local
+}
+
+function rewriteTag(
+  tag: string,
+  renames: ReadonlyMap<string, string>,
+  rootUris: ReadonlyMap<string, string>,
+  targetUris: ReadonlyMap<string, string>,
+): string | null {
+  if (tag.startsWith('</')) {
+    let i = 2
+    while (i < tag.length && !/[\s>]/.test(tag[i]!)) i++
+    const rawName = tag.slice(2, i)
+    if (!rawName) return null
+    const tail = tag.slice(i)
+    if (!/^\s*>$/.test(tail)) return null
+    const newName = rewriteQualifiedName(rawName, renames, false)
+    return newName === null ? null : `</${newName}${tail}`
+  }
+
+  const parsed = parseStartTag(tag)
+  if (!parsed) return null
+
+  // Check local xmlns declarations on this tag for shadowing or duplicate-xmlns collisions.
+  for (const [p, uri] of parsed.xmlns) {
+    const targetUri = targetUris.get(p)
+    if (targetUri !== undefined && uri !== targetUri) return null
+    const want = renames.get(p)
+    if (want !== undefined) {
+      if (uri !== rootUris.get(p)) return null
+      if (parsed.xmlns.has(want)) return null
+    }
+  }
+
+  // Introducing a default namespace would capture unprefixed elements that had no namespace.
+  if (targetUris.has('') && !parsed.tagName.includes(':') && !parsed.xmlns.has('')) return null
+
+  const newTagName = rewriteQualifiedName(parsed.tagName, renames, false)
+  if (newTagName === null) return null
+
+  let out = `<${newTagName}`
+  for (const attr of parsed.attrs) {
+    let newAttrName: string | null
+    if (attr.name === 'xmlns') {
+      newAttrName = 'xmlns'
+    } else if (attr.name.startsWith('xmlns:')) {
+      const p = attr.name.slice(6)
+      const want = renames.get(p)
+      newAttrName = want === undefined ? attr.name : want ? `xmlns:${want}` : 'xmlns'
+    } else {
+      newAttrName = rewriteQualifiedName(attr.name, renames, true)
+    }
+    if (newAttrName === null) return null
+    out += attr.ws + newAttrName + attr.rawRest
+  }
+  return out + parsed.tail
+}
 
 /**
  * Rewrite namespace prefixes to the ones PowerPoint writes. Tools that re-serialize a part
  * through a generic XML library (Python ElementTree writes `ns0:`, `ns1:`, …) keep the XML
  * namespace-correct, and PowerPoint opens such decks, but every reader here addresses
- * elements by literal prefix and would see an empty presentation. Returns the input unchanged
- * when every declared prefix is already canonical or the rewrite would collide with an
- * existing declaration.
+ * elements by literal prefix and would see an empty presentation. Only element, attribute,
+ * and `xmlns:*` names are rewritten; text nodes, comments, CDATA, and attribute values
+ * (including QName-valued attributes such as `mc:Ignorable` / `xsi:type`) are preserved
+ * verbatim. Returns the input unchanged when every declared prefix is already canonical or
+ * the rewrite would collide with an existing declaration.
  */
 export function canonicalizeNsPrefixes(xml: string): string {
-  const root = ROOT_START_TAG.exec(xml)
+  const root = findRootStartTag(xml)
   if (!root) return xml
-  const declared = new Map<string, string>()
-  for (const m of root[0].matchAll(XMLNS_DECL)) declared.set(m[1] ?? '', m[3]!)
+  const parsedRoot = parseStartTag(root)
+  if (!parsedRoot) return xml
+  const declared = parsedRoot.xmlns
   const renames = new Map<string, string>()
+  const claimed = new Set<string>(declared.keys())
+  const targetUris = new Map<string, string>()
   for (const [prefix, uri] of declared) {
     const want = CANONICAL_NS_PREFIX[uri]
     if (want === undefined || want === prefix || prefix === '') continue
-    if (declared.has(want) && declared.get(want) !== uri) return xml
+    if (claimed.has(want)) return xml
+    claimed.add(want)
     renames.set(prefix, want)
+    targetUris.set(want, uri)
   }
   if (!renames.size) return xml
-  const alt = [...renames.keys()].map((p) => p.replace(/[.-]/g, '\\$&')).join('|')
-  const decl = new RegExp(`(\\sxmlns):(${alt})=`, 'g')
-  const names = new RegExp(`(<\\/?|\\s)(${alt}):(?=[A-Za-z_])`, 'g')
-  return xml
-    .replace(decl, (_, lead: string, p: string) => {
-      const want = renames.get(p)!
-      return want ? `${lead}:${want}=` : `${lead}=`
-    })
-    .replace(names, (_, lead: string, p: string) => {
-      const want = renames.get(p)!
-      return want ? `${lead}${want}:` : lead
-    })
+
+  let out = ''
+  let i = 0
+  while (i < xml.length) {
+    const lt = xml.indexOf('<', i)
+    if (lt < 0) {
+      out += xml.slice(i)
+      break
+    }
+    out += xml.slice(i, lt)
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4)
+      if (end < 0) return xml
+      out += xml.slice(lt, end + 3)
+      i = end + 3
+    } else if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9)
+      if (end < 0) return xml
+      out += xml.slice(lt, end + 3)
+      i = end + 3
+    } else if (xml.startsWith('<?', lt)) {
+      const end = xml.indexOf('?>', lt + 2)
+      if (end < 0) return xml
+      out += xml.slice(lt, end + 2)
+      i = end + 2
+    } else if (xml.startsWith('<!', lt)) {
+      const end = findMarkupDeclEnd(xml, lt + 2)
+      if (end < 0) return xml
+      out += xml.slice(lt, end + 1)
+      i = end + 1
+    } else {
+      const end = findTagEnd(xml, lt + 1)
+      if (end < 0) return xml
+      const rewritten = rewriteTag(xml.slice(lt, end + 1), renames, declared, targetUris)
+      if (rewritten === null) return xml
+      out += rewritten
+      i = end + 1
+    }
+  }
+  return out
 }
 
 /** A block that is one object (ink, an extended chart, a 3D model): a frame in the Choice, or a picture in the Fallback. */
