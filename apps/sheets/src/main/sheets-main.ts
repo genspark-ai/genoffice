@@ -3062,7 +3062,8 @@ export function resetSheetsShuttingDown(): void {
   shutdownLatch.reset()
 }
 
-app.on('before-quit', markSheetsShuttingDown)
+// Not on macOS: there it is the user's own ⌘Q, and the prompts follow it
+if (process.platform !== 'darwin') app.on('before-quit', markSheetsShuttingDown)
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     shutdownLatch.mark()
