@@ -253,9 +253,10 @@ function tableParagraphs(
   maxWidthPx: number,
 ): TableParagraph[] {
   const paras: TableParagraph[] = []
+  const align: TableParagraph['align'] = cell.attrs?.align ?? undefined
   for (const child of cell.content ?? []) {
     if (child.type === 'paragraph') {
-      paras.push({ runs: runsFromInline(ctx, child.content, maxWidthPx) })
+      paras.push({ runs: runsFromInline(ctx, child.content, maxWidthPx), align })
     }
   }
   return paras.length > 0 ? paras : [{ runs: [] }]

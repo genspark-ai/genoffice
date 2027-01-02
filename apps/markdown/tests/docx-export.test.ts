@@ -83,6 +83,16 @@ describe('docx export', () => {
     expect(table?.table?.rows[1]?.[1]?.paras.join('')).toBe('1')
   })
 
+  it('table columns keep their alignment', async () => {
+    const parsed = await exportAndParse(
+      '| Item | Unit | Qty | Price |\n| --- | :--- | :---: | ---: |\n| Pen | box | 2 | $3.50 |',
+    )
+    const rows = parsed.blocks.find((b) => b.type === 'table')?.table?.rows
+    const aligns = rows?.map((row) => row.map((cell) => cell.richParas?.[0]?.align))
+    const columns = [undefined, 'left', 'center', 'right']
+    expect(aligns).toEqual([columns, columns])
+  })
+
   it('block math becomes a native OMML equation', async () => {
     const editor = createEditor('$$\n\\frac{a}{b}\n$$')
     const mapping = await mapDocToSaveBlocks(editor.getJSON(), noImages)
