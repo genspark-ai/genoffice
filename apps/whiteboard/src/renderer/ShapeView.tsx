@@ -9,6 +9,7 @@ import { MarkerGlyph } from './markers'
 import {
   LABELS,
   labelRows,
+  LINE_LABEL,
   LINE,
   bracePath,
   SECTION_SIDE,
@@ -270,9 +271,6 @@ function SectionRows({ shape }: { shape: Extract<Shape, { type: 'rectangle' }> }
   )
 }
 
-// the width an arrow label wraps at, unless it keeps its own lines
-const LABEL_WIDTH = 160
-
 export function arrowLabelLines(
   label: string,
   size: number,
@@ -280,14 +278,14 @@ export function arrowLabelLines(
   nowrap = false,
   font?: string,
 ): number {
-  return linesFor(label, nowrap ? Infinity : LABEL_WIDTH, size, bold, font).length
+  return linesFor(label, nowrap ? Infinity : LINE_LABEL.wide, size, bold, font).length
 }
 
 function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
   const size = shape.fontSize ?? 14
   const lines = linesFor(
     shape.label ?? '',
-    shape.nowrap ? Infinity : LABEL_WIDTH,
+    shape.nowrap ? Infinity : LINE_LABEL.wide,
     size,
     shape.bold,
     shape.font,

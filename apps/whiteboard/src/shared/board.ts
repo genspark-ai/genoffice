@@ -255,11 +255,14 @@ const shape = z.discriminatedUnion('type', [
     route: z.enum(['straight', 'elbow', 'curved']).optional(),
     // the way an elbow leaves and enters while its objects are apart along it
     axis: z.enum(['horizontal', 'vertical']).optional(),
-    // an elbow that runs beside both objects instead of between them
+    // an elbow that runs beside both objects instead of between them. `from` and `to` are how far
+    // along that side of its object an end sits; without them it faces the gap between the two
     detour: z
       .object({
         side: z.enum(['left', 'right', 'top', 'bottom']),
         offset: z.number().min(0).max(20000),
+        from: z.number().min(0).max(1).optional(),
+        to: z.number().min(0).max(1).optional(),
       })
       .optional(),
     // an elbow or curve that goes round the objects in its way instead of through them

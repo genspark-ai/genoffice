@@ -1,4 +1,5 @@
 import type { Shape, SummarySide } from '../shared/board'
+import { midpoint } from './connectors'
 import { bounds, type Box } from './geometry'
 import { GLYPH_LABEL, header, shapeDef } from './shape-library'
 import { LANE_HEADER } from './swimlanes'
@@ -95,11 +96,28 @@ function summaryArea(side: SummarySide, width: number, height: number) {
         }
 }
 
+// where the label of a line wraps (ShapeView), and the room round its words
+export const LINE_LABEL = { wide: 160, pad: 12 }
+
+// about the room the label of a line takes, which may stand out past the line's own box
+function lineLabelBox(shape: Extract<Shape, { type: 'arrow' }>) {
+  if (!shape.label) return []
+  const size = shape.fontSize ?? 14
+  const long = shape.label.split('\n').map((line) => (labelWidth(line) / LABELS.size) * size)
+  const most = shape.nowrap ? Infinity : LINE_LABEL.wide
+  const rows = long.reduce((sum, width) => sum + Math.max(1, Math.ceil(width / most)), 0)
+  const width = Math.min(most, Math.max(...long)) + LINE_LABEL.pad
+  const height = rows * size * LINE + 6
+  const at = midpoint(shape.points, shape.labelAt)
+  return [{ x: shape.x + at.x - width / 2, y: shape.y + at.y - height / 2, width, height }]
+}
+
 /**
  * About where what an object draws outside its own box stands: the labels under a topic, the
- * brace and the name of a summary. Nothing for an object that draws nothing there.
+ * label of a line, the brace and the name of a summary. Nothing for an object that draws nothing there.
  */
 export function overhang(shape: Shape): { x: number; y: number; width: number; height: number }[] {
+  if (shape.type === 'arrow') return lineLabelBox(shape)
   if (shape.type !== 'frame' || !shape.summary) return labelsBox(shape)
   const summary = shape.summary
   const area = summaryArea(summary, shape.width, shape.height)

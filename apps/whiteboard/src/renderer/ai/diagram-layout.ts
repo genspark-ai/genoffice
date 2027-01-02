@@ -10,6 +10,8 @@ import { arrowThrough, centerOf, connectable, followConnectors } from '../connec
 import { bounds, turnedPoint, type Box } from '../geometry'
 import { labelRoom } from '../shape-layout'
 import { LIBRARY, libraryEntry, libraryShape, type ShapeName } from '../shape-library'
+import { placeLabels } from './diagram-labels'
+import { roomForWords, routeLines, type Led } from './diagram-routes'
 import { LANE_HEADER, laneAt, poolLanes, sizePool, swimlaneShapes } from '../swimlanes'
 
 export interface DiagramSpec {
@@ -391,35 +393,19 @@ function lanePlace(
   return { at, sizes, length: along - GAP.along + LANE_PAD }
 }
 
-// edges that skip a layer or point back would cross the nodes between: run them beside the column
 // an elbow, or the curve that leaves and enters as one: both are led by `axis` and `detour`
 const cornered = (arrow: ArrowShape) => arrow.route === 'elbow' || arrow.route === 'curved'
 
-function detours(layers: string[][], at: Map<string, Box>, down: boolean, always = false) {
+const sameLane = (a: ArrowShape['detour'], b: ArrowShape['detour']) =>
+  a?.side === b?.side && a?.offset === b?.offset && a?.from === b?.from && a?.to === b?.to
+
+// edges that skip a layer or point back would cross the nodes between: run them beside the column
+function detours(layers: string[][], down: boolean) {
   const rank = new Map<string, number>()
   layers.forEach((layer, depth) => layer.forEach((id) => rank.set(id, depth)))
   const lanes = { after: 0, before: 0 }
   return (edge: { from: string; to: string }): ArrowShape['detour'] => {
     const span = rank.get(edge.to)! - rank.get(edge.from)!
-    if (span === 1) return undefined
-    if (span > 1) {
-      const from = at.get(edge.from)!
-      const to = at.get(edge.to)!
-      const fromAt = from.x + from.width / 2
-      const toAt = to.x + to.width / 2
-      // a wide, shallow elbow leaves through the side of its node, past that layer's siblings
-      const sideways =
-        Math.abs(toAt - fromAt) >= Math.abs(to.y + to.height / 2 - from.y - from.height / 2)
-      const lo = Math.min(fromAt, toAt) - GAP.across / 2
-      const hi = Math.max(fromAt, toAt) + GAP.across / 2
-      const blocked = layers.slice(rank.get(edge.from)! + 1, rank.get(edge.to)!).some((layer) =>
-        layer.some((id) => {
-          const box = at.get(id)!
-          return box.x + box.width >= lo && box.x <= hi
-        }),
-      )
-      if (!blocked && !sideways && !always) return undefined
-    }
     const after = span < 0 || lanes.after <= lanes.before
     const count = after ? ++lanes.after : ++lanes.before
     const side = down ? (after ? 'right' : 'left') : after ? 'bottom' : 'top'
@@ -847,7 +833,7 @@ const MAX_LANE = 20000
 // the frames instead.
 function tierRoutes(rows: string[][], at: Map<string, Box>, down: boolean, wide: number) {
   const row = new Map(rows.flatMap((ids, index) => ids.map((node) => [node, index] as const)))
-  const detourFor = detours(rows, at, down, true)
+  const detourFor = detours(rows, down)
   return (edge: { from: string; to: string }): Pick<ArrowShape, 'axis' | 'detour'> => {
     const span = row.get(edge.to)! - row.get(edge.from)!
     const beside = Math.abs(span) > 1 ? detourFor(edge) : undefined
@@ -912,7 +898,12 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
   const shapeIds = new Map<string, string>()
   const made = new Map(
     spec.nodes.map((node) => {
-      const drawn = { ...nodeShape(node.shape, id(), node.text), ...node.size }
+      const usual = nodeShape(node.shape, id(), node.text)
+      const def = libraryEntry(node.shape)
+      // a given size is the size; a table row's shape grows by its lines below, and a symbol has
+      // its words under it
+      const sized = node.size || node.key || (def && 'glyph' in def)
+      const drawn = sized ? { ...usual, ...node.size } : roomForWords(usual)
       // a table row's lines under its name all show
       const more = node.key ? Math.max(0, node.text.split('\n').length - 2) * LINE_ROOM : 0
       const shape = keyed({ ...drawn, height: drawn.height + more }, node.key)
@@ -1004,18 +995,18 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
       y: start.y + (down ? box.y : box.x),
     }
   })
-  const detourFor = detours(layers, at, down)
-  const arrows: Shape[] = spec.edges
-    .filter((e) => shapeIds.has(e.from) && shapeIds.has(e.to) && e.from !== e.to)
-    .map((edge) => ({ edge, detour: detourFor(edge) }))
-    .map(({ edge, detour }) => ({
-      ...connector(id(), origin, shapeIds.get(edge.from)!, shapeIds.get(edge.to)!),
-      ...(pooled || tree ? { axis: down ? ('vertical' as const) : ('horizontal' as const) } : {}),
-      ...(detour ? { detour } : {}),
-      ...(edge.label ? { label: edge.label } : {}),
-    }))
+  const joined = spec.edges.filter(
+    (e) => shapeIds.has(e.from) && shapeIds.has(e.to) && e.from !== e.to,
+  )
+  const led = routeLines(layers, at, down, joined)
+  const arrows: Shape[] = joined.map((edge, index) => ({
+    ...connector(id(), origin, shapeIds.get(edge.from)!, shapeIds.get(edge.to)!),
+    ...led[index],
+    ...(edge.label ? { label: edge.label } : {}),
+  }))
   // arrows first so the nodes are drawn over the line ends
-  return followConnectors([...pool, ...arrows, ...nodes])
+  const drawn = followConnectors([...pool, ...arrows, ...nodes])
+  return placeLabels(drawn, new Set(arrows.map((arrow) => arrow.id)))
 }
 
 interface Link {
@@ -1148,10 +1139,7 @@ function tidiedTiers(
     if (shape.type === 'arrow') {
       const route = routes.get(shape.id)
       if (!route) return shape
-      const same =
-        route.axis === shape.axis &&
-        route.detour?.side === shape.detour?.side &&
-        route.detour?.offset === shape.detour?.offset
+      const same = route.axis === shape.axis && sameLane(route.detour, shape.detour)
       if (same) return shape
       changed = true
       const { detour: _, axis: __, shift: ___, ...rest } = shape
@@ -1532,17 +1520,34 @@ export function tidied(
     tree && spots
       ? framesAround(shapes, members, boxes, tree, picked, moves, structure!)
       : undefined
-  const detourFor = spots ? () => undefined : detours(layers, at, down)
-  const lanes = new Map<string, ArrowShape['detour']>()
-  for (const edge of edges)
-    if (cornered(edge.arrow) && !edge.arrow.locked) lanes.set(edge.arrow.id, detourFor(edge))
+  const turns = axis ? { axis } : {}
+  const lanes = new Map<string, Led>()
+  const led = edges.filter(({ arrow }) => cornered(arrow) && !arrow.locked)
+  const routes = spots
+    ? led.map((): Led => turns)
+    : routeLines(
+        layers,
+        at,
+        down,
+        led.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
+      )
+  led.forEach(({ arrow }, index) => {
+    const route = routes[index]
+    // between the rows, ends someone put on a point of an object stay there and lead the line
+    const held = !spots && (arrow.fromAt || arrow.toAt) && !route.detour
+    lanes.set(arrow.id, held ? { ...turns, avoid: true } : route)
+  })
   let changed = false
   const next = shapes.map((shape) => {
     if (shape.type === 'arrow' && (lanes.has(shape.id) || ports.has(shape.id))) {
-      const detour = lanes.has(shape.id) ? lanes.get(shape.id) : shape.detour
-      const turn = lanes.has(shape.id) ? axis : shape.axis
+      const lane = lanes.get(shape.id)
+      const detour = lane ? lane.detour : shape.detour
+      const turn = lane ? lane.axis : shape.axis
       const style = ports.get(shape.id)
       const ends = style ?? shape
+      const shift = lane ? lane.shift : shape.shift
+      // switched off by someone, it stays off
+      const avoid = shape.avoid ?? lane?.avoid
       // a line the structure drew is an elbow again once the map is in another, or once its
       // topic is somewhere the structure draws no line of its own
       const straight = (shape.route ?? 'straight') === 'straight'
@@ -1557,10 +1562,12 @@ export function tidied(
         ? (style.bends ?? []).map((bend) => ({ x: origin.x + bend.x, y: origin.y + bend.y }))
         : had
       if (
-        detour?.side === shape.detour?.side &&
-        detour?.offset === shape.detour?.offset &&
+        sameLane(detour, shape.detour) &&
         turn === shape.axis &&
         route === shape.route &&
+        shift?.x === shape.shift?.x &&
+        shift?.y === shape.shift?.y &&
+        avoid === shape.avoid &&
         sameSpot(ends.fromAt, shape.fromAt) &&
         sameSpot(ends.toAt, shape.toAt) &&
         bends.length === had.length &&
@@ -1582,7 +1589,8 @@ export function tidied(
         ...(route ? { route } : {}),
         ...(turn ? { axis: turn } : {}),
         ...(detour ? { detour } : {}),
-        ...(lanes.has(shape.id) || !shape.shift ? {} : { shift: shape.shift }),
+        ...(shift ? { shift } : {}),
+        ...(avoid === undefined ? {} : { avoid }),
         ...(ends.fromAt ? { fromAt: ends.fromAt } : {}),
         ...(ends.toAt ? { toAt: ends.toAt } : {}),
       }
@@ -1602,13 +1610,15 @@ export function tidied(
     changed = true
     return { ...shape, x: shape.x + move.x, y: shape.y + move.y }
   })
+  // where a structure draws the lines itself, the labels stay where they are
+  const labels = new Set(spots ? [] : lanes.keys())
   if (pool && fitted) {
     const sized = sizePool(next, pool, fitted.sizes, fitted.length)
-    return sized === next && !changed ? shapes : followConnectors(sized)
+    return placeLabels(sized === next && !changed ? shapes : followConnectors(sized), labels)
   }
   // a line that runs on behind the topics it passes is drawn before them all
   const back = (shape: Shape) => Boolean(ports.get(shape.id)?.back)
   const sorted = next.some(back) ? [...next.filter(back), ...next.filter((s) => !back(s))] : next
   if (sorted.some((shape, index) => shape !== next[index])) changed = true
-  return changed ? followConnectors(sorted) : shapes
+  return placeLabels(changed ? followConnectors(sorted) : shapes, labels)
 }

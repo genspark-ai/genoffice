@@ -302,6 +302,7 @@ function cut(x: number, y1: number, y2: number, obstacles: Span[]): boolean {
 // Leaves and enters through the faces toward the gap between layers, then runs in a lane
 // past every object in its span; both are measured against the objects as they are now.
 // An end with an object sitting on that face uses its lane-side face, then the face behind.
+// An end with a place on the lane's side leaves from there, unless an object stands beside it.
 function detoured(
   from: Shape,
   to: Shape,
@@ -355,10 +356,25 @@ function detoured(
     const behind = through(dir > 0 ? -1 : 1)
     return behind.clear ? behind : first
   }
-  const start = leave(from, f, down ? 1 : -1, [t, ...obstacles])
-  const end = leave(to, t, above ? -1 : 1, [f, ...obstacles])
-  const lo = Math.min(start.run, end.run)
-  const hi = Math.max(start.run, end.run)
+  const beside = (shape: Shape, place: number | undefined, others: Span[]) => {
+    // on a turned object the side of the lane is another one
+    if (place === undefined || turnOf(shape)) return
+    const across = far ? 1 : 0
+    const at = vertical ? { x: across, y: place } : { x: place, y: across }
+    const { x, y } = flip(portExit(shape, at))
+    const blocked = others.some(
+      (o) => (far ? o.x + o.width > x : o.x < x) && o.y < y && o.y + o.height > y,
+    )
+    return blocked ? undefined : { run: y, path: [{ x, y }] }
+  }
+  const out = beside(from, detour.from, [t, ...obstacles])
+  const back = beside(to, detour.to, [f, ...obstacles])
+  const start = out ?? leave(from, f, down ? 1 : -1, [t, ...obstacles])
+  const end = back ?? leave(to, t, above ? -1 : 1, [f, ...obstacles])
+  // beside both objects in full where it leaves from their sides, as the layout sets its lanes
+  const sides = out && back ? [f.y, t.y, f.y + f.height, t.y + t.height] : []
+  const lo = Math.min(start.run, end.run, ...sides)
+  const hi = Math.max(start.run, end.run, ...sides)
   const inSpan = [f, t, ...obstacles.filter((o) => o.y < hi && o.y + o.height > lo)]
   const lane = far
     ? Math.max(...inSpan.map((o) => o.x + o.width)) + detour.offset
@@ -727,12 +743,17 @@ export function withRunAt(
   const byId = new Map(shapes.map((shape) => [shape.id, shape]))
   const run = elbowRun(arrow, byId)
   if (!run) return arrow
-  const moved = run.upright ? point.x - run.a.x : point.y - run.a.y
   // set across for an upright run and up or down for a level one: it is that run's alone
   const way = run.upright ? 'x' : 'y'
-  const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, (arrow.shift?.[way] ?? 0) + moved))
   const { shift: _, ...rest } = arrow
-  return (Math.abs(by) < slack ? rest : { ...rest, shift: { [way]: by } }) as ArrowShape
+  // measured on the line as it lies by itself: halfway, it may be led round an object
+  const { avoid: __, ...plain } = rest
+  const halfway = elbowRun(plain, byId)
+  if (!halfway) return arrow
+  const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, point[way] - halfway.a[way]))
+  const next = Math.abs(by) < slack ? rest : { ...rest, shift: { [way]: by } }
+  // not into an object the line is led round: there the run would be gone under the pointer
+  return elbowRun(next, byId) ? next : arrow
 }
 
 /**
