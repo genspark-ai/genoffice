@@ -97,6 +97,13 @@ describe('a date read from text', () => {
     expect(ymd('12 November 2026')).toEqual([2026, 11, 12, 0, 0])
   })
 
+  it('keeps four-digit historical years below 0100 out of the 1900s', () => {
+    expect(ymd('0044-03-15 09:30')).toEqual([44, 3, 15, 9, 30])
+    expect(ymd('February 29, 0004')).toEqual([4, 2, 29, 0, 0])
+    expect(ymd('0003-02-29')).toBeNull()
+    expect(formatDatePicture(parseDateText('0044-03-15')!, 'yyyy-MM-dd')).toBe('0044-03-15')
+  })
+
   it('leaves the rest: day or month first is not known, and a date that does not exist', () => {
     expect(ymd('11/12/2026')).toBeNull()
     expect(ymd('2026-02-30')).toBeNull()
