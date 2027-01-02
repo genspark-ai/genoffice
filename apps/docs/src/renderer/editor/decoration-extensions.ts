@@ -1493,6 +1493,7 @@ export const LineEndSpaceExtension = Extension.create({
       const before = / +$/.exec($head.parent.textBetween(0, $head.parentOffset, '', '-'))?.[0]
         .length
       const own = before ? set.find(head - before, head) : []
+      // inline-rules: allow — no glyph changes, the stylesheet gives these their width back
       const shown = own.map((d) => Decoration.inline(d.from, d.to, { class: 'doc-caret-space' }))
       return shown.length ? set.add(state.doc, shown) : set
     }
