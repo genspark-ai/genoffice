@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import type { ArrowShape, Shape } from '../src/shared/board'
+import { diagramShapes, relayout } from '../src/renderer/ai/diagram-layout'
+
+const none: ReadonlySet<string> = new Set()
+const words = ['a', 'Check the order', 'A longer text that takes several rows in its box to fit']
+const kinds = ['rectangle', 'diamond', 'rounded', 'ellipse', 'note'] as const
+type Spec = Parameters<typeof diagramShapes>[0]
+
+// repeatable random flows: every object is reached, some lines skip rows or lead back
+function flows(count: number): Spec[] {
+  let seed = 7
+  const int = (below: number) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    return Math.floor((seed / 0x80000000) * below)
+  }
+  return Array.from({ length: count }, (_, turn) => {
+    const size = 2 + int(14)
+    const lanes = turn % 4 === 0 ? ['x', 'y', 'z'] : undefined
+    return {
+      direction: int(2) ? 'right' : 'down',
+      nodes: Array.from({ length: size }, (_, i) => ({
+        id: `${i}`,
+        text: words[int(words.length)],
+        shape: kinds[int(kinds.length)],
+        ...(lanes ? { lane: lanes[int(3)] } : {}),
+      })),
+      edges: Array.from({ length: size + int(4) }, (_, i) => ({
+        from: `${i < size - 1 ? int(i + 1) : int(size)}`,
+        to: `${i < size - 1 ? i + 1 : int(size)}`,
+        ...(int(3) ? {} : { label: words[int(2)] }),
+      })),
+      ...(lanes ? { lanes: lanes.map((id) => ({ id, label: id })) } : {}),
+    } as Spec
+  })
+}
+
+function draw(spec: Spec): Shape[] {
+  let n = 0
+  return diagramShapes(spec, { x: 0, y: 0 }, () => `s${++n}`)
+}
+
+const arrows = (shapes: Shape[]) => shapes.filter((s): s is ArrowShape => s.type === 'arrow')
+
+function behind(shapes: Shape[]): string[] {
+  const boxes = shapes.filter((s) => !['arrow', 'lane', 'pool'].includes(s.type))
+  return arrows(shapes)
+    .filter((line) => {
+      const points = line.points.map((p) => ({ x: line.x + p.x, y: line.y + p.y }))
+      return boxes.some(
+        (box) =>
+          box.id !== line.from &&
+          box.id !== line.to &&
+          points.slice(1).some((b, i) => {
+            const a = points[i]
+            return (
+              Math.min(a.x, b.x) < box.x + box.width - 1 &&
+              Math.max(a.x, b.x) > box.x + 1 &&
+              Math.min(a.y, b.y) < box.y + box.height - 1 &&
+              Math.max(a.y, b.y) > box.y + 1
+            )
+          }),
+      )
+    })
+    .map((line) => line.id)
+}
+
+describe('lines of a laid out diagram', () => {
+  it('never run behind an object', () => {
+    flows(300).forEach((spec, turn) => {
+      const shapes = draw(spec)
+      expect({ turn, behind: behind(shapes) }).toEqual({ turn, behind: [] })
+      expect({ turn, behind: behind(relayout(shapes, none)) }).toEqual({ turn, behind: [] })
+    })
+  })
+
+  const loop: Spec = {
+    nodes: ['a', 'b', 'c'].map((id) => ({ id, text: id })),
+    edges: [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+      { from: 'c', to: 'b' },
+    ],
+  }
+
+  it('lead a loop beside the line it goes back along', () => {
+    const [, forth, back] = arrows(draw(loop))
+    expect(back.x + back.width).toBeGreaterThan(forth.x + forth.width + 50)
+  })
+
+  it('keep the ends someone put on a point when the diagram is tidied', () => {
+    const shapes = draw(loop)
+    const line = arrows(shapes)[0]
+    const placed = { fromAt: { x: 0, y: 0.5 }, toAt: { x: 0.25, y: 0 } }
+    const after = relayout(
+      shapes.map((s) => (s.id === line.id ? { ...s, ...placed } : { ...s, x: s.x + 7 })) as Shape[],
+      none,
+    )
+    expect(after.find((s) => s.id === line.id)).toMatchObject(placed)
+  })
+
+  it('give a loop new ends when the diagram is tidied in the other direction', () => {
+    const back = arrows(relayout(draw(loop), none, 'right'))[2]
+    expect([back.fromAt?.y, back.toAt?.y]).toEqual([1, 1])
+  })
+
+  it('give words that need more rows a taller box', () => {
+    const [short, long] = draw({
+      nodes: [
+        { id: 'a', text: words[0] },
+        { id: 'b', text: `${words[2]} ${words[2]}` },
+      ],
+      edges: [],
+    })
+    expect(long.height).toBeGreaterThan(short.height)
+  })
+})

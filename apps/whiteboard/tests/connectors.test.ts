@@ -508,8 +508,9 @@ describe('AI diagrams', () => {
       () => `n${++id}`,
     )
     const nodes = shapes.filter((s) => s.type !== 'arrow')
-    const back = shapes.find((s): s is ArrowShape => s.type === 'arrow' && Boolean(s.detour))
-    expect(back?.detour?.side).toBe('right')
+    const back = shapes.find((s): s is ArrowShape => s.type === 'arrow' && Boolean(s.fromAt))
+    // out of the right side of its start and into that of its end
+    expect([back?.fromAt?.x, back?.toAt?.x]).toEqual([1, 1])
     const right = Math.max(...nodes.map((s) => s.x + s.width))
     expect(back!.x + back!.width).toBeGreaterThan(right)
   })
@@ -542,9 +543,9 @@ describe('AI diagrams', () => {
         () => `k${++id}`,
       )
       const nodes = shapes.filter((s) => s.type !== 'arrow')
-      const detours = shapes.filter((s): s is ArrowShape => s.type === 'arrow' && !!s.detour)
-      expect(detours.length).toBeGreaterThan(0)
-      for (const arrow of detours) {
+      const lines = shapes.filter((s): s is ArrowShape => s.type === 'arrow')
+      expect(lines.some((line) => line.fromAt && line.toAt)).toBe(true)
+      for (const arrow of lines) {
         const pts = arrow.points.map((p) => ({ x: arrow.x + p.x, y: arrow.y + p.y }))
         for (const node of nodes) {
           if (node.id === arrow.from || node.id === arrow.to) continue

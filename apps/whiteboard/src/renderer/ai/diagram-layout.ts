@@ -10,6 +10,7 @@ import { arrowThrough, centerOf, connectable, followConnectors } from '../connec
 import { bounds, turnedPoint, type Box } from '../geometry'
 import { labelRoom } from '../shape-layout'
 import { LIBRARY, libraryEntry, libraryShape, type ShapeName } from '../shape-library'
+import { roomForWords, routeLines, sidePorts, type Led } from './diagram-routes'
 import { LANE_HEADER, laneAt, poolLanes, sizePool, swimlaneShapes } from '../swimlanes'
 
 export interface DiagramSpec {
@@ -395,31 +396,13 @@ function lanePlace(
 // an elbow, or the curve that leaves and enters as one: both are led by `axis` and `detour`
 const cornered = (arrow: ArrowShape) => arrow.route === 'elbow' || arrow.route === 'curved'
 
-function detours(layers: string[][], at: Map<string, Box>, down: boolean, always = false) {
+function detours(layers: string[][], down: boolean) {
   const rank = new Map<string, number>()
   layers.forEach((layer, depth) => layer.forEach((id) => rank.set(id, depth)))
   const lanes = { after: 0, before: 0 }
   return (edge: { from: string; to: string }): ArrowShape['detour'] => {
     const span = rank.get(edge.to)! - rank.get(edge.from)!
     if (span === 1) return undefined
-    if (span > 1) {
-      const from = at.get(edge.from)!
-      const to = at.get(edge.to)!
-      const fromAt = from.x + from.width / 2
-      const toAt = to.x + to.width / 2
-      // a wide, shallow elbow leaves through the side of its node, past that layer's siblings
-      const sideways =
-        Math.abs(toAt - fromAt) >= Math.abs(to.y + to.height / 2 - from.y - from.height / 2)
-      const lo = Math.min(fromAt, toAt) - GAP.across / 2
-      const hi = Math.max(fromAt, toAt) + GAP.across / 2
-      const blocked = layers.slice(rank.get(edge.from)! + 1, rank.get(edge.to)!).some((layer) =>
-        layer.some((id) => {
-          const box = at.get(id)!
-          return box.x + box.width >= lo && box.x <= hi
-        }),
-      )
-      if (!blocked && !sideways && !always) return undefined
-    }
     const after = span < 0 || lanes.after <= lanes.before
     const count = after ? ++lanes.after : ++lanes.before
     const side = down ? (after ? 'right' : 'left') : after ? 'bottom' : 'top'
@@ -847,7 +830,7 @@ const MAX_LANE = 20000
 // the frames instead.
 function tierRoutes(rows: string[][], at: Map<string, Box>, down: boolean, wide: number) {
   const row = new Map(rows.flatMap((ids, index) => ids.map((node) => [node, index] as const)))
-  const detourFor = detours(rows, at, down, true)
+  const detourFor = detours(rows, down)
   return (edge: { from: string; to: string }): Pick<ArrowShape, 'axis' | 'detour'> => {
     const span = row.get(edge.to)! - row.get(edge.from)!
     const beside = Math.abs(span) > 1 ? detourFor(edge) : undefined
@@ -912,7 +895,9 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
   const shapeIds = new Map<string, string>()
   const made = new Map(
     spec.nodes.map((node) => {
-      const drawn = { ...nodeShape(node.shape, id(), node.text), ...node.size }
+      const usual = nodeShape(node.shape, id(), node.text)
+      // a given size is the size; a table row's shape grows by its lines below
+      const drawn = node.size || node.key ? { ...usual, ...node.size } : roomForWords(usual)
       // a table row's lines under its name all show
       const more = node.key ? Math.max(0, node.text.split('\n').length - 2) * LINE_ROOM : 0
       const shape = keyed({ ...drawn, height: drawn.height + more }, node.key)
@@ -1004,16 +989,15 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
       y: start.y + (down ? box.y : box.x),
     }
   })
-  const detourFor = detours(layers, at, down)
-  const arrows: Shape[] = spec.edges
-    .filter((e) => shapeIds.has(e.from) && shapeIds.has(e.to) && e.from !== e.to)
-    .map((edge) => ({ edge, detour: detourFor(edge) }))
-    .map(({ edge, detour }) => ({
-      ...connector(id(), origin, shapeIds.get(edge.from)!, shapeIds.get(edge.to)!),
-      ...(pooled || tree ? { axis: down ? ('vertical' as const) : ('horizontal' as const) } : {}),
-      ...(detour ? { detour } : {}),
-      ...(edge.label ? { label: edge.label } : {}),
-    }))
+  const joined = spec.edges.filter(
+    (e) => shapeIds.has(e.from) && shapeIds.has(e.to) && e.from !== e.to,
+  )
+  const led = routeLines(layers, at, down, joined, pooled)
+  const arrows: Shape[] = joined.map((edge, index) => ({
+    ...connector(id(), origin, shapeIds.get(edge.from)!, shapeIds.get(edge.to)!),
+    ...led[index],
+    ...(edge.label ? { label: edge.label } : {}),
+  }))
   // arrows first so the nodes are drawn over the line ends
   return followConnectors([...pool, ...arrows, ...nodes])
 }
@@ -1532,17 +1516,44 @@ export function tidied(
     tree && spots
       ? framesAround(shapes, members, boxes, tree, picked, moves, structure!)
       : undefined
-  const detourFor = spots ? () => undefined : detours(layers, at, down)
-  const lanes = new Map<string, ArrowShape['detour']>()
-  for (const edge of edges)
-    if (cornered(edge.arrow) && !edge.arrow.locked) lanes.set(edge.arrow.id, detourFor(edge))
+  const turns = axis ? { axis } : {}
+  const lanes = new Map<string, Led>()
+  const free: typeof edges = []
+  for (const edge of edges) {
+    const { arrow } = edge
+    if (!cornered(arrow) || arrow.locked) continue
+    if (spots) lanes.set(arrow.id, turns)
+    else if ((arrow.fromAt || arrow.toAt) && !sidePorts(arrow))
+      // ends someone put on a point of an object stay there
+      lanes.set(arrow.id, {
+        ...turns,
+        avoid: true,
+        fromAt: arrow.fromAt,
+        toAt: arrow.toAt,
+        labelAt: arrow.labelAt,
+      })
+    else free.push(edge)
+  }
+  if (!spots)
+    routeLines(
+      layers,
+      at,
+      down,
+      free.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
+      Boolean(pool),
+    ).forEach((lane, index) => lanes.set(free[index].arrow.id, lane))
   let changed = false
   const next = shapes.map((shape) => {
     if (shape.type === 'arrow' && (lanes.has(shape.id) || ports.has(shape.id))) {
-      const detour = lanes.has(shape.id) ? lanes.get(shape.id) : shape.detour
-      const turn = lanes.has(shape.id) ? axis : shape.axis
+      const lane = lanes.get(shape.id)
+      const detour = lane ? lane.detour : shape.detour
+      const turn = lane ? lane.axis : shape.axis
       const style = ports.get(shape.id)
-      const ends = style ?? shape
+      // a laid out diagram says where each line leaves and arrives; a mind map leaves that alone
+      const ends = style ?? (!spots && lane ? lane : shape)
+      const shift = lane ? lane.shift : shape.shift
+      const avoid = lane?.avoid || shape.avoid
+      const labelAt = !spots && lane ? lane.labelAt : shape.labelAt
       // a line the structure drew is an elbow again once the map is in another, or once its
       // topic is somewhere the structure draws no line of its own
       const straight = (shape.route ?? 'straight') === 'straight'
@@ -1561,6 +1572,10 @@ export function tidied(
         detour?.offset === shape.detour?.offset &&
         turn === shape.axis &&
         route === shape.route &&
+        shift?.x === shape.shift?.x &&
+        shift?.y === shape.shift?.y &&
+        avoid === shape.avoid &&
+        labelAt === shape.labelAt &&
         sameSpot(ends.fromAt, shape.fromAt) &&
         sameSpot(ends.toAt, shape.toAt) &&
         bends.length === had.length &&
@@ -1575,6 +1590,7 @@ export function tidied(
         fromAt: ____,
         toAt: _____,
         route: ______,
+        labelAt: _______,
         ...rest
       } = shape
       const arrow: ArrowShape = {
@@ -1582,7 +1598,9 @@ export function tidied(
         ...(route ? { route } : {}),
         ...(turn ? { axis: turn } : {}),
         ...(detour ? { detour } : {}),
-        ...(lanes.has(shape.id) || !shape.shift ? {} : { shift: shape.shift }),
+        ...(shift ? { shift } : {}),
+        ...(avoid ? { avoid } : {}),
+        ...(labelAt !== undefined ? { labelAt } : {}),
         ...(ends.fromAt ? { fromAt: ends.fromAt } : {}),
         ...(ends.toAt ? { toAt: ends.toAt } : {}),
       }
