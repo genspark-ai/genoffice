@@ -3513,6 +3513,24 @@ th[data-rev-fmt] {
   margin: 0 auto;
 }
 
+/* a wheel/pinch zoom gesture scales this viewport screenshot until the real
+   canvas can be laid out once, when the gesture rests */
+.doc-zoom-preview {
+  position: fixed;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--canvas);
+}
+
+.doc-zoom-preview-image {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
 /* Multiple Pages: the canvas stays one flow; the grid shows every page in a
    slot of its own. Non-active slots are painted from canvas clones, the live
    editor sits in the active slot behind a clip window (overflow: clip, so no

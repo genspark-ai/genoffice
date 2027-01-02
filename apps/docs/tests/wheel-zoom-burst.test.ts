@@ -34,8 +34,9 @@ const cleanups: Array<() => void> = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
   document.body.replaceChildren()
+  Reflect.deleteProperty(window, 'desktop')
 })
-function harness(initial = 100) {
+function harness(initial = 100, preview = false) {
   document.body.innerHTML =
     '<main class="editor-scroll"><p>Synthetic document</p></main><aside>Outside editor</aside>'
   const container = document.querySelector('main')!,
@@ -44,21 +45,52 @@ function harness(initial = 100) {
     value: () => ({ left: 20, top: 30 }),
   })
   let zoom = initial
+  const zoomLiveRef = { current: initial }
   const anchor = { current: null as { vx: number; vy: number } | null }
+  const previews: Array<Record<string, unknown>> = []
+  const previewImg = preview ? { style: { transform: '' } } : null
+  let resolveCapture: (image: string) => void = () => {}
+  let captureCalls = 0
+  if (preview) {
+    const image = new Promise<string>((resolve) => {
+      resolveCapture = resolve
+    })
+    Object.defineProperty(window, 'desktop', {
+      configurable: true,
+      value: {
+        captureWindow: () => {
+          captureCalls++
+          return image
+        },
+      },
+    })
+  }
   const setup = runInNewContext(effectJs, {
     ...docsZoom,
     createZoomWheelClassifier,
     window,
     zoomAnchorRef: anchor,
+    zoomPreviewRef: { current: null },
+    zoomPreviewImgRef: { current: previewImg },
+    scheduleZoomPreviewRef: { current: () => {} },
+    setZoomPreview: (overlay: Record<string, unknown> | null) => {
+      if (overlay) previews.push(overlay)
+    },
+    zoomLiveRef,
     scrollContainerRef: { current: container },
-    setZoom: (update: (z: number) => number) => {
-      zoom = update(zoom)
+    setZoom: (update: number | ((z: number) => number)) => {
+      zoom = typeof update === 'function' ? update(zoom) : update
+      zoomLiveRef.current = zoom
     },
   })
   cleanups.push(setup())
   return {
     zoom: () => zoom,
     anchor,
+    previews,
+    previewImg,
+    captureCalls: () => captureCalls,
+    resolveCapture: (image = 'data:image/jpeg;base64,AA') => resolveCapture(image),
     wheel: (
       deltaY: number,
       timeStamp: number,
@@ -131,4 +163,49 @@ it.each([
   ])
     h.wheel(delta, t, modifier)
   expect(h.zoom()).toBe(110)
+})
+
+it('defers a previewed burst to one commit after it rests', async () => {
+  const h = harness(100, true)
+  h.wheel(-120, 0)
+  h.wheel(-120, 8)
+  h.wheel(-120, 16)
+  expect(h.zoom()).toBe(100)
+  h.resolveCapture()
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(h.previews).toHaveLength(1)
+  expect(h.previews[0]).toMatchObject({
+    image: 'data:image/jpeg;base64,AA',
+    left: 20,
+    top: 30,
+    clientX: 150,
+    clientY: 180,
+  })
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  expect(h.zoom()).toBe(100)
+  await new Promise((resolve) => setTimeout(resolve, 220))
+  expect(h.zoom()).toBe(130)
+})
+
+it('scales the screenshot at the cursor while the burst is still moving', async () => {
+  const h = harness(100, true)
+  h.wheel(-120, 0)
+  h.resolveCapture()
+  await Promise.resolve()
+  await Promise.resolve()
+  h.wheel(-120, 8)
+  expect(h.zoom()).toBe(100)
+  expect(h.previewImg?.style.transform).toBe('scale(1.2)')
+})
+
+it('does not capture when the zoom is already at its cap or the wheel is plain scroll', async () => {
+  const capped = harness(500, true)
+  capped.wheel(-120, 0)
+  expect(capped.captureCalls()).toBe(0)
+  expect(capped.zoom()).toBe(500)
+  const plain = harness(100, true)
+  plain.wheel(-120, 0, { ctrlKey: false, metaKey: false })
+  expect(plain.captureCalls()).toBe(0)
+  expect(plain.zoom()).toBe(100)
 })

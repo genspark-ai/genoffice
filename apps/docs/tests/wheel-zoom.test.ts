@@ -6,6 +6,7 @@ import {
   DOCS_ZOOM_MIN,
   nextDocsZoom,
   stepDocsZoom,
+  zoomPreviewClipPath,
 } from '../src/renderer/wheel-zoom'
 
 describe('nextDocsZoom', () => {
@@ -35,5 +36,20 @@ describe('stepDocsZoom', () => {
     expect(stepDocsZoom(104.6, -1)).toBe(95)
     expect(stepDocsZoom(495, 1)).toBe(DOCS_ZOOM_MAX)
     expect(stepDocsZoom(15, -1)).toBe(DOCS_ZOOM_MIN)
+  })
+})
+
+describe('zoomPreviewClipPath', () => {
+  it('crops the window screenshot to the editor viewport before scaling', () => {
+    expect(
+      zoomPreviewClipPath({
+        left: 360,
+        top: 128.5,
+        width: 1000,
+        height: 677.5,
+        innerWidth: 1360,
+        innerHeight: 834,
+      }),
+    ).toBe('inset(128.5px 0px 28px 360px)')
   })
 })
