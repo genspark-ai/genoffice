@@ -76,35 +76,31 @@ export function nextContentControlId(documentXml: string): number {
   return max + 1
 }
 
-const SHELL_OPEN = /^\s*<w:sdt>(?:(?!<w:sdtContent>|<w:sdt>)[\s\S])*<w:sdtContent>/
-const SHELL_CLOSE = /<\/w:sdtContent>\s*<\/w:sdt>\s*$/
-const count = (xml: string, token: string): number => xml.split(token).length - 1
+const SHELL_HALF =
+  /<w:sdt(?:\s[^>]*)?>(?:(?!<w:sdtContent|<w:sdt[\s>])[\s\S])*<w:sdtContent>|<\/w:sdtContent>\s*<\/w:sdt>/g
 
 /**
  * A block's bytes apart from the halves of block-level content controls that
  * open or close on it: the first block of a control carries its opening and
- * the last one its closing, so neither is an element on its own.
+ * the last one its closing, so neither is an element on its own. Where one
+ * control follows another, a block carries the closing of its own and the
+ * opening of the next.
  */
 export function splitContentControlHalves(xml: string): {
   head: string
   body: string
   tail: string
 } {
-  let head = ''
-  let tail = ''
-  let body = xml
-  let open = count(xml, '<w:sdt>') - count(xml, '</w:sdt>')
-  for (; open > 0; open--) {
-    const shell = SHELL_OPEN.exec(body)?.[0]
-    if (!shell) break
-    head += shell
-    body = body.slice(shell.length)
+  const halves: Array<{ start: number; end: number }> = []
+  const open: typeof halves = []
+  for (const { 0: tag, index } of xml.matchAll(SHELL_HALF)) {
+    const half = { start: index, end: index + tag.length }
+    if (!tag.startsWith('</')) open.push(half)
+    else if (!open.pop()) halves.push(half)
   }
-  for (; open < 0; open++) {
-    const shell = SHELL_CLOSE.exec(body)?.[0]
-    if (!shell) break
-    tail = shell + tail
-    body = body.slice(0, -shell.length)
-  }
-  return { head, body, tail }
+  halves.push(...open)
+  let from = 0
+  while (halves.length > 0 && !xml.slice(from, halves[0].start).trim()) from = halves.shift()!.end
+  const to = halves[0]?.start ?? xml.length
+  return { head: xml.slice(0, from), body: xml.slice(from, to), tail: xml.slice(to) }
 }
