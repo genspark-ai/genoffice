@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { moveBlocks } from '../src/renderer/editor/move-block'
+import { acceptAllRevisions, rejectAllRevisions } from '../src/renderer/editor/revisions'
 import { executeOps } from '../src/renderer/ai/ops'
 import { setModuleLang } from '../src/renderer/i18n/locale'
 
@@ -499,6 +501,113 @@ describe('deleteBlocks', () => {
     executeOps(editor, [{ op: 'deleteBlocks', target: { blockIndexes: [0, 1] } }])
     expect(editor.state.doc.childCount).toBe(1)
     expect(editor.state.doc.child(0).textContent).toBe('')
+  })
+})
+
+describe('a block that goes while Track Changes is on', () => {
+  const tracked = (content = fixtureDoc()) => {
+    const editor = createEditor(content)
+    editor.storage.trackChanges.enabled = true
+    return editor
+  }
+
+  it.each([0, 1, 2, 3, 4])('deleted, block %i is struck as it was, and it alone', (index) => {
+    const editor = tracked()
+    const before = editor.state.doc
+    executeOps(editor, [{ op: 'deleteBlocks', target: { blockIndexes: [index] } }])
+    before.forEach((node, _, i) => {
+      const { blockRevision, ...attrs } = editor.state.doc.child(i).attrs
+      expect({ ...attrs, blockRevision: null }).toEqual(node.attrs)
+      expect(blockRevision?.kind ?? null).toBe(i === index ? 'del' : null)
+    })
+    acceptAllRevisions(editor)
+    expect(editor.state.doc.childCount).toBe(before.childCount - 1)
+  })
+
+  it('moved past one with another format, it is accepted and rejected as a move', () => {
+    const editor = tracked([
+      para([text('first')], { docxIndex: 0 }),
+      para([text('second')], { docxIndex: 1, align: 'right' }),
+      para([text('third')], { docxIndex: 2 }),
+    ])
+    const shown = () =>
+      editor.state.doc.content.content.map((n) => `${n.textContent}:${n.attrs.align ?? ''}`)
+    const before = shown()
+    editor.commands.setTextSelection(1)
+    moveBlocks(editor, 1)
+    const moved = editor.state
+    acceptAllRevisions(editor)
+    expect(shown()).toEqual(['second:right', 'first:', 'third:'])
+    editor.view.updateState(moved)
+    rejectAllRevisions(editor)
+    expect(shown()).toEqual(before)
+  })
+
+  it('moved in front of a half of a split paragraph, it alone changes', () => {
+    const editor = tracked([
+      para([text('first')], { docxIndex: 0 }),
+      para([text('second')], { docxIndex: 1 }),
+      para([text('second half')], { docxIndex: 1, align: 'right' }),
+      para([text('third')], { docxIndex: 2 }),
+    ])
+    const before = editor.state.doc.toJSON()
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 1)
+    moveBlocks(editor, -1)
+    expect(editor.state.doc.content.content.map((n) => n.attrs.pPrChange)).toEqual(
+      Array(editor.state.doc.childCount).fill(null),
+    )
+    rejectAllRevisions(editor)
+    expect(editor.state.doc.toJSON()).toEqual(before)
+  })
+
+  it.each([
+    ['accepted', 0, acceptAllRevisions, ['second', 'third']],
+    ['accepted', 1, acceptAllRevisions, ['first', 'third']],
+    ['rejected', 0, rejectAllRevisions, ['first', 'second', 'third']],
+    ['rejected', 1, rejectAllRevisions, ['first', 'second', 'third']],
+  ])('deleted after a format change of its own, both are %s: block %i', (_, at, decide, left) => {
+    const editor = tracked([
+      para([text('first')], { docxIndex: 0 }),
+      para([text('second')], { docxIndex: 1 }),
+      para([text('third')], { docxIndex: 2 }),
+    ])
+    const pos = at === 0 ? 0 : editor.state.doc.child(0).nodeSize
+    const { attrs } = editor.state.doc.child(at)
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, { ...attrs, align: 'right' }),
+    )
+    executeOps(editor, [{ op: 'deleteBlocks', target: { blockIndexes: [at] } }])
+    decide(editor)
+    const shown = editor.state.doc.content.content
+    expect(shown.map((n) => n.textContent)).toEqual(left)
+    for (const node of shown)
+      expect([node.attrs.align, node.attrs.blockRevision, node.attrs.pPrChange]).toEqual([
+        null,
+        null,
+        null,
+      ])
+  })
+
+  it('deleted together with a format change further down, each is recorded in its place', () => {
+    const editor = tracked()
+    const before = editor.state.doc
+    const third = before.child(0).nodeSize + before.child(1).nodeSize
+    const { attrs } = before.child(2)
+    editor.view.dispatch(
+      editor.state.tr
+        .setNodeMarkup(third, undefined, { ...attrs, align: 'right' })
+        .delete(0, before.child(0).nodeSize),
+    )
+    const recorded = editor.state.doc.content.content.map((n) => [
+      n.attrs.blockRevision?.kind ?? null,
+      n.attrs.pPrChange ? n.attrs.align : null,
+    ])
+    expect(recorded.slice(0, 4)).toEqual([
+      ['del', null],
+      [null, null],
+      [null, 'right'],
+      [null, null],
+    ])
   })
 })
 
