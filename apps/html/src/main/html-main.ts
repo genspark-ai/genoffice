@@ -1014,7 +1014,9 @@ async function renderPrintPdf(
   try {
     await printWin.loadFile(htmlPath)
     return await printWin.webContents.printToPDF({
+      // A4 unless the document sets its own sheet with `@page { size: … }`
       pageSize: 'A4',
+      preferCSSPageSize: true,
       printBackground: true,
       margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },
     })
