@@ -49,6 +49,8 @@ export async function refreshChartCaches(
   touched: TouchedCells,
   read: ReadChartRange,
 ): Promise<string> {
+  // a pivot chart draws the pivot without its totals, which its references cover
+  if (/<(?:\w+:)?pivotSource\b/.test(chartXml)) return chartXml
   const hiddenPlotted = /<(?:\w+:)?plotVisOnly val="(?:0|false)"/.test(chartXml)
   // series the chart's own filter leaves out (c15:ser) are not drawn and have no plain reference
   const everySeries = chartXml.matchAll(/<((?!c15:)(?:\w+:)?)ser>[\s\S]*?<\/\1ser>/g)

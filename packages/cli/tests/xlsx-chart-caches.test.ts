@@ -195,5 +195,7 @@ describe('refreshChartCaches', () => {
     )
     expect(await refreshChartCaches(named, touched(1), async () => grid)).toBe(named)
     expect(await refreshChartCaches(chart(1), touched(1), async () => undefined)).toBe(chart(1))
+    const pivot = `<c:pivotSource><c:name>P</c:name></c:pivotSource>${chart(1)}`
+    expect(await refreshChartCaches(pivot, touched(1), async () => grid)).toBe(pivot)
   })
 })

@@ -817,7 +817,12 @@ export function shiftChartReferences(
         )}${close}`,
     )
   }
-  return xml
+  // Excel opens no workbook whose error bars remember a full range that is gone
+  return xml.replace(/<((?:\w+:)?)errBars>[\s\S]*?<\/\1errBars>/g, (bars) =>
+    bars.replace(/<((?:\w+:)?)extLst>(?:(?!<\/\1extLst>)[\s\S])*<\/\1extLst>/g, (list) =>
+      /sqref>[^<]*#REF!/.test(list) ? '' : list,
+    ),
+  )
 }
 
 function rowColumnOps(ops: readonly StructuralOp[]): RowColumnOp[] {
