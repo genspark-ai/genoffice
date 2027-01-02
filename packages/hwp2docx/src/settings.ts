@@ -35,14 +35,15 @@ async function withKoreanDefaults(zip: JSZip): Promise<void> {
   if (next !== styles) zip.file('word/styles.xml', next)
 }
 
-export async function addHangulLayoutSettings(zip: JSZip): Promise<void> {
+/** `noteSettings`: the elements that stand before w:compat (w:footnotePr, w:endnotePr) */
+export async function addHangulLayoutSettings(zip: JSZip, noteSettings = ''): Promise<void> {
   if (zip.file('word/settings.xml')) return
   await withKoreanDefaults(zip)
   await addDocumentPart(
     zip,
     'settings.xml',
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${COMPAT}</w:settings>`,
+      `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${noteSettings}${COMPAT}</w:settings>`,
     SETTINGS_REL,
     SETTINGS_CT,
   )

@@ -48,9 +48,9 @@ All pure TypeScript, no Electron dependency, unit-tested (except the UI kit):
 - `packages/hwp2docx` — local HWP/HWPX → DOCX conversion: HWPX (OWPML)
   parsed directly, binary `.hwp` read through rhwp (MIT, WebAssembly) into
   HWPX first; character and paragraph shapes, tables, pictures, sections,
-  headers and footers rebuilt through `docx-engine`, anything else counted
-  in `dropped`. Docs opens `.hwp`/`.hwpx` through it as converted `.docx`
-  copies, like `.odt`.
+  headers, footers and notes rebuilt through `docx-engine`, anything else
+  counted in `dropped`. Docs opens `.hwp`/`.hwpx` through it as converted
+  `.docx` copies, like `.odt`.
 - `packages/file-parse` — text extraction for AI attachments (office formats,
   text formats).
 - `packages/agent-core` — the AI agent loop and skill composition shared by

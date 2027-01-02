@@ -68,8 +68,8 @@ export function pageNumberParagraphXml(number: PageNumber, runPrXml: string): st
   )
 }
 
-/** header/footer parts may not reference the document's pictures: their runs are kept, drawings dropped */
-function withoutDrawings(blocks: string[]): string[] {
+/** header, footer and note parts may not reference the document's pictures: their runs are kept, drawings dropped */
+export function withoutDrawings(blocks: string[]): string[] {
   return blocks.map((xml) =>
     xml.replace(/<w:r>(?:(?!<\/w:r>).)*<w:drawing>.*?<\/w:drawing><\/w:r>/gs, ''),
   )

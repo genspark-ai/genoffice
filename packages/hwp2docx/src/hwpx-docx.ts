@@ -13,9 +13,9 @@
  * borders/fills/margins/vertical alignment, nested tables), pictures (inline
  * or floating → inline, also inside cells; BMP re-encoded as PNG), text boxes
  * flattened into the flow, captions as paragraphs above or below their object,
- * enclosed and annotated characters (./objects), and the first section's page
- * geometry.
- * Notes, equations, shapes, OLE objects, auto-numbering markers and any other
+ * enclosed and annotated characters (./objects), footnotes and endnotes
+ * (./notes), and the first section's page geometry.
+ * Equations, shapes, OLE objects, auto-numbering markers and any other
  * object the filter has no counterpart for are counted in `dropped` instead of
  * guessed at.
  */
@@ -40,6 +40,7 @@ import { bmpToPng } from './bmp'
 import { addFontTable } from './fonts'
 import { addHeaderFooter, FIELD_FORMAT, type HeaderFooterParts } from './headerfooter'
 import { HeadingCounter, readAutoNumber, readHeadings, type Head } from './numbering'
+import { markAffixes, noteKindOf, Notes, type NoteKind } from './notes'
 import { addHangulLayoutSettings } from './settings'
 import { inlineObject, plainText, unsupportedControl, unsupportedObject } from './objects'
 import {
@@ -96,9 +97,11 @@ const GEN_CTX = {
   },
 }
 
-/** a paragraph is assembled from text runs and inline pictures in order */
+/** a paragraph is assembled from text runs, note marks and inline pictures in order */
 type Segment =
   | { kind: 'run'; run: Run }
+  /** the run of a note mark, or of the number a note opens with */
+  | { kind: 'mark'; xml: string }
   /** overHwp: the picture's height when it is set over a cell too short for it */
   | {
       kind: 'picture'
@@ -131,6 +134,8 @@ interface Ctx {
   /** nesting depth of tables being written (cells inside cells) */
   tableDepth: number
   headings: HeadingCounter
+  /** notes count their numbered paragraphs apart from the body's */
+  noteHeadings: HeadingCounter
   /** the cell whose paragraphs are being written: its content height and vertical alignment */
   cell: {
     contentHwp: number
@@ -153,6 +158,9 @@ interface Ctx {
   tableMarginHwp: { top: number; bottom: number; left: number; right: number }
   /** numbering the section's outline levels use (hp:secPr outlineShapeIDRef) */
   outlineId: string
+  notes: Notes
+  /** the part being written; Word has notes in the body only */
+  story: 'body' | 'header' | NoteKind
 }
 
 const MAX_TABLE_DEPTH = 8
@@ -163,9 +171,12 @@ const MAX_TABLE_COLS = 63
 
 export async function convertHwpxToDocx(hwpx: Uint8Array): Promise<HwpxToDocxResult> {
   const pack = await loadHwpxPackage(hwpx)
+  const drops = new Drops()
+  const headings = readHeadings(pack.header)
   const ctx: Ctx = {
     header: readHeader(pack.header),
-    headings: new HeadingCounter(readHeadings(pack.header)),
+    headings: new HeadingCounter(headings),
+    noteHeadings: new HeadingCounter(headings),
     cell: null,
     tableMarginHwp: { top: 0, bottom: 0, left: 0, right: 0 },
     hf: {
@@ -183,7 +194,9 @@ export async function convertHwpxToDocx(hwpx: Uint8Array): Promise<HwpxToDocxRes
     lastVertpos: -1,
     outlineId: '1',
     pack,
-    drops: new Drops(),
+    drops,
+    notes: new Notes(pack.sections, (what, count) => drops.add(what, count)),
+    story: 'body',
     pictures: {},
     pictureSeq: 0,
     pictureCache: new Map(),
@@ -196,7 +209,7 @@ export async function convertHwpxToDocx(hwpx: Uint8Array): Promise<HwpxToDocxRes
   // the gaps around tables are spent section by section: body[0, settled) is done
   let settled = 0
   const settleSection = (): void => {
-    const section = settleTableGaps(body.slice(settled), false)
+    const section = ctx.notes.endSection(settleTableGaps(body.slice(settled), false))
     body.length = settled
     for (const block of section) body.push(block)
     settled = body.length
@@ -247,8 +260,9 @@ export async function convertHwpxToDocx(hwpx: Uint8Array): Promise<HwpxToDocxRes
   // one more pass over the package: the parts docx-engine does not write
   const zip = await JSZip.loadAsync(saved)
   await addHeaderFooter(zip, ctx.hf, pageNumberRunPr(ctx))
+  await ctx.notes.addParts(zip)
   await addFontTable(zip)
-  await addHangulLayoutSettings(zip)
+  await addHangulLayoutSettings(zip, ctx.notes.settingsXml())
   const docx = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
   return { docx, blocks: blocks.length, dropped: ctx.drops.list() }
 }
@@ -324,7 +338,7 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
 
   const flush = (force: boolean, final = false): void => {
     const hasContent = segments.some(
-      (segment) => segment.kind === 'picture' || segment.run.text.length > 0,
+      (segment) => segment.kind !== 'run' || segment.run.text.length > 0,
     )
     if (!hasContent && !force) {
       out.push(...above, ...below)
@@ -334,7 +348,9 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
       return
     }
     const paraFormat = emittedAny ? { ...format, pageBreakBefore: undefined } : { ...format }
-    const textless = segments.every((s) => s.kind === 'picture' || !s.run.text.trim())
+    const textless = segments.every(
+      (s) => s.kind === 'picture' || (s.kind === 'run' && !s.run.text.trim()),
+    )
     // a lone picture taller than its cell floats over it (overCellPictureXml)
     const over =
       segments.length === 1 && segments[0].kind === 'picture' ? (segments[0].overHwp ?? 0) : 0
@@ -423,7 +439,7 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
           break
         }
         case 'hp:secPr':
-          ctx.current = sectionSettings(node) ?? ctx.current
+          ctx.current = sectionSettings(node, ctx) ?? ctx.current
           if (!ctx.section) {
             ctx.section = ctx.current
             const margin = firstChild(firstChild(node, 'hp:pagePr'), 'hp:margin')
@@ -437,10 +453,23 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
           break
         case 'hp:ctrl': {
           const number = firstChild(node, 'hp:autoNum')
-          if (number) {
+          if (number && attr(number, 'numType') === ctx.story.toUpperCase()) {
+            placeHead(char)
+            appendOwnNumber(segments, number, char, ctx.story)
+          } else if (number) {
             const runs = autoNumberRuns(number, char, ctx)
             if (runs.length > 0) placeHead(char)
             for (const piece of runs) pushRun(segments, piece)
+          }
+          for (const child of elements(node)) {
+            const kind = noteKindOf(child.name)
+            const id = kind && (await noteId(kind, child.node, ctx))
+            if (!kind || !id) continue
+            placeHead(char)
+            appendMark(segments, `<w:${kind}Reference w:id="${id}"/>`, markAffixes(child.node), {
+              ...char,
+              vertAlign: 'superscript',
+            })
           }
           await controls(node, ctx)
           break
@@ -585,6 +614,55 @@ function autoNumberRuns(node: XNode, char: CharShape, ctx: Ctx): Run[] {
     { ...runOf(number.text, char), instrField },
     ...(number.suffix ? [runOf(number.suffix, char)] : []),
   ]
+}
+
+/**
+ * Write a note into its part; its id, or undefined (and reported) where Word
+ * cannot have one (in a header or in another note) or the file has no text for it.
+ */
+async function noteId(kind: NoteKind, note: XNode, ctx: Ctx): Promise<number | undefined> {
+  if (ctx.story !== 'body' || !firstChild(note, 'hp:subList')) {
+    ctx.drops.add(`${kind}s`)
+    return undefined
+  }
+  const { cell, headings } = ctx
+  ctx.cell = null
+  ctx.headings = ctx.noteHeadings
+  ctx.story = kind
+  try {
+    return ctx.notes.add(kind, note, await subListBlocks(note, ctx))
+  } finally {
+    ctx.cell = cell
+    ctx.headings = headings
+    ctx.story = 'body'
+  }
+}
+
+/** a note mark element in the character format around it, between the characters set beside it */
+function appendMark(
+  segments: Segment[],
+  element: string,
+  { prefix, suffix }: { prefix: string; suffix: string },
+  char: CharShape,
+): void {
+  appendText(segments, prefix, char)
+  const run = generateParagraphXml({ type: 'paragraph', runs: [runOf('1', char)] }, GEN_CTX)
+  segments.push({ kind: 'mark', xml: innerRuns(run).replace(/<w:t[\s>].*<\/w:t>/, element) })
+  appendText(segments, suffix, char)
+}
+
+/** the number a note opens with (an hp:autoNum of the note's own kind): Word's own, not a static one */
+function appendOwnNumber(segments: Segment[], node: XNode, char: CharShape, story: string): void {
+  const format = firstChild(node, 'hp:autoNumFormat')
+  const affixes = {
+    prefix: attr(format, 'prefixChar') ?? '',
+    suffix: attr(format, 'suffixChar') ?? '',
+  }
+  const raised = attr(format, 'supscript') === '1'
+  appendMark(segments, `<w:${story}Ref/>`, affixes, {
+    ...char,
+    ...(raised ? { vertAlign: 'superscript' as const } : {}),
+  })
 }
 
 /** append a run, merged into the previous one when the formatting matches (fewer w:r) */
@@ -763,11 +841,11 @@ function innerRuns(paragraph: string): string {
     .replace(/<\/w:p>$/, '')
 }
 
-/** a paragraph with no text, picture or break: vertical space only */
+/** a paragraph with no text, picture, note mark or break: vertical space only */
 function isEmptyParagraph(xml: string): boolean {
   return (
     /^<w:p[\s>/]/.test(xml) &&
-    !/<w:t[\s>]|<w:drawing|<w:br\b|<w:tab\/>/.test(xml) &&
+    !/<w:t[\s>]|<w:drawing|<w:br\b|<w:tab\/>|<w:(?:foot|end)noteReference\b/.test(xml) &&
     !xml.includes('<w:pageBreakBefore/>')
   )
 }
@@ -820,13 +898,15 @@ async function controls(ctrl: XNode, ctx: Ctx): Promise<void> {
         if (lost.trim() && text !== ctx.hfText[key]) ctx.drops.add(`other-${key}s`)
         if (stands) break
         ctx.hfText[key] = text
-        const cell = ctx.cell
+        const { cell, story } = ctx
         ctx.cell = null
+        ctx.story = 'header'
         try {
           ctx.hf[key] = await subListBlocks(node, ctx)
           ctx.hfBoth[key] = both
         } finally {
           ctx.cell = cell
+          ctx.story = story
         }
         break
       }
@@ -846,10 +926,8 @@ async function controls(ctrl: XNode, ctx: Ctx): Promise<void> {
         }
         break
       case 'hp:footNote':
-        ctx.drops.add('footnotes')
-        break
       case 'hp:endNote':
-        ctx.drops.add('endnotes')
+        // paragraphBlocks writes them with their mark
         break
       default: {
         // column settings, fields, bookmarks are layout/meta only
@@ -863,7 +941,8 @@ async function controls(ctrl: XNode, ctx: Ctx): Promise<void> {
 
 // -- section geometry ------------------------------------------------------------
 
-function sectionSettings(secPr: XNode): SectionSettings | null {
+function sectionSettings(secPr: XNode, ctx: Ctx): SectionSettings | null {
+  const notes = ctx.notes.startSection(secPr)
   const pagePr = firstChild(secPr, 'hp:pagePr')
   if (!pagePr) return null
   let width = hwpToTwips(intAttr(pagePr, 'width', 59528))
@@ -887,6 +966,7 @@ function sectionSettings(secPr: XNode): SectionSettings | null {
     footerDist: m('bottom'),
     pageBorder: false,
     columns: 1,
+    ...notes,
   }
 }
 

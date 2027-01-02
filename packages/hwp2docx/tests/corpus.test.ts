@@ -32,8 +32,8 @@ async function hwpxText(bytes: Uint8Array): Promise<string> {
   for (const name of Object.keys(zip.files).sort()) {
     if (!/^Contents\/section\d+\.xml$/.test(name)) continue
     const xml = await zip.file(name)!.async('string')
-    // body text only: header/footer/footnote bodies are not converted
-    const stripped = xml.replace(/<hp:(header|footer|footNote|endNote)\b[\s\S]*?<\/hp:\1>/g, '')
+    // body and note text: only one header and footer of a file is converted
+    const stripped = xml.replace(/<hp:(header|footer)\b[\s\S]*?<\/hp:\1>/g, '')
     for (const match of stripped.matchAll(/<hp:t(?:\s[^>]*)?>([\s\S]*?)<\/hp:t>/g)) {
       text += match[1].replace(/<[^>]+>/g, '')
     }
@@ -49,7 +49,10 @@ async function hwpxText(bytes: Uint8Array): Promise<string> {
 
 async function docxText(docx: Uint8Array): Promise<string> {
   const zip = await JSZip.loadAsync(docx)
-  const xml = await zip.file('word/document.xml')!.async('string')
+  let xml = ''
+  for (const part of ['document', 'footnotes', 'endnotes']) {
+    xml += (await zip.file(`word/${part}.xml`)?.async('string')) ?? ''
+  }
   let text = ''
   for (const match of xml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)) text += match[1]
   return squash(
