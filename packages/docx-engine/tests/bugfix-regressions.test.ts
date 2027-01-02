@@ -1,14 +1,11 @@
-import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import {
   applySectionSettings,
-  buildChartWorkbookXlsxBase64,
   generateTableModelXml,
   latexToOmml,
   nextNoteId,
   ommlToLatex,
   parseDocx,
-  patchChartWorkbookXlsxBase64,
   patchTableCellTexts,
   readSections,
   saveDocx,
@@ -118,31 +115,6 @@ describe('ommlToLatex matrix environments', () => {
   it('recovers the named pmatrix environment instead of generic delimiters', () => {
     const omml = `<m:oMath>${latexToOmml('\\begin{pmatrix} 1 & 0 \\\\ 0 & 1 \\end{pmatrix}')}</m:oMath>`
     expect(ommlToLatex(omml)).toContain('\\begin{pmatrix}')
-  })
-})
-
-describe('patchChartWorkbookXlsxBase64', () => {
-  it('preserves unrelated workbook parts and updates Sheet1 in place', async () => {
-    const base = await buildChartWorkbookXlsxBase64(['a', 'b'], [{ name: 'S1', values: [1, 2] }])
-    const zip = await JSZip.loadAsync(Buffer.from(base, 'base64'))
-    zip.file('xl/styles.xml', '<styleSheet/>')
-    zip.file('xl/worksheets/sheet2.xml', '<worksheet><sheetData/></worksheet>')
-    const withExtras = Buffer.from(await zip.generateAsync({ type: 'uint8array' })).toString(
-      'base64',
-    )
-
-    const patched = await patchChartWorkbookXlsxBase64(
-      withExtras,
-      ['x', 'y'],
-      [{ name: 'S1', values: [9, 8] }],
-    )
-    expect(patched).not.toBeNull()
-    const outZip = await JSZip.loadAsync(Buffer.from(patched!, 'base64'))
-    expect(outZip.file('xl/styles.xml')).toBeTruthy()
-    expect(outZip.file('xl/worksheets/sheet2.xml')).toBeTruthy()
-    const sheet = await outZip.file('xl/worksheets/sheet1.xml')!.async('string')
-    expect(sheet).toContain('<v>9</v>')
-    expect(sheet).toContain('>x</t>')
   })
 })
 

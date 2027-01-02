@@ -66,6 +66,99 @@ describe('patchChartPartXml', () => {
     ])
   })
 
+  describe('a word typed over a number or date label', () => {
+    const points = (...values: string[]) =>
+      `<c:ptCount val="${values.length}"/>` +
+      values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')
+    const withLabels = (list: string) =>
+      CHART_PART_XML.replaceAll(/<c:cat>.*?<\/c:cat>/g, `<c:cat>${list}</c:cat>`)
+    const number = (code: string, ...values: string[]) =>
+      `<c:numLit><c:formatCode>${code}</c:formatCode>${points(...values)}</c:numLit>`
+    const labels = (xml: string) => parseChartPartXml(xml, 'chart.xml')!.categories
+
+    // Word refuses to open a document whose number cache holds a word
+    it('makes the list text in every series and leaves the rest of the part alone', () => {
+      const ref = '<c:f>Sheet1!$A$2:$A$4</c:f>'
+      const before = `<c:numRef>${ref}<c:numCache><c:formatCode>mmm\\-yy</c:formatCode>${points('45292', '45323', '45352')}</c:numCache></c:numRef>`
+      const after = `<c:strRef>${ref}<c:strCache>${points('Start &amp; go', 'Feb-24', 'Mar-24')}</c:strCache></c:strRef>`
+      const xml = withLabels(before)
+      const saved = patchChartPartXml(xml, { categories: ['Start & go', null, null] })
+      expect(saved).toBe(xml.replaceAll(before, after))
+      expect(labels(saved)).toEqual(['Start & go', 'Feb-24', 'Mar-24'])
+    })
+
+    it.each([
+      ['m/d/yyyy', '2/1/2024'],
+      ['[$-409]d\\-mmm\\-yy;@', '1-Feb-24'],
+      ['yyyy&quot;年&quot;m&quot;月&quot;', '2024年2月'],
+      ['mmm', 'Feb'],
+      ['dddd d.mm.yy', 'Thursday 1.02.24'],
+      ['&quot;As of &quot;mmm\\ yyyy', 'As of Feb 2024'],
+      // no date in English: the number stays, it is never a guess
+      ['[$-407]mmmm\\ yyyy', '45323'],
+      ['[$-411]ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;;@', '45323'],
+      ['m/d/yyyy h:mm', '45323'],
+      ['[h]:mm', '45323'],
+      ['General', '45323'],
+      ['0.00', '45323'],
+      ['&quot;Q&quot;0', '45323'],
+    ])('reads a date label as the format %s shows it', (code, shown) => {
+      const xml = withLabels(number(code, '45292', '45323'))
+      expect(labels(patchChartPartXml(xml, { categories: ['Start', null] }))[1]).toBe(shown)
+    })
+
+    it('leaves the days alone that Excel counts before March 1900', () => {
+      const xml = withLabels(number('m/d/yyyy', '1', '60', '61'))
+      expect(labels(patchChartPartXml(xml, { categories: ['Start', null, null] }))).toEqual([
+        'Start',
+        '60',
+        '3/1/1900',
+      ])
+    })
+
+    it('types the word into a hidden series too', () => {
+      const list = `<c:cat>${number('mmm\\-yy', '45292', '45323')}</c:cat>`
+      const hidden = `<c:extLst><c:ext><c15:filteredLineSeries><c15:ser>${list}</c15:ser></c15:filteredLineSeries></c:ext></c:extLst>`
+      const xml = withLabels(number('mmm\\-yy', '45292', '45323'))
+      const at = xml.lastIndexOf('</c:ser>') + '</c:ser>'.length
+      const saved = patchChartPartXml(xml.slice(0, at) + hidden + xml.slice(at), {
+        categories: ['Start', null],
+      })
+      const lists = saved.match(/<c:cat>.*?<\/c:cat>/g)!
+      expect(lists.length).toBeGreaterThan(1)
+      for (const cat of lists) expect(cat).toBe(lists[0])
+      expect(lists[0]).toMatch(/<c:strLit>.*<c:v>Start<.*<c:v>Feb-24</)
+    })
+
+    it('counts the dates from 1904 where the chart does', () => {
+      const xml = withLabels(number('yyyy', '43830', '43861'))
+      const edit = { categories: ['Start', null] }
+      const since1904 = xml.replace('<c:chart>', '<c:date1904 val="1"/><c:chart>')
+      expect(labels(patchChartPartXml(since1904, edit))[1]).toBe('2024')
+      const since1900 = xml.replace('<c:chart>', '<c:date1904 val="0"/><c:chart>')
+      expect(labels(patchChartPartXml(since1900, edit))[1]).toBe('2020')
+    })
+
+    it('keeps a year typed beside a word as typed', () => {
+      const xml = withLabels(number('m/d/yyyy', '45292', '45323', '45352'))
+      const saved = patchChartPartXml(xml, { categories: ['Start', '2025', null] })
+      expect(labels(saved)).toEqual(['Start', '2025', '3/1/2024'])
+    })
+
+    it('leaves a list that gets no word as it is', () => {
+      const years = withLabels(number('General', '2020', '2021'))
+      expect(patchChartPartXml(years, { categories: [null, '2022'] })).toBe(
+        years.replaceAll('2021', '2022'),
+      )
+      // a series whose own list has no point for the word
+      const other = `<c:cat>${number('m/d/yyyy', '1')}</c:cat>`.replace('idx="0"', 'idx="2"')
+      const at = CHART_PART_XML.lastIndexOf('<c:cat>')
+      const end = CHART_PART_XML.indexOf('</c:cat>', at) + '</c:cat>'.length
+      const mixed = CHART_PART_XML.slice(0, at) + other + CHART_PART_XML.slice(end)
+      expect(patchChartPartXml(mixed, { categories: ['Start', null, null] })).toContain(other)
+    })
+  })
+
   it('ignores edits it cannot anchor (gap points, missing title) and empty patches', () => {
     // idx 1 of series 2 has no cached pt: the edit is skipped, not invented
     const gap = patchChartPartXml(CHART_PART_XML, { series: [null, { values: [null, 42, null] }] })

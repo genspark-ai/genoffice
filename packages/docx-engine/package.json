@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@genoffice/pptx-engine": "*",
+    "@genoffice/xlsx-gateway": "*",
     "@genoffice/zip-gate": "*",
     "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.1",

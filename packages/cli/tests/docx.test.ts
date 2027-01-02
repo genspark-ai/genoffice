@@ -1572,6 +1572,45 @@ describe('genoffice docs: comments, revisions, header/footer, images, charts', (
     expect(bad.code).toBe(1)
     expect(bad.json().message).toContain('image not found')
   })
+
+  it('saves an edit of a chart it inserted itself, in the chart and in its workbook', async () => {
+    const dir = tempDir()
+    const path = join(dir, 'own-chart.docx')
+    const { buildDocx } = await import(HELPERS)
+    writeFileSync(path, await buildDocx({ bodyXml: '<w:p><w:r><w:t>Intro.</w:t></w:r></w:p>' }))
+    const apply = async (op: Record<string, unknown>) => {
+      const ops = join(dir, 'ops.json')
+      writeFileSync(ops, JSON.stringify([op]))
+      const r = await run(['docs', 'apply', path, '--ops', ops, '--json'])
+      expect(r.code, r.stderr || r.stdout).toBe(0)
+    }
+    await apply({
+      op: 'insert_chart',
+      kind: 'bar',
+      title: 'Share',
+      categories: ['A', 'B'],
+      series: [{ name: 'S', values: [60, 40] }],
+    })
+    await apply({
+      op: 'edit_chart',
+      blockIndex: 1,
+      categories: ['North', null],
+      series: [{ index: 0, name: 'Sales', values: [null, 7] }],
+    })
+    const read = await run(['docs', 'read', path, '--json'])
+    expect(read.json().detail.items[1].chart).toMatchObject({
+      title: 'Share',
+      categories: ['North', 'B'],
+      series: [{ name: 'Sales', values: [60, 7] }],
+    })
+    const zip = await zipOf(path)
+    const workbook = Object.keys(zip.files).find((f) => f.endsWith('.xlsx'))!
+    const book = await JSZip.loadAsync(await zip.file(workbook)!.async('uint8array'))
+    const strings = await book.file('xl/sharedStrings.xml')!.async('string')
+    expect(strings).toMatch(/Sales.*North/)
+    expect(await book.file('xl/worksheets/sheet1.xml')!.async('string')).toContain('<v>7</v>')
+  })
+
   it('sets a picture watermark from a local file, reports it on read, and swaps it back to text', async () => {
     const dir = tempDir()
     const { TINY_PNG_BASE64 } = await import(HELPERS)

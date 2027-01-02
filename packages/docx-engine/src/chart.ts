@@ -9,6 +9,7 @@ import type {
   NewChart,
   ThemeColors,
 } from './types'
+import { decodeEntities } from './parse-xml-text'
 import {
   attrsOf,
   childrenOf,
@@ -985,8 +986,8 @@ export interface ChartPatch {
  * Patch cached texts/numbers of a chart part while keeping the structure —
  * data references (c:f), styling, layout — byte-identical. Anything the
  * patch cannot anchor (missing title, missing cache point) is left as-is.
- * The embedded workbook is intentionally not touched: Word renders from
- * these caches, but "Edit Data" will show the original sheet numbers.
+ * Word renders from these caches; the workbook behind "Edit Data" takes the same
+ * points in `patchChartWorkbook`.
  */
 export function patchChartPartXml(xml: string, patch: ChartPatch): string {
   // a text-less title (auto title / strRef with no rich body) has no a:t to
@@ -1057,19 +1058,134 @@ export function patchChartPartXml(xml: string, patch: ChartPatch): string {
           edits,
         )
     }
-    // categories are cached per series; every copy must agree
-    if (patch.categories) {
-      const cat = tagRange(xml, 'c:cat', ser.start, ser.end)
-      if (cat) pushPointEdits(xml, cat, patch.categories, edits)
-    }
   })
+  // categories are cached per series; every copy must agree, a hidden series' too
+  if (patch.categories) {
+    for (const cat of tagRanges(xml, 'c:cat')) pushPointEdits(xml, cat, patch.categories, edits)
+  }
 
   if (edits.length === 0) return xml
   let out = xml
   for (const edit of edits.sort((a, b) => b.start - a.start)) {
     out = out.slice(0, edit.start) + escapeXmlText(edit.text) + out.slice(edit.end)
   }
-  return out
+  return patch.categories ? textLabels(out, patch.categories) : out
+}
+
+const isNumberText = (v: string) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim())
+
+/**
+ * Word refuses the whole document when a number cache holds a word. A label list that got
+ * one becomes text: its reference and point indexes stay, a date left alone is written out
+ * and any other number stays as it is (the workbook keeps the values, so Word gets the
+ * rest right once its data is opened).
+ */
+function textLabels(xml: string, typed: (string | null)[]): string {
+  if (typed.every((v) => v === null || isNumberText(v))) return xml
+  const date1904 = /<c:date1904\b(?![^>]*\bval="(?:0|false)")/.test(xml)
+  const typedAt = (idx: string) => typed[Number(idx)] ?? null
+  const point = /<c:pt idx="(\d+)"([^>]*)>([\s\S]*?)<\/c:pt>/g
+  return xml.replace(/<c:cat>[\s\S]*?<\/c:cat>/g, (cat) => {
+    const gotWord = [...cat.matchAll(point)].some(([, idx]) => {
+      const label = typedAt(idx!)
+      return label !== null && !isNumberText(label)
+    })
+    if (!gotWord || !/<c:num(?:Cache|Lit)\b/.test(cat)) return cat
+    const code = /<c:formatCode\b[^>]*>([^<]*)</.exec(cat)?.[1]
+    return cat
+      .replace(/<c:formatCode\b(?:[^>]*\/>|[^>]*>[^<]*<\/c:formatCode>)/g, '')
+      .replace(/(<\/?c:)num(Ref|Cache|Lit)\b/g, '$1str$2')
+      .replace(point, (_, idx: string, attrs: string, body: string) => {
+        const own = /\bformatCode="([^"]*)"/.exec(attrs)?.[1]
+        const text =
+          typedAt(idx) !== null
+            ? body
+            : body.replace(
+                /(<c:v>)([^<]*)/,
+                (_v, open: string, v: string) =>
+                  open + (dayText(v, decodeEntities(own ?? code ?? ''), date1904) ?? v),
+              )
+        return `<c:pt idx="${idx}">${text}</c:pt>`
+      })
+  })
+}
+
+const MONTHS =
+  'January February March April May June July August September October November December'.split(' ')
+const WEEKDAYS = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ')
+
+/**
+ * A serial in a format of year, month, day and separators, in English or no named
+ * language. Null for any other format, and for the days around the Feb 29, 1900 that
+ * only Excel counts.
+ */
+function dayText(v: string, code: string, date1904: boolean): string | null {
+  const serial = Math.floor(Number(v)) + (date1904 ? 1462 : 0)
+  if (!(serial > 60 && serial < 2958466)) return null
+  const date = new Date(Date.UTC(1899, 11, 30 + serial))
+  const year = String(date.getUTCFullYear())
+  const [m, d] = [date.getUTCMonth() + 1, date.getUTCDate()].map(String)
+  const month = MONTHS[date.getUTCMonth()]
+  const weekday = WEEKDAYS[date.getUTCDay()]
+  const shown: Record<string, string> = {
+    ...{ yy: year.slice(2), yyyy: year },
+    ...{ m, mm: m.padStart(2, '0'), mmm: month.slice(0, 3), mmmm: month, mmmmm: month[0] },
+    ...{ d, dd: d.padStart(2, '0'), ddd: weekday.slice(0, 3), dddd: weekday },
+  }
+  let out = ''
+  const format = code.replace(/^\[\$-(?:[\da-f]?[048c]09|en-[a-z]{2})\]/i, '')
+  for (const [token, quoted, escaped, part, separator] of format.matchAll(
+    /"([^"]*)"|\\(.)|(y+|m+|d+)|([-/., ])|[^]/gi,
+  )) {
+    if (token === ';') break
+    const text = quoted ?? escaped ?? separator ?? shown[part?.toLowerCase()]
+    if (text === undefined) return null
+    out += text
+  }
+  return out === '' ? null : escapeXmlText(out)
+}
+
+type Range = { start: number; end: number }
+
+/** edited points of one list in a chart: the cells they come from and the new value by index */
+export interface ChartCellEdit {
+  /** c:f as the chart has it, e.g. Sheet1!$B$2:$B$5 */
+  ref: string
+  /** points the chart holds for it, which leaves out hidden rows */
+  count: number
+  points: Map<number, string | number>
+}
+
+/** What `patchChartPartXml` writes for `patch`, as edits of the cells the chart names. */
+export function chartCellEdits(xml: string, patch: ChartPatch): ChartCellEdit[] {
+  const edits: ChartCellEdit[] = []
+  const collect = (range: Range | null, values: (string | number | null)[]) => {
+    const ref = range && innerTextRanges(xml, 'c:f', range.start, range.end)[0]
+    if (!ref) return
+    const list = xml.slice(range.start, range.end)
+    const points: ChartCellEdit['points'] = new Map()
+    for (const [, idx] of list.matchAll(/<c:pt idx="(\d+)"/g)) {
+      const value = values[Number(idx)]
+      if (value != null) points.set(Number(idx), value)
+    }
+    const count = Number(/<c:ptCount val="(\d+)"/.exec(list)?.[1])
+    if (points.size > 0)
+      edits.push({ ref: decodeEntities(xml.slice(ref.start, ref.end)), count, points })
+  }
+  tagRanges(xml, 'c:ser').forEach((ser, i) => {
+    const { name, values } = patch.series?.[i] ?? {}
+    if (name !== undefined) collect(tagRange(xml, 'c:tx', ser.start, ser.end), [name])
+    if (values) collect(tagRange(xml, 'c:val', ser.start, ser.end), values)
+  })
+  if (patch.categories) {
+    // in a list of numbers a typed number is one, unless a word makes the list text
+    const numbers = patch.categories.every((v) => v === null || isNumberText(v))
+    for (const cat of tagRanges(xml, 'c:cat')) {
+      const labels = numbers && xml.slice(cat.start, cat.end).includes('<c:numRef>')
+      collect(cat, labels ? patch.categories.map((v) => v && Number(v)) : patch.categories)
+    }
+  }
+  return edits
 }
 
 /** queue edits for the c:v of each indexed cache point present in [range] */
@@ -1162,7 +1278,7 @@ export async function buildChartWorkbookXlsxBase64(
   return zipToBase64(zip)
 }
 
-async function zipToBase64(zip: JSZip): Promise<string> {
+export async function zipToBase64(zip: JSZip): Promise<string> {
   const bytes = await zip.generateAsync({
     type: 'uint8array',
     compression: 'DEFLATE',
@@ -1171,62 +1287,4 @@ async function zipToBase64(zip: JSZip): Promise<string> {
   let binary = ''
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
   return btoa(binary)
-}
-
-/**
- * Patch the Sheet1 sheetData inside an embedded xlsx file (base64).
- * Rewrites category column A and each series column with the provided values.
- * Returns the updated base64, or null on failure.
- */
-export async function patchChartWorkbookXlsxBase64(
-  base64: string,
-  categories: string[],
-  series: Array<{ name: string; values: (number | null)[] }>,
-): Promise<string | null> {
-  try {
-    const binaryStr = atob(base64)
-    const bytes = new Uint8Array(binaryStr.length)
-    for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i)
-
-    const zip = await JSZip.loadAsync(bytes)
-    const sheetFile = zip.file('xl/worksheets/sheet1.xml')
-    if (!sheetFile) return null
-
-    // Replace only Sheet1's sheetData in place, using inline strings so
-    // sharedStrings.xml (and every other part: styles, extra sheets, defined
-    // names) survives untouched.
-    const inlineStr = (ref: string, text: string) =>
-      `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXmlText(text)}</t></is></c>`
-    const headerCells = [inlineStr('A1', '')]
-    for (let j = 0; j < series.length; j++) {
-      headerCells.push(inlineStr(`${colLetter(j)}1`, series[j].name))
-    }
-    const dataRows: string[] = []
-    for (let i = 0; i < categories.length; i++) {
-      const rowNum = i + 2
-      const cells = [inlineStr(`A${rowNum}`, categories[i])]
-      for (let j = 0; j < series.length; j++) {
-        const val = series[j].values[i]
-        if (val !== null && val !== undefined) {
-          cells.push(`<c r="${colLetter(j)}${rowNum}"><v>${val}</v></c>`)
-        }
-      }
-      dataRows.push(`<row r="${rowNum}">${cells.join('')}</row>`)
-    }
-    const newSheetData = `<sheetData><row r="1">${headerCells.join('')}</row>${dataRows.join('')}</sheetData>`
-
-    const sheetXml = await sheetFile.async('string')
-    if (!/<sheetData\/>|<sheetData[\s>]/.test(sheetXml)) return null
-    let updatedSheet = sheetXml.replace(
-      /<sheetData\/>|<sheetData[^>]*>[\s\S]*?<\/sheetData>/,
-      newSheetData,
-    )
-    const lastRef = `${series.length > 0 ? colLetter(series.length - 1) : 'A'}${categories.length + 1}`
-    updatedSheet = updatedSheet.replace(/<dimension[^>]*\/>/, `<dimension ref="A1:${lastRef}"/>`)
-
-    zip.file('xl/worksheets/sheet1.xml', updatedSheet)
-    return await zipToBase64(zip)
-  } catch {
-    return null
-  }
 }

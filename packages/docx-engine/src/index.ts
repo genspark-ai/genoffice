@@ -283,7 +283,6 @@ export {
   buildChartPartXml,
   scatterXValues,
   buildChartWorkbookXlsxBase64,
-  patchChartWorkbookXlsxBase64,
   parseChartPartXml,
   patchChartPartXml,
   lumHex,
@@ -595,7 +594,7 @@ export { carriableBlockXml, carriableSectionBreakXml, docxRootNamespaces } from 
 export { docxBookmarkNames, docxBookmarkRange, type BookmarkRange } from './bookmark-range'
 export { docxAutoTextBody, docxAutoTextEntries, type GlossaryAutoText } from './glossary-autotext'
 export { buildChartexPartXml } from './chartex-build'
-export { rebuildChartPart } from './chart-rebuild'
+export { chartPartEdits, rebuildChartPart } from './chart-rebuild'
 export {
   REL_SIZE_FROM_H,
   REL_SIZE_FROM_V,
