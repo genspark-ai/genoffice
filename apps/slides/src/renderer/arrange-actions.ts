@@ -438,11 +438,11 @@ export async function rotateSelected(ctx: ActionCtx, deltaDeg: number): Promise<
     if (isConnector) continue
     const b = node.box
     const deg = b.rotationDeg ?? 0
-    // Konva transform order is translate(origin) → rotate → scale(flip): the local center
-    // lands at origin + R(θ)·S·(w/2, h/2). Track where it goes under the old and new
-    // angles and shift the origin by the difference (the flip part of the origin cancels).
-    const vx = (b.flipH ? -1 : 1) * (b.w / 2)
-    const vy = (b.flipV ? -1 : 1) * (b.h / 2)
+    // boxPivotProps cancels offsetX/offsetY before applying S(±1,±1), so the drawn
+    // center stays (x + w/2, y + h/2) whatever the flips are: the orbit radius uses
+    // the plain half-size, not a flip-adjusted corner.
+    const vx = b.w / 2
+    const vy = b.h / 2
     const orbit = (angleDeg: number) => {
       const t = (angleDeg * Math.PI) / 180
       return { x: vx * Math.cos(t) - vy * Math.sin(t), y: vx * Math.sin(t) + vy * Math.cos(t) }

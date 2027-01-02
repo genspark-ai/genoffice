@@ -2182,6 +2182,8 @@ export function registerSlidesIpc(): void {
       target: { slide: slideIndex, el: item.sourceId },
       box,
       rotDeg: item.rotationDeg,
+      ...(item.flipH !== undefined ? { flipH: item.flipH } : {}),
+      ...(item.flipV !== undefined ? { flipV: item.flipV } : {}),
       // Tables redistribute gridCol widths / tr heights so the file matches the frame
       ...(item.groupId ? { group: item.groupId } : { resizeTableGrid: true }),
     }

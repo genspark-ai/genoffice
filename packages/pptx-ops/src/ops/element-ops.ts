@@ -130,7 +130,11 @@ register({
       } else {
         box = emuRect(op)
       }
-      if (!editGroupChildTransform(slide, groupId, id, box, rotDeg)) {
+      const flips = {
+        ...(op.flipH !== undefined ? { flipH: !!op.flipH } : {}),
+        ...(op.flipV !== undefined ? { flipV: !!op.flipV } : {}),
+      }
+      if (!editGroupChildTransform(slide, groupId, id, box, rotDeg, flips)) {
         throw new GuidedError(
           `op "setTransform": the child slice for "${id}" could not be located inside group "${groupId}".`,
         )
@@ -144,6 +148,8 @@ register({
     if (isTable) resizeTable(slide, el.id, box.cx, box.cy)
     el.transform = {
       ...el.transform,
+      ...(op.flipH !== undefined ? { flipH: !!op.flipH } : {}),
+      ...(op.flipV !== undefined ? { flipV: !!op.flipV } : {}),
       offset: {
         x: box.x,
         y: box.y,
@@ -250,22 +256,34 @@ register({
     // Any element with an a:xfrm can flip (picture/shape/text/group) — a
     // text/shape filter would silently drop pictures
     const targets = ids
-      .map((id) =>
-        groupId
-          ? findGroupChild(slide, groupId, resolveGroupChildId(slide, groupId, id))?.child
-          : slide.elements.find((x) => matchesElementRef(x, id)),
-      )
-      .filter((el): el is SlideElement => !!el && !!el.transform)
+      .map((id) => {
+        if (groupId) {
+          const childId = resolveGroupChildId(slide, groupId, id)
+          const found = findGroupChild(slide, groupId, childId)
+          return found ? { el: found.child, groupId } : null
+        }
+        const el = slide.elements.find((x) => matchesElementRef(x, id))
+        return el ? { el, groupId: undefined } : null
+      })
+      .filter((hit): hit is { el: SlideElement; groupId?: string } => !!hit && !!hit.el.transform)
     if (targets.length === 0) {
       throw new GuidedError(
         `op "flipElements": none of [${ids.join(', ')}] are flippable on slide ${index}.`,
       )
     }
-    for (const el of targets) {
+    for (const { el, groupId: gid } of targets) {
       const t = el.transform
-      if (op.axis === 'h') t.flipH = !t.flipH
-      else t.flipV = !t.flipV
-      el.dirtyTransform = true
+      const flipH = op.axis === 'h' ? !t.flipH : !!t.flipH
+      const flipV = op.axis === 'v' ? !t.flipV : !!t.flipV
+      if (gid) {
+        // Group children live inside the group's cached XML slice: patch that slice
+        // and mark the slide's structure dirty, or the flip vanishes on save.
+        editGroupChildTransform(slide, gid, el.id, t.offset, t.rot / 60000, { flipH, flipV })
+      } else {
+        t.flipH = flipH
+        t.flipV = flipV
+        el.dirtyTransform = true
+      }
     }
     return { op, after: { flipped: targets.length } }
   },

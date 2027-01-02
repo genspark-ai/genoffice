@@ -42,7 +42,7 @@ import {
 } from './table-hit'
 import { CANVAS_COLORS } from './canvas-colors'
 import { textMirrorsBack } from '../shared/text-flip'
-import { rotationUnderFlips } from './flip-transform'
+import { flipDecisionUnderResize } from './flip-transform'
 import { MotionPathDraw } from './MotionPathDraw'
 import { MotionPathHandles } from './MotionPathHandles'
 import {
@@ -471,7 +471,15 @@ interface Props {
    * groupId: geometry commit for a member while editing inside that top-level group (box is in the px of the group the member sits in) */
   onTransform: (
     sourceId: string,
-    box: { x: number; y: number; w: number; h: number; rotationDeg: number },
+    box: {
+      x: number
+      y: number
+      w: number
+      h: number
+      rotationDeg: number
+      flipH?: boolean
+      flipV?: boolean
+    },
     preview?: boolean,
     groupId?: string,
   ) => void
@@ -2357,6 +2365,9 @@ interface NodeProps {
   insideGroupId?: string
   /** Members may be typed in: no group above them is flipped (the overlay follows a turn, not a flip) */
   allowChildTextEdit?: boolean
+  /** Parity of ancestor group flips, matching StaticNode's text mirroring in in-group editing */
+  flipHInherited?: boolean
+  flipVInherited?: boolean
   /** Used by multiDrag computation for in-group-editing children */
   selectedIds?: string[]
   /** Set when a marquee drag just completed on this gesture: the trailing click must not select the node under the cursor */
@@ -2408,6 +2419,8 @@ function NodeView({
   onEnterGroup,
   insideGroupId,
   allowChildTextEdit,
+  flipHInherited,
+  flipVInherited,
   selectedIds,
   suppressClickRef,
   selStroke = '#232425',
@@ -2505,7 +2518,15 @@ function NodeView({
   })
 
   // master/layout decoration layer: read-only display, not selectable/draggable
-  if (node.decoration) return <StaticNode node={node} images={images} />
+  if (node.decoration)
+    return (
+      <StaticNode
+        node={node}
+        images={images}
+        flipHInherited={flipHInherited}
+        flipVInherited={flipVInherited}
+      />
+    )
 
   // Chips are select-only; tables/charts support p:xfrm patch persistence, so they can be dragged/resized.
   // An unselected full-page background rubber-bands on drag (Stage-level marquee); selecting it first
@@ -2811,6 +2832,15 @@ function NodeView({
       const sy = Math.abs(t.scaleY())
       if (Math.abs(sx - 1) < 1e-3 && Math.abs(sy - 1) < 1e-3) return // Pure rotation / not scaled
       previewSentRef.current = true
+      const start = startBoxRef.current
+      const decision = flipDecisionUnderResize(
+        t.rotation(),
+        t.scaleX(),
+        t.scaleY(),
+        !!start.flipH,
+        !!start.flipV,
+        start.rotationDeg ?? 0,
+      )
       onTransform(
         node.sourceId,
         {
@@ -2818,7 +2848,8 @@ function NodeView({
           y: box.y,
           w: boxRef.current.w * sx,
           h: boxRef.current.h * sy,
-          rotationDeg: box.rotationDeg,
+          // Each preview updates the model, so reversing a mirror must also send false.
+          ...decision,
         },
         true,
       )
@@ -2839,12 +2870,14 @@ function NodeView({
       }
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
-      const rotationDeg = rotationUnderFlips(
+      const start = startBoxRef.current
+      const decision = flipDecisionUnderResize(
         t.rotation(),
         t.scaleX(),
         t.scaleY(),
-        !!box.flipH,
-        !!box.flipV,
+        !!start.flipH,
+        !!start.flipV,
+        start.rotationDeg ?? 0,
       )
       onTransform(
         node.sourceId,
@@ -2855,13 +2888,17 @@ function NodeView({
           y: t.y() - (box.h * sy) / 2,
           w: box.w * sx,
           h: box.h * sy,
-          rotationDeg,
+          ...decision,
         },
         undefined,
         insideGroupId,
       )
-      // the flips stay the model's: unchanged props are not applied again on the next render
-      t.setAttrs({ rotation: rotationDeg, scaleX: box.flipH ? -1 : 1, scaleY: box.flipV ? -1 : 1 })
+      // Rebase the Konva node on the committed flips so no mirror is lost on release
+      t.setAttrs({
+        rotation: decision.rotationDeg,
+        scaleX: decision.flipH ? -1 : 1,
+        scaleY: decision.flipV ? -1 : 1,
+      })
     },
   }
 
@@ -2872,7 +2909,9 @@ function NodeView({
     const g = node as GroupRenderNode
     // The DOM text overlay follows a turn but not a flip; ext/chExt scaling is already baked
     // into member geometry (including text layout), so it does not affect overlay alignment.
-    const upright = (allowChildTextEdit ?? true) && !box.flipH && !box.flipV
+    const childFlipH = !!box.flipH !== !!flipHInherited
+    const childFlipV = !!box.flipV !== !!flipVInherited
+    const upright = (allowChildTextEdit ?? true) && !childFlipH && !childFlipV
     return (
       <Group id={`node_${node.sourceId}`} {...boxPivotProps(box)}>
         {!insideGroupId && (
@@ -2914,6 +2953,8 @@ function NodeView({
               onEnterGroup={onEnterGroup}
               insideGroupId={insideGroupId ?? node.sourceId}
               allowChildTextEdit={upright}
+              flipHInherited={childFlipH}
+              flipVInherited={childFlipV}
               suppressClickRef={suppressClickRef}
               selStroke={selStroke}
               selHairline={selHairline}
@@ -2931,9 +2972,11 @@ function NodeView({
     const pos = g?.getStage()?.getPointerPosition()
     if (!g || !pos) return false
     const local = g.getAbsoluteTransform().copy().invert().point(pos)
-    // NodeBody mirrors the text back, so the point goes the same way into text coordinates
+    // NodeBody mirrors the text back using the effective flip parity (including ancestor groups)
+    const effH = !!box.flipH !== !!flipHInherited
+    const effV = !!box.flipV !== !!flipVInherited
     const p = {
-      x: textMirrorsBack(!!box.flipH, !!box.flipV) ? box.w - local.x : local.x,
+      x: textMirrorsBack(effH, effV) ? box.w - local.x : local.x,
       y: local.y,
     }
     const z = Math.max(zoom, 0.1)
@@ -3014,7 +3057,15 @@ function NodeView({
   return (
     <>
       {/* Duplicate drag: the original stays rendered at the source position while the dragged ghost travels */}
-      {dupDragging && <StaticNode key="ghost-src" node={node} images={images} />}
+      {dupDragging && (
+        <StaticNode
+          key="ghost-src"
+          node={node}
+          images={images}
+          flipHInherited={flipHInherited}
+          flipVInherited={flipVInherited}
+        />
+      )}
       <Group
         key="node"
         ref={groupRef}

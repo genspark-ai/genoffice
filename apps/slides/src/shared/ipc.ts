@@ -1651,6 +1651,9 @@ export interface EditTransformOp {
   wPx: number
   hPx: number
   rotationDeg: number
+  /** Mirror state committed by dragging a resize handle through the opposite edge */
+  flipH?: boolean
+  flipV?: boolean
   fitWidthPx: number
   /**
    * Live preview during drag (text reflows to the new box width in real
