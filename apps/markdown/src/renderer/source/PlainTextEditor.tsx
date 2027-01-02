@@ -57,12 +57,13 @@ interface Props {
   spellcheck: boolean
 }
 
-/** Colors come from the app's own tokens so the source view follows the light/dark theme */
+/** Colors come from the app's own tokens so the source view follows the light/dark theme.
+ *  Mixed with the text's, so that they can be read on the selection */
 const highlight = HighlightStyle.define([
-  { tag: tags.propertyName, color: 'var(--accent)' },
+  { tag: tags.propertyName, color: 'color-mix(in srgb, var(--accent) 70%, var(--text))' },
   { tag: tags.string, color: 'var(--success)' },
-  { tag: tags.number, color: 'var(--danger)' },
-  { tag: tags.bool, color: 'var(--danger)' },
+  { tag: tags.number, color: 'color-mix(in srgb, var(--danger) 65%, var(--text))' },
+  { tag: tags.bool, color: 'color-mix(in srgb, var(--danger) 65%, var(--text))' },
   { tag: tags.null, color: 'var(--text-muted)' },
   { tag: tags.bracket, color: 'var(--text-muted)' },
   { tag: tags.punctuation, color: 'var(--text-muted)' },
@@ -79,8 +80,15 @@ const theme = EditorView.theme({
   '.cm-content': { caretColor: 'var(--text)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground':
-    { backgroundColor: 'var(--accent-soft)' },
-  '.cm-activeLine': { backgroundColor: 'var(--hover)' },
+    { backgroundColor: 'color-mix(in srgb, var(--accent) 35%, transparent)' },
+  // CodeMirror draws the selection behind the text: an opaque line or find hit would hide it.
+  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--hover) 40%, transparent)' },
+  '.search-hit': { background: 'color-mix(in srgb, var(--search-hit-bg) 50%, transparent)' },
+  '.search-hit-active': {
+    background: 'color-mix(in srgb, var(--search-hit-active-bg) 60%, transparent)',
+  },
+  // over the syntax colors too, which are hard to read on it
+  '.search-hit-active, .search-hit-active *': { color: 'var(--text)' },
   '.cm-gutters': {
     backgroundColor: 'var(--surface)',
     color: 'var(--text-muted)',
