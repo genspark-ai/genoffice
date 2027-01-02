@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ArrowShape, Shape } from '../src/shared/board'
 import { diagramShapes, relayout } from '../src/renderer/ai/diagram-layout'
-import { followConnectors } from '../src/renderer/connectors'
+import { elbowRun, followConnectors, removeShapes, withRunAt } from '../src/renderer/connectors'
 
 const none: ReadonlySet<string> = new Set()
 const words = ['a', 'Check the order', 'A longer text that takes several rows in its box to fit']
@@ -134,12 +134,23 @@ describe('lines of a laid out diagram', () => {
     for (const line of arrows(after)) expect(line.y).toBeGreaterThanOrEqual(a.y + a.height)
   })
 
-  it('keep both ends someone put on the other side when the diagram is tidied', () => {
+  it('join the objects plainly when the step a loop came from is deleted', () => {
     const shapes = draw(loop)
-    const back = arrows(shapes)[2]
-    const placed = { fromAt: { x: 0, y: 0.5 }, toAt: { x: 0, y: 0.5 } }
-    const edited = shapes.map((s) => (s.id === back.id ? { ...s, ...placed } : s)) as Shape[]
-    expect(relayout(edited, none).find((s) => s.id === back.id)).toMatchObject(placed)
+    const last = shapes.find((s) => 'text' in s && s.text === 'c')!
+    const after = followConnectors(removeShapes(shapes, new Set([last.id])))
+    const a = after.find((s) => 'text' in s && s.text === 'a')!
+    for (const line of arrows(after)) expect(line.y).toBeGreaterThanOrEqual(a.y + a.height)
+  })
+
+  it('keep a run where it is drawn when it is dragged past an object', () => {
+    const shapes = draw({
+      nodes: loop.nodes,
+      edges: [0, 1].map((i) => ({ from: 'a', to: 'bc'[i] })),
+    })
+    const far = withRunAt(arrows(shapes)[0], shapes, { x: 0, y: 900 }, 4)
+    const near = withRunAt(far, shapes, { x: 0, y: 120 }, 0)
+    const run = elbowRun(near, new Map(shapes.map((s) => [s.id, s])))
+    expect(run?.a.y).toBeCloseTo(120)
   })
 
   it('stay within what a board stores in a very wide diagram', () => {
@@ -156,7 +167,7 @@ describe('lines of a laid out diagram', () => {
 
   it('give a loop new ends when the diagram is tidied in the other direction', () => {
     const back = arrows(relayout(draw(loop), none, 'right'))[2]
-    expect([back.fromAt?.y, back.toAt?.y]).toEqual([1, 1])
+    expect(back.detour?.side).toBe('bottom')
   })
 
   it('give words that need more rows a taller box', () => {

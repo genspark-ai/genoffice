@@ -6,7 +6,7 @@ import {
   type Shape,
   type SummarySide,
 } from '../../shared/board'
-import { arrowThrough, centerOf, connectable, followConnectors, sidePorts } from '../connectors'
+import { arrowThrough, centerOf, connectable, followConnectors } from '../connectors'
 import { bounds, turnedPoint, type Box } from '../geometry'
 import { labelRoom } from '../shape-layout'
 import { LIBRARY, libraryEntry, libraryShape, type ShapeName } from '../shape-library'
@@ -395,6 +395,9 @@ function lanePlace(
 // edges that skip a layer or point back would cross the nodes between: run them beside the column
 // an elbow, or the curve that leaves and enters as one: both are led by `axis` and `detour`
 const cornered = (arrow: ArrowShape) => arrow.route === 'elbow' || arrow.route === 'curved'
+
+const sameLane = (a: ArrowShape['detour'], b: ArrowShape['detour']) =>
+  a?.side === b?.side && a?.offset === b?.offset && a?.from === b?.from && a?.to === b?.to
 
 function detours(layers: string[][], down: boolean) {
   const rank = new Map<string, number>()
@@ -1135,10 +1138,7 @@ function tidiedTiers(
     if (shape.type === 'arrow') {
       const route = routes.get(shape.id)
       if (!route) return shape
-      const same =
-        route.axis === shape.axis &&
-        route.detour?.side === shape.detour?.side &&
-        route.detour?.offset === shape.detour?.offset
+      const same = route.axis === shape.axis && sameLane(route.detour, shape.detour)
       if (same) return shape
       changed = true
       const { detour: _, axis: __, shift: ___, ...rest } = shape
@@ -1521,29 +1521,21 @@ export function tidied(
       : undefined
   const turns = axis ? { axis } : {}
   const lanes = new Map<string, Led>()
-  const free: typeof edges = []
-  for (const edge of edges) {
-    const { arrow } = edge
-    if (!cornered(arrow) || arrow.locked) continue
-    if (spots) lanes.set(arrow.id, turns)
-    else if ((arrow.fromAt || arrow.toAt) && !sidePorts(arrow))
-      // ends someone put on a point of an object stay there
-      lanes.set(arrow.id, {
-        ...turns,
-        avoid: true,
-        fromAt: arrow.fromAt,
-        toAt: arrow.toAt,
-        labelAt: arrow.labelAt,
-      })
-    else free.push(edge)
-  }
-  if (!spots)
-    routeLines(
-      layers,
-      at,
-      down,
-      free.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
-    ).forEach((lane, index) => lanes.set(free[index].arrow.id, lane))
+  const led = edges.filter(({ arrow }) => cornered(arrow) && !arrow.locked)
+  const routes = spots
+    ? led.map((): Led => turns)
+    : routeLines(
+        layers,
+        at,
+        down,
+        led.map(({ from, to, arrow }) => ({ from, to, label: arrow.label })),
+      )
+  led.forEach(({ arrow }, index) => {
+    const route = routes[index]
+    // between the rows, ends someone put on a point of an object stay there and lead the line
+    const held = !spots && (arrow.fromAt || arrow.toAt) && !route.detour
+    lanes.set(arrow.id, held ? { ...turns, avoid: true, labelAt: arrow.labelAt } : route)
+  })
   let changed = false
   const next = shapes.map((shape) => {
     if (shape.type === 'arrow' && (lanes.has(shape.id) || ports.has(shape.id))) {
@@ -1551,8 +1543,7 @@ export function tidied(
       const detour = lane ? lane.detour : shape.detour
       const turn = lane ? lane.axis : shape.axis
       const style = ports.get(shape.id)
-      // a laid out diagram says where each line leaves and arrives; a mind map leaves that alone
-      const ends = style ?? (!spots && lane ? lane : shape)
+      const ends = style ?? shape
       const shift = lane ? lane.shift : shape.shift
       const avoid = lane?.avoid || shape.avoid
       const labelAt = !spots && lane ? lane.labelAt : shape.labelAt
@@ -1570,8 +1561,7 @@ export function tidied(
         ? (style.bends ?? []).map((bend) => ({ x: origin.x + bend.x, y: origin.y + bend.y }))
         : had
       if (
-        detour?.side === shape.detour?.side &&
-        detour?.offset === shape.detour?.offset &&
+        sameLane(detour, shape.detour) &&
         turn === shape.axis &&
         route === shape.route &&
         shift?.x === shape.shift?.x &&

@@ -4,10 +4,7 @@ import { LINE_LABEL } from '../shape-layout'
 
 type Axis = NonNullable<ArrowShape['axis']>
 /** How a line is led: what the layout sets on its arrow. */
-export type Led = Pick<
-  ArrowShape,
-  'axis' | 'shift' | 'detour' | 'fromAt' | 'toAt' | 'avoid' | 'labelAt'
->
+export type Led = Pick<ArrowShape, 'axis' | 'shift' | 'detour' | 'avoid' | 'labelAt'>
 interface Edge {
   from: string
   to: string
@@ -179,7 +176,7 @@ export function routeLines(
     'far' | 'near',
     { lo: number; hi: number; x: number }[]
   >
-  const sides = new Map<string, { index: number; end: 'fromAt' | 'toAt'; order: number }[]>()
+  const sides = new Map<string, { index: number; end: 'from' | 'to'; order: number }[]>()
   const span = (index: number) =>
     Math.abs(rank.get(edges[index].from)! - rank.get(edges[index].to)!)
   const mids = new Map<number, number>()
@@ -220,9 +217,9 @@ export function routeLines(
     // where a sibling stands beside an end, the line leaves through the gap between the rows
     if (outside(edge.from, far) + outside(edge.to, far) > 0) continue
     mids.set(index, x)
-    for (const end of ['fromAt', 'toAt'] as const) {
-      const id = end === 'fromAt' ? edge.from : edge.to
-      const other = end === 'fromAt' ? edge.to : edge.from
+    for (const end of ['from', 'to'] as const) {
+      const id = edge[end]
+      const other = end === 'from' ? edge.to : edge.from
       const up = rank.get(other)! < rank.get(id)!
       const reach = Math.abs(x - edgeOf)
       const key = `${id}\u0000${far}`
@@ -231,13 +228,10 @@ export function routeLines(
       sides.set(key, [...(sides.get(key) ?? []), { index, end, order }])
     }
   }
-  for (const [key, ends] of sides) {
-    const far = key.endsWith('true')
+  for (const ends of sides.values()) {
     ends.sort((a, b) => a.order - b.order)
     ends.forEach(({ index, end }, place) => {
-      const along = round((place + 1) / (ends.length + 1))
-      const across = far ? 1 : 0
-      drawn[index][end] = down ? { x: across, y: along } : { x: along, y: across }
+      drawn[index].detour![end] = round((place + 1) / (ends.length + 1))
     })
   }
   // on the lane, not on the longer of the two runs out to it
@@ -249,9 +243,9 @@ export function routeLines(
       const box = at.get(id)!
       return far ? x - box.x - box.width - END : box.x - END - x
     }
-    const along = (id: string, port: 'fromAt' | 'toAt') =>
-      at.get(id)!.y + at.get(id)!.height * drawn[index][port]![down ? 'y' : 'x']
-    const lane = Math.abs(along(edge.from, 'fromAt') - along(edge.to, 'toAt'))
+    const along = (end: 'from' | 'to') =>
+      at.get(edge[end])!.y + at.get(edge[end])!.height * drawn[index].detour![end]!
+    const lane = Math.abs(along('from') - along('to'))
     const all = out(edge.from) + lane + out(edge.to)
     drawn[index].labelAt = round((out(edge.from) + lane / 2) / all)
   }

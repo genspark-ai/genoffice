@@ -309,12 +309,11 @@ function cut(x: number, y1: number, y2: number, obstacles: Span[]): boolean {
 // Leaves and enters through the faces toward the gap between layers, then runs in a lane
 // past every object in its span; both are measured against the objects as they are now.
 // An end with an object sitting on that face uses its lane-side face, then the face behind.
-// An end with a port on the lane's side leaves from there, unless an object stands beside it.
+// An end with a place on the lane's side leaves from there, unless an object stands beside it.
 function detoured(
   from: Shape,
   to: Shape,
   detour: NonNullable<ArrowShape['detour']>,
-  ports: { from?: Port; to?: Port },
   shapes: Iterable<Shape>,
 ): Point[] {
   const vertical = detour.side === 'left' || detour.side === 'right'
@@ -364,16 +363,19 @@ function detoured(
     const behind = through(dir > 0 ? -1 : 1)
     return behind.clear ? behind : first
   }
-  const atPort = (shape: Shape, port: Port | undefined, others: Span[]) => {
-    if (!port) return
-    const { x, y } = flip(portExit(shape, port))
-    const beside = others.some(
+  const beside = (shape: Shape, place: number | undefined, others: Span[]) => {
+    // on a turned object the side of the lane is another one
+    if (place === undefined || turnOf(shape)) return
+    const across = far ? 1 : 0
+    const at = vertical ? { x: across, y: place } : { x: place, y: across }
+    const { x, y } = flip(portExit(shape, at))
+    const blocked = others.some(
       (o) => (far ? o.x + o.width > x : o.x < x) && o.y < y && o.y + o.height > y,
     )
-    return beside ? undefined : { run: y, path: [{ x, y }] }
+    return blocked ? undefined : { run: y, path: [{ x, y }] }
   }
-  const out = atPort(from, ports.from, [t, ...obstacles])
-  const back = atPort(to, ports.to, [f, ...obstacles])
+  const out = beside(from, detour.from, [t, ...obstacles])
+  const back = beside(to, detour.to, [f, ...obstacles])
   const start = out ?? leave(from, f, down ? 1 : -1, [t, ...obstacles])
   const end = back ?? leave(to, t, above ? -1 : 1, [f, ...obstacles])
   // beside both objects in full where it leaves from their sides, as the layout sets its lanes
@@ -612,29 +614,25 @@ export function routePoints(
   let start = world[0]
   let end = world[world.length - 1]
   if (!from && !to && (arrow.route ?? 'straight') === 'straight') return world
-  const ports = { from: arrow.fromAt, to: arrow.toAt }
-  // an end someone put on another side than the lane's is not led to the lane
-  const away = (port?: Port) => port && portSide(port) !== arrow.detour?.side
-  const led = arrow.detour && !away(ports.from) && !away(ports.to)
-  if (arrow.route !== 'straight' && arrow.route && arrow.detour && led && from && to) {
-    const beside = detoured(from, to, arrow.detour, ports, byId.values())
+  if (arrow.route !== 'straight' && arrow.route && arrow.detour && from && to) {
+    const beside = detoured(from, to, arrow.detour, byId.values())
     return arrow.route === 'curved' ? rounded(beside) : beside
   }
+  const ports = { from: arrow.fromAt, to: arrow.toAt }
   // both ends on one object: a loop round it whatever the route, each end from its port
   const self = from && from === to ? from : undefined
-  const clear = arrow.avoid || arrow.detour
-  if (clear && arrow.route && arrow.route !== 'straight' && (from || to) && !self) {
+  if (arrow.avoid && arrow.route && arrow.route !== 'straight' && (from || to) && !self) {
     // as it lies by itself while nothing is in its way: the path it is drawn along
     const plain =
       arrow.route === 'curved'
         ? curve(elbow(start, end, from, to, arrow.axis, ports))
         : elbow(start, end, from, to, arrow.axis, ports, arrow.shift)
-    const round = around(plain, start, end, from, to, ports, byId)
+    const clear = around(plain, start, end, from, to, ports, byId)
     // a line holds so many points: a curve takes its corners in fewer steps to stay within them
-    const corners = (round?.length ?? 0) - 2
+    const corners = (clear?.length ?? 0) - 2
     const arc = Math.min(ARC, Math.floor((MAX_LINE_POINTS - 2) / corners) - 1)
-    if (round && round.length <= MAX_LINE_POINTS && (arrow.route === 'elbow' || arc >= 1))
-      return arrow.route === 'curved' ? rounded(round, arc) : round
+    if (clear && clear.length <= MAX_LINE_POINTS && (arrow.route === 'elbow' || arc >= 1))
+      return arrow.route === 'curved' ? rounded(clear, arc) : clear
   }
   if (arrow.route === 'elbow')
     return self
@@ -752,12 +750,16 @@ export function withRunAt(
   const byId = new Map(shapes.map((shape) => [shape.id, shape]))
   const run = elbowRun(arrow, byId)
   if (!run) return arrow
-  const moved = run.upright ? point.x - run.a.x : point.y - run.a.y
   // set across for an upright run and up or down for a level one: it is that run's alone
   const way = run.upright ? 'x' : 'y'
-  const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, (arrow.shift?.[way] ?? 0) + moved))
   const { shift: _, ...rest } = arrow
-  return (Math.abs(by) < slack ? rest : { ...rest, shift: { [way]: by } }) as ArrowShape
+  const halfway = elbowRun(rest, byId)
+  if (!halfway) return arrow
+  const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, point[way] - halfway.a[way]))
+  if (Math.abs(by) < slack) return rest
+  // kept as far as it is drawn: the run stays between the faces of its objects
+  const drawn = elbowRun({ ...rest, shift: { [way]: by } }, byId)
+  return { ...rest, shift: { [way]: drawn ? drawn.a[way] - halfway.a[way] : by } }
 }
 
 /**
@@ -839,13 +841,6 @@ export function withoutLoosePorts(arrow: ArrowShape): ArrowShape {
  * The arrow between `start` and `end` with its ends held by `from` and `to`, built on `base`
  * when an end of an arrow is dragged.
  */
-/** Whether the ends of a line are the ones the layout of a diagram gives it: on the side its lane runs. */
-export function sidePorts(arrow: ArrowShape): boolean {
-  const side = arrow.detour?.side
-  const on = (port: ArrowShape['fromAt']) => port && portSide(port) === side
-  return Boolean(on(arrow.fromAt) && on(arrow.toAt))
-}
-
 export function attachedArrow(
   id: string,
   start: Point,
@@ -865,14 +860,7 @@ export function attachedArrow(
   // a port is a place on the object an end met: it goes when that end meets another or none
   if (base?.from !== from) delete arrow.fromAt
   if (base?.to !== to) delete arrow.toAt
-  if (base?.from !== from || base?.to !== to) {
-    delete arrow.shift
-    // the layout placed both ends, for the two objects the line joined
-    if (base && sidePorts(base)) {
-      delete arrow.fromAt
-      delete arrow.toAt
-    }
-  }
+  if (base?.from !== from || base?.to !== to) delete arrow.shift
   const drawn = arrowThrough(arrow, [start, end])
   // attached ends are routed with their objects; a free line bends between its own ends
   return from || to ? drawn : arrowThrough(drawn, routePoints(drawn, new Map()))

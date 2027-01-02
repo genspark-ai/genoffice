@@ -257,7 +257,7 @@ describe('re-layout', () => {
     const after = relayout(messy(), none)
     expect(after).toEqual(followConnectors(after))
     const loop = pick(after, 'd-a') as ArrowShape
-    expect([loop.fromAt?.x, loop.toAt?.x]).toEqual([1, 1])
+    expect(loop.detour?.side).toBe('right')
     expect((pick(after, 'a-b') as ArrowShape).label).toBe('yes')
     expect((pick(after, 'a-c') as ArrowShape).route).toBeUndefined()
     const yes = pick(after, 'a-b') as ArrowShape
