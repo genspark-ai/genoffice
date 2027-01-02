@@ -165,6 +165,12 @@ describe('refreshChartCaches', () => {
       ),
     )
     expect(after.endsWith(gone)).toBe(true)
+    // Excel does not open an empty cache of this kind
+    const hidden = await refreshChartCaches(before, touched(1), async () => ({
+      ...grid,
+      hiddenColumns: new Set([1]),
+    }))
+    expect(hidden).toContain(`<c15:f>'My data'!$B$2:$B$5</c15:f></c15:datalabelsRange>`)
   })
 
   it('renews every level of labels in two columns', async () => {

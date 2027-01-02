@@ -129,10 +129,17 @@ export async function refreshChartCaches(
       const numbers = shown.flat().map((cell) => cell && plotted(cell.value))
       data = format + count(numbers.length) + points(numbers, formats)
     } else {
-      const texts = chartCategoryVector(labels, cached, orientation) as (string | undefined)[]
+      const texts =
+        parent === 'tx' && cached === 1
+          ? // a name over several cells that Excel keeps as one
+            [labels.flat().filter(Boolean).join(' ')]
+          : (chartCategoryVector(labels, cached, orientation) as (string | undefined)[])
       data = count(texts.length) + points(texts)
     }
-    let next = xml.replace(whole!, () => open + data + close)
+    // with every cell of the labels hidden there is no copy, as in Excel, which does not open a
+    // file with an empty one of this kind
+    const none = kind === 'dlblRange' && !shown.flat().length
+    let next = xml.replace(whole!, () => (none ? '' : open + data + close))
     if (worded) next = next.replace(/(<\/?(?:\w+:)?)num(Ref|Cache)>/g, '$1str$2>')
     out += chartXml.slice(from, at) + next
     from = at + xml.length
