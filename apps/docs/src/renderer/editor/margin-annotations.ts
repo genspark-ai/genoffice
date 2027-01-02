@@ -417,7 +417,9 @@ export function revWhen(date: string | null | undefined): string {
   const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' })
   if (abs < 1) return rtf.format(0, 'minute')
   if (abs < 60) return rtf.format(diffMin, 'minute')
-  if (abs < 60 * 24) return rtf.format(Math.round(diffMin / 60), 'hour')
+  // pick the unit from the rounded count: 23.6 hours reads "yesterday", not "24 hours ago"
+  const hours = Math.round(diffMin / 60)
+  if (Math.abs(hours) < 24) return rtf.format(hours, 'hour')
   if (abs < 60 * 24 * 7) return rtf.format(Math.round(diffMin / (60 * 24)), 'day')
   return new Date(ms).toLocaleDateString(lang)
 }
