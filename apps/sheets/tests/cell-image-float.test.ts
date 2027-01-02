@@ -1,19 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ICommandService, IUndoRedoService } from '@univerjs/core'
+import { ICommandService, IUndoRedoService, type ICellData } from '@univerjs/core'
 
-import {
-  cellHoldsPicture,
-  cellSpanBox,
-  floatCellPicture,
-  pictureBoxInCell,
-} from '../src/renderer/cell-image-float'
+import { cellSpanBox, floatCellPicture, pictureBoxInCell } from '../src/renderer/cell-image-float'
+import { cellPicture } from '../src/renderer/cell-picture'
 import {
   createEditJournal,
   journalSize,
-  recordCellImageAdd,
-  shownCellImages,
-  toSaveCellImageRemovals,
+  recordSetRangeValues,
+  shownCellPictures,
+  toSaveEdits,
   toSaveVisualAdds,
 } from '../src/renderer/edit-journal'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
@@ -35,19 +31,36 @@ type UndoHandler = (
   params?: { token: number; direction: 'undo' | 'redo' },
 ) => boolean
 
-function makeHarness(options: { merge?: boolean; media?: string } = {}) {
+function makeHarness(options: { merge?: boolean; media?: string; picture?: string | null } = {}) {
   const messages: string[] = []
   const pending: number[] = []
   const refreshes: string[] = []
   const undoStack: { undoMutations: { params: unknown }[] }[] = []
   let undoHandler: UndoHandler | null = null
+  const editJournal = createEditJournal()
+  // the cells of the sheet, and the journal entry a write to one of them makes
+  const cells = new Map<string, ICellData>()
+  const at = (row: number, column: number) => ({
+    setValues: ([[value]]: [[ICellData]]) => {
+      cells.set(`${row}:${column}`, value)
+      recordSetRangeValues(editJournal, 'sheet-1', { [row]: { [column]: value } })
+    },
+  })
+  const getCellRaw = (row: number, column: number) => cells.get(`${row}:${column}`)
+  if (options.picture !== null) {
+    cells.set('2:1', { custom: { xlsxPicture: options.picture ?? '3' } })
+  }
   const worksheet = {
+    getRange: at,
     getSheetId: () => 'sheet-1',
     getColumnWidth: () => 100,
     getRowHeight: () => 40,
     getMaxColumns: () => 26,
     getMaxRows: () => 100,
-    getSheet: () => ({ getConfig: () => ({ defaultColumnWidth: 100, defaultRowHeight: 40 }) }),
+    getSheet: () => ({
+      getConfig: () => ({ defaultColumnWidth: 100, defaultRowHeight: 40 }),
+      getCellRaw,
+    }),
     getCellMergeData: () =>
       options.merge
         ? { getRange: () => ({ startRow: 2, endRow: 3, startColumn: 1, endColumn: 2 }) }
@@ -72,16 +85,18 @@ function makeHarness(options: { merge?: boolean; media?: string } = {}) {
     ],
     [
       IUndoRedoService,
-      { pushUndoRedo: (item: (typeof undoStack)[number]) => undoStack.push(item) },
+      {
+        pushUndoRedo: (item: (typeof undoStack)[number]) => undoStack.push(item),
+        __tempBatchingUndoRedo: () => ({ dispose() {} }),
+      },
     ],
   ])
-  const editJournal = createEditJournal()
   const state = {
     editJournal,
     file: {
       sessionId: 's',
       visuals: [],
-      sheets: [{ id: 'sheet-1', cellImages: [{ id: 'cell-image-0', row: 2, column: 1 }] }],
+      sheets: [{ id: 'sheet-1', cellImages: [{ id: '3', row: 2, column: 1 }] }],
     },
   } as unknown as LazyWorkbookState
   const ctx = {
@@ -98,7 +113,6 @@ function makeHarness(options: { merge?: boolean; media?: string } = {}) {
     setPendingEdits: (count: number) => pending.push(count),
     openDialog: () => {},
     resyncChart: () => {},
-    refreshCellImages: () => refreshes.push('cells'),
     viewImage: () => {},
   } as unknown as VisualArrangeContext
   const readWorkbookMedia = vi.fn(async () => ({
@@ -110,9 +124,12 @@ function makeHarness(options: { merge?: boolean; media?: string } = {}) {
     const step = undoStack[undoStack.length - 1]?.undoMutations[0]?.params as { token: number }
     return undoHandler?.(null, { token: step.token, direction })
   }
+  const inCell = () => cellPicture(getCellRaw(2, 1))
   return {
     ctx,
     state,
+    at,
+    inCell,
     editJournal,
     messages,
     pending,
@@ -183,15 +200,14 @@ describe('picture box inside a cell', () => {
 
 describe('convert a cell picture to a floating picture', () => {
   it('takes a file picture out of its cell and floats it over the same spot', async () => {
-    const { ctx, state, editJournal, pending, refreshes, undoStack, readWorkbookMedia } =
+    const { ctx, state, inCell, editJournal, pending, refreshes, undoStack, readWorkbookMedia } =
       makeHarness()
-    expect(cellHoldsPicture(state, 'sheet-1', 2, 1)).toBe(true)
     await floatCellPicture(ctx)
-    expect(readWorkbookMedia).toHaveBeenCalledWith({ sessionId: 's', visualId: 'cell-image-0' })
-    expect(cellHoldsPicture(state, 'sheet-1', 2, 1)).toBe(false)
-    expect(shownCellImages(editJournal, 'sheet-1', state.file.sheets[0]!.cellImages)).toEqual([])
-    expect(toSaveCellImageRemovals(editJournal)).toEqual([
-      { sheetId: 'sheet-1', row: 2, column: 1 },
+    expect(readWorkbookMedia).toHaveBeenCalledWith({ sessionId: 's', visualId: '3' })
+    expect(inCell()).toBeUndefined()
+    expect(shownCellPictures(editJournal, 'sheet-1', state.file.sheets[0]!.cellImages)).toEqual([])
+    expect(toSaveEdits(editJournal)).toMatchObject([
+      { row: 2, column: 1, writeValue: true, value: null },
     ])
     expect(editJournal.visualAdds).toHaveLength(1)
     expect(editJournal.visualAdds[0]).toMatchObject({
@@ -213,62 +229,41 @@ describe('convert a cell picture to a floating picture', () => {
     expect(toSaveVisualAdds(editJournal)).toHaveLength(1)
     expect(journalSize(editJournal)).toBe(2)
     expect(pending.at(-1)).toBe(2)
-    expect(refreshes).toEqual(['visuals', 'cells'])
+    expect(refreshes).toEqual(['visuals'])
     expect(undoStack).toHaveLength(1)
   })
 
-  it('undo puts the picture back in the cell; redo floats it again', async () => {
-    const { ctx, state, editJournal, pending, runUndo } = makeHarness()
+  // The cell's own half of the step is Univer's (cell-picture.test.ts).
+  it('undo takes the floating picture away; redo floats it again', async () => {
+    const { ctx, editJournal, runUndo } = makeHarness()
     await floatCellPicture(ctx)
     const floating = editJournal.visualAdds[0]
     expect(runUndo('undo')).toBe(true)
     expect(editJournal.visualAdds).toHaveLength(0)
-    expect(toSaveCellImageRemovals(editJournal)).toEqual([])
-    expect(cellHoldsPicture(state, 'sheet-1', 2, 1)).toBe(true)
-    expect(pending.at(-1)).toBe(0)
     expect(runUndo('redo')).toBe(true)
     expect(editJournal.visualAdds).toEqual([floating])
-    expect(cellHoldsPicture(state, 'sheet-1', 2, 1)).toBe(false)
   })
 
-  it('moves a session embed without a media round trip, and undo restores it', async () => {
-    const { ctx, state, editJournal, runUndo, readWorkbookMedia } = makeHarness()
-    const embed = {
-      sheetId: 'sheet-1',
-      row: 2,
-      column: 1,
-      mediaType: 'image/jpeg' as const,
-      dataUrl: 'data:image/jpeg;base64,/9j/4AAQ',
-    }
-    recordCellImageAdd(editJournal, embed)
+  it('moves a session embed without a media round trip', async () => {
+    const jpeg = 'data:image/jpeg;base64,/9j/4AAQ'
+    const { ctx, inCell, editJournal, readWorkbookMedia } = makeHarness({ picture: jpeg })
     await floatCellPicture(ctx)
     expect(readWorkbookMedia).not.toHaveBeenCalled()
     expect(editJournal.visualAdds[0]).toMatchObject({
       mediaType: 'image/jpeg',
-      mediaDataUrl: embed.dataUrl,
+      mediaDataUrl: jpeg,
     })
-    // The file picture under the embed goes too: the cell ends up empty.
-    expect(cellHoldsPicture(state, 'sheet-1', 2, 1)).toBe(false)
+    expect(inCell()).toBeUndefined()
     expect(journalSize(editJournal)).toBe(2)
-    runUndo('undo')
-    expect(editJournal.cellImageAdds).toEqual([embed])
-    expect(toSaveCellImageRemovals(editJournal)).toEqual([])
   })
 
   it('does not float a picture that was replaced while its bytes were read', async () => {
-    const { ctx, editJournal, undoStack } = makeHarness()
-    const replacement = {
-      sheetId: 'sheet-1',
-      row: 2,
-      column: 1,
-      mediaType: 'image/png' as const,
-      dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAA=',
-    }
+    const { ctx, at, inCell, editJournal, undoStack } = makeHarness()
     const converting = floatCellPicture(ctx)
-    recordCellImageAdd(editJournal, replacement)
+    at(2, 1).setValues([[{ custom: { xlsxPicture: '4' } }]])
     await converting
     expect(editJournal.visualAdds).toHaveLength(0)
-    expect(editJournal.cellImageAdds).toEqual([replacement])
+    expect(inCell()).toBe('4')
     expect(undoStack).toHaveLength(0)
   })
 
@@ -285,17 +280,16 @@ describe('convert a cell picture to a floating picture', () => {
   })
 
   it('leaves a picture the save cannot write as a floating one in its cell', async () => {
-    const { ctx, state, editJournal, messages, undoStack } = makeHarness({ media: 'image/bmp' })
+    const { ctx, inCell, editJournal, messages, undoStack } = makeHarness({ media: 'image/bmp' })
     await floatCellPicture(ctx)
     expect(messages).toHaveLength(1)
     expect(editJournal.visualAdds).toHaveLength(0)
-    expect(cellHoldsPicture(state, 'sheet-1', 2, 1)).toBe(true)
+    expect(inCell()).toBe('3')
     expect(undoStack).toHaveLength(0)
   })
 
   it('does nothing on a cell without a picture', async () => {
-    const { ctx, state, editJournal, undoStack, readWorkbookMedia } = makeHarness()
-    ;(state.file.sheets[0] as { cellImages: unknown[] }).cellImages = []
+    const { ctx, editJournal, undoStack, readWorkbookMedia } = makeHarness({ picture: null })
     await floatCellPicture(ctx)
     expect(readWorkbookMedia).not.toHaveBeenCalled()
     expect(editJournal.visualAdds).toHaveLength(0)

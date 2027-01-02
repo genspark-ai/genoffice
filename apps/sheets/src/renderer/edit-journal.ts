@@ -16,15 +16,16 @@ import type {
   WorkbookVisualEdit,
   WorkbookVisualObject,
   WorkbookCellImageAdd,
-  WorkbookCellImageRemoval,
 } from '../shared/desktop-api'
 import { columnLabel, parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { pictureCellValue } from '@genoffice/xlsx-gateway/domain/cell-picture'
 import { fillDisplayColor, resolveStyleColor } from '@genoffice/xlsx-gateway/domain/style-color'
 import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-api'
 import type { PageMarginsSetting } from '@genoffice/xlsx-gateway/shared/edit-schemas'
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '@genoffice/xlsx-gateway/shared/grid-bounds'
 import { ADDABLE_SHAPE_TYPES } from '@genoffice/xlsx-gateway/shared/shape-types'
+import { cellPicture, embeddedImageType, PICTURE_PLACEHOLDER } from './cell-picture'
 import { CENTER_ACROSS_ALIGN } from './center-across'
 import { INDENT_STEP_PX } from './selection-format'
 import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
@@ -45,6 +46,11 @@ export interface JournalEntry {
   readonly style?: WorkbookStyleEdit
   /// Per-run styling of a rich-text cell; value holds the concatenated text.
   readonly rich?: readonly WorkbookRichRun[]
+  /// The content is this picture (cell-picture.ts) and `value` is null.
+  readonly picture?: string
+  /// It was past the display cap when the file was opened, so the cell shows
+  /// the placeholder instead, wherever it goes.
+  readonly pictureUnshown?: true
   /// Clear Formats / Clear All: the cell returns to the default style before
   /// any remaining `style` delta applies.
   readonly styleReset?: boolean
@@ -152,19 +158,6 @@ export interface SheetJournal {
   orderDirty: boolean
 }
 
-/// A picture embedded in a cell this session: the bytes stay as a data URL so
-/// the in-session overlay renders without a media round trip, and the save
-/// splits off the base64 payload.
-export interface CellImageAdd {
-  readonly sheetId: string
-  readonly row: number
-  readonly column: number
-  readonly mediaType: 'image/png' | 'image/jpeg' | 'image/gif'
-  readonly dataUrl: string
-  /// Cleared along with its cell; the entry stays so undo can bring it back.
-  readonly cleared?: true
-}
-
 /// A picture the reader put into a note this session: the bytes stay as a
 /// data URL so the in-session view can show them, and the save splits off the
 /// base64 payload. `picture: null` takes a picture away.
@@ -193,15 +186,6 @@ export interface EditJournal {
   /// Floating visuals created this session; the save writes each as a new
   /// drawing/chart part pair.
   readonly visualAdds: WorkbookVisualObject[]
-  /// Pictures embedded in cells this session ("Place in Cell"); the save
-  /// writes each into the workbook's Excel rich-value parts and marks its
-  /// host cell with vm=. Coordinates live in post-operation space, like
-  /// cell entries.
-  readonly cellImageAdds: CellImageAdd[]
-  /// File pictures in cells cleared this session, per sheet, as
-  /// `fileRow:fileColumn`: file coordinates follow the picture through later
-  /// row/column operations without a shift of their own.
-  readonly cellImageRemovals: Map<string, Set<string>>
   /// Edits to visuals already in the file, keyed by visual id: an anchor
   /// rewrite (move/resize) or a removal, located by (drawingPath, index).
   readonly visualEdits: Map<string, VisualEditEntry>
@@ -351,8 +335,6 @@ export function createEditJournal(): EditJournal {
     chartEdits: new Map(),
     visualAdds: [],
     visualEdits: new Map(),
-    cellImageAdds: [],
-    cellImageRemovals: new Map(),
     tableAdds: [],
     tableEdits: new Map(),
     pivotAdds: [],
@@ -878,194 +860,34 @@ export function recordVisualAdd(journal: EditJournal, visual: WorkbookVisualObje
   journal.visualAdds.push(visual)
 }
 
-/// Records a picture embedded in a cell; a second embed on the same cell
-/// replaces the earlier bytes (the save writes one picture per cell).
-/// Returns the session picture the new one displaces from that cell, if any.
-export function recordCellImageAdd(
-  journal: EditJournal,
-  entry: CellImageAdd,
-): CellImageAdd | undefined {
-  const displaced = removeCellImageAdd(journal, entry.sheetId, entry.row, entry.column)
-  journal.cellImageAdds.push(entry)
-  return displaced
-}
-
-export function removeCellImageAdd(
-  journal: EditJournal,
-  sheetId: string,
-  row: number,
-  column: number,
-): CellImageAdd | undefined {
-  const at = journal.cellImageAdds.findIndex(
-    (existing) =>
-      existing.sheetId === sheetId && existing.row === row && existing.column === column,
-  )
-  return at >= 0 ? journal.cellImageAdds.splice(at, 1)[0] : undefined
-}
-
-export function cellImageAddAt(
-  journal: EditJournal,
-  sheetId: string,
-  row: number,
-  column: number,
-): CellImageAdd | undefined {
-  return journal.cellImageAdds.find(
-    (entry) =>
-      !entry.cleared && entry.sheetId === sheetId && entry.row === row && entry.column === column,
-  )
-}
-
-export interface FileCellImage {
+/// A picture shown in a cell. The id names the picture, not the cell: it is
+/// what the cell holds (cell-picture.ts).
+export interface CellPictureAt {
   readonly id: string
   readonly row: number
   readonly column: number
 }
 
-export interface ShownCellImage {
-  readonly id: string
-  readonly row: number
-  readonly column: number
-  readonly dataUrl?: string | undefined
-}
-
-/// The pictures a clear takes out of their cells: session embeds by their
-/// current cell, file pictures by their file cell.
-export interface CellImageClearTargets {
-  readonly adds: readonly { readonly row: number; readonly column: number }[]
-  readonly files: readonly string[]
-}
-
-function fileCellImageCell(
+/// The pictures a sheet shows in its cells, at their current cells: the
+/// file's, until something else is in their cell, and the journal's own.
+export function shownCellPictures(
   journal: EditJournal,
   sheetId: string,
-  image: { readonly row: number; readonly column: number },
-): { row: number; column: number } | null {
+  filePictures: readonly CellPictureAt[],
+): CellPictureAt[] {
   const ops = journal.structuralOps.get(sheetId) ?? []
-  const row = fileToScreen(ops, 'row', image.row)
-  const column = fileToScreen(ops, 'column', image.column)
-  return row === null || column === null ? null : { row, column }
-}
-
-function fileCellImageKey(image: { readonly row: number; readonly column: number }): string {
-  return `${image.row}:${image.column}`
-}
-
-/// The pictures a sheet shows in its cells, at their current cells: file
-/// pictures that were not cleared, then live session embeds, which replace a
-/// file picture in the same cell.
-export function shownCellImages(
-  journal: EditJournal,
-  sheetId: string,
-  fileImages: readonly FileCellImage[],
-): ShownCellImage[] {
-  const session = journal.cellImageAdds.filter(
-    (entry) => entry.sheetId === sheetId && !entry.cleared,
-  )
-  const taken = new Set(session.map((entry) => `${entry.row}:${entry.column}`))
-  const removed = journal.cellImageRemovals.get(sheetId)
-  const shown: ShownCellImage[] = []
-  for (const image of fileImages) {
-    if (removed?.has(fileCellImageKey(image))) continue
-    const cell = fileCellImageCell(journal, sheetId, image)
-    if (!cell || taken.has(`${cell.row}:${cell.column}`)) continue
-    shown.push({ id: image.id, row: cell.row, column: cell.column })
+  const shown: CellPictureAt[] = []
+  for (const { id, ...file } of filePictures) {
+    const row = fileToScreen(ops, 'row', file.row)
+    const column = fileToScreen(ops, 'column', file.column)
+    if (row === null || column === null) continue
+    if (!journalCellContentAt(journal, sheetId, row, column).found) shown.push({ id, row, column })
   }
-  for (const entry of session) {
-    shown.push({
-      id: `session-${entry.row}-${entry.column}`,
-      row: entry.row,
-      column: entry.column,
-      dataUrl: entry.dataUrl,
-    })
+  for (const entry of journal.cells.get(sheetId)?.values() ?? []) {
+    const { picture, pictureUnshown, row, column } = entry
+    if (picture !== undefined && !pictureUnshown) shown.push({ id: picture, row, column })
   }
   return shown
-}
-
-/// The file picture showing in a cell, if any.
-export function fileCellImageAt(
-  journal: EditJournal,
-  sheetId: string,
-  fileImages: readonly FileCellImage[],
-  row: number,
-  column: number,
-): FileCellImage | undefined {
-  const removed = journal.cellImageRemovals.get(sheetId)
-  return fileImages.find((image) => {
-    if (removed?.has(fileCellImageKey(image))) return false
-    const cell = fileCellImageCell(journal, sheetId, image)
-    return cell?.row === row && cell.column === column
-  })
-}
-
-/// Which pictures go when the cells `covers` names lose their content; null
-/// when none of them holds one.
-export function cellImageClearTargets(
-  journal: EditJournal,
-  sheetId: string,
-  fileImages: readonly FileCellImage[],
-  covers: (row: number, column: number) => boolean,
-): CellImageClearTargets | null {
-  const adds = journal.cellImageAdds
-    .filter(
-      (entry) => entry.sheetId === sheetId && !entry.cleared && covers(entry.row, entry.column),
-    )
-    .map(({ row, column }) => ({ row, column }))
-  const removed = journal.cellImageRemovals.get(sheetId)
-  const files: string[] = []
-  for (const image of fileImages) {
-    const key = fileCellImageKey(image)
-    if (removed?.has(key)) continue
-    const cell = fileCellImageCell(journal, sheetId, image)
-    if (cell && covers(cell.row, cell.column)) files.push(key)
-  }
-  return adds.length === 0 && files.length === 0 ? null : { adds, files }
-}
-
-/// Clears the targeted pictures, or (cleared=false, the undo) puts them back.
-export function setCellImagesCleared(
-  journal: EditJournal,
-  sheetId: string,
-  targets: CellImageClearTargets,
-  cleared: boolean,
-): void {
-  for (const cell of targets.adds) {
-    const at = journal.cellImageAdds.findIndex(
-      (entry) =>
-        entry.sheetId === sheetId &&
-        entry.row === cell.row &&
-        entry.column === cell.column &&
-        (entry.cleared === true) !== cleared,
-    )
-    const entry = journal.cellImageAdds[at]
-    if (!entry) continue
-    const { cleared: _cleared, ...live } = entry
-    journal.cellImageAdds[at] = cleared ? { ...live, cleared: true } : live
-  }
-  if (targets.files.length === 0) return
-  const removed = journal.cellImageRemovals.get(sheetId) ?? new Set<string>()
-  for (const key of targets.files) {
-    if (cleared) removed.add(key)
-    else removed.delete(key)
-  }
-  if (removed.size > 0) journal.cellImageRemovals.set(sheetId, removed)
-  else journal.cellImageRemovals.delete(sheetId)
-}
-
-/// Cleared file pictures in the save-request wire shape, at the cells they
-/// occupy after this session's row/column operations. One whose row or
-/// column was deleted is gone with it.
-export function toSaveCellImageRemovals(journal: EditJournal): WorkbookCellImageRemoval[] {
-  const removals: WorkbookCellImageRemoval[] = []
-  for (const [sheetId, keys] of journal.cellImageRemovals) {
-    if (isSheetRemoved(journal, sheetId)) continue
-    for (const key of keys) {
-      const [row, column] = key.split(':').map(Number)
-      if (row === undefined || column === undefined) continue
-      const cell = fileCellImageCell(journal, sheetId, { row, column })
-      if (cell) removals.push({ sheetId, row: cell.row, column: cell.column })
-    }
-  }
-  return removals
 }
 
 /// Records a picture put into a note; a second picture on the same note
@@ -1315,21 +1137,17 @@ function clampCategories(categories: readonly string[]): string[] {
   return categories.map((label) => clampWireText(label, CHART_CATEGORY_WIRE_MAX))
 }
 
-/// Converts session pictures in cells to the save-request wire shape. Skips
-/// entries on removed sheets and anything with no usable bytes.
+/// The pictures the file does not have yet, in the save-request wire shape.
+/// toSaveEdits empties their cells.
 export function toSaveCellImageAdds(journal: EditJournal): WorkbookCellImageAdd[] {
   const additions: WorkbookCellImageAdd[] = []
-  for (const entry of journal.cellImageAdds) {
-    if (entry.cleared || isSheetRemoved(journal, entry.sheetId)) continue
-    const base64 = entry.dataUrl.split(',')[1]
-    if (!base64) continue
-    additions.push({
-      sheetId: entry.sheetId,
-      row: entry.row,
-      column: entry.column,
-      mediaType: entry.mediaType,
-      base64,
-    })
+  for (const [sheetId, entries] of journal.cells) {
+    if (isSheetRemoved(journal, sheetId)) continue
+    for (const { row, column, picture } of entries.values()) {
+      const mediaType = picture === undefined ? null : embeddedImageType(picture)
+      const base64 = picture?.split(',')[1]
+      if (mediaType && base64) additions.push({ sheetId, row, column, mediaType, base64 })
+    }
   }
   return additions
 }
@@ -2091,16 +1909,6 @@ export function recordStructuralOp(
   journal.visualAdds.forEach((visual, at) => {
     journal.visualAdds[at] = shiftVisualForStructuralOp(visual, sheetId, sheetName, op, undone)
   })
-  for (let at = journal.cellImageAdds.length - 1; at >= 0; at -= 1) {
-    const entry = journal.cellImageAdds[at]
-    if (!entry || entry.sheetId !== sheetId) continue
-    const moved = movePosition(axis === 'row' ? entry.row : entry.column)
-    if (moved === null) {
-      journal.cellImageAdds.splice(at, 1)
-      whenUndone(op, () => journal.cellImageAdds.push(entry))
-    } else if (axis === 'row') journal.cellImageAdds[at] = { ...entry, row: moved }
-    else journal.cellImageAdds[at] = { ...entry, column: moved }
-  }
   for (const [id, entry] of journal.visualEdits) {
     if (entry.sheetId !== sheetId || entry.anchor === undefined) continue
     const anchor = shiftOrRestore([`edited anchor ${id}`], entry.anchor, op, undone, (item) =>
@@ -2630,17 +2438,29 @@ function mergeCellIntoEntry(
         : `=${data.f}`
       : undefined
   let rich = previous?.rich
+  let picture = previous?.picture
+  let pictureUnshown = previous?.pictureUnshown
+  const placed = cellPicture(data)
   const richText = extractRichText(data.p)
-  if (formulaText) {
+  if (placed !== undefined) {
+    hasValue = true
+    value = null
+    formula = undefined
+    rich = undefined
+    picture = placed
+    if ('v' in data) pictureUnshown = data.v === PICTURE_PLACEHOLDER || undefined
+  } else if (formulaText) {
     hasValue = true
     value = null
     formula = formulaText
     rich = undefined
+    picture = undefined
   } else if (richText !== undefined) {
     hasValue = true
     value = richText.text
     formula = undefined
     rich = richText.runs
+    picture = undefined
   } else if ('v' in data) {
     // The formula engine writes calculation results as bare `{v}` mutations;
     // only an explicit `f: null` (editor overwrite) clears a journaled
@@ -2654,6 +2474,7 @@ function mergeCellIntoEntry(
       value = null
       formula = undefined
       rich = undefined
+      picture = undefined
     } else if (
       typeof raw === 'string' ||
       typeof raw === 'boolean' ||
@@ -2663,6 +2484,7 @@ function mergeCellIntoEntry(
       value = raw
       formula = undefined
       rich = undefined
+      picture = undefined
     }
   }
 
@@ -2675,6 +2497,8 @@ function mergeCellIntoEntry(
     ...(formula === undefined ? {} : { formula }),
     ...(style === undefined ? {} : { style }),
     ...(rich === undefined ? {} : { rich }),
+    ...(picture === undefined ? {} : { picture }),
+    ...(picture !== undefined && pictureUnshown ? { pictureUnshown } : {}),
     ...(styleReset ? { styleReset: true } : {}),
     ...(followsHorizontal ? { followsHorizontal: true } : {}),
   }
@@ -3142,13 +2966,14 @@ export function journalHasEdits(journal: EditJournal): boolean {
   return journalWriteCount(journal) > 0
 }
 
-/// null when the journal holds anything but cell edits and fills.
+/// null when the journal holds anything but cell edits and fills. A picture
+/// the file does not have yet is more than that: replayed, it is added again.
 export function captureJournalFlush(journal: EditJournal): JournalFlush | null {
   const size = journalWriteCount(journal)
   let cellWrites = 0
   for (const entries of journal.cells.values()) cellWrites += entries.size
   for (const fills of journal.bulkConstantFills.values()) cellWrites += fills.length
-  if (cellWrites !== size) return null
+  if (cellWrites !== size || toSaveCellImageAdds(journal).length > 0) return null
   return {
     cells: new Map([...journal.cells].map(([sheetId, entries]) => [sheetId, new Map(entries)])),
     fills: new Map([...journal.bulkConstantFills].map(([sheetId, fills]) => [sheetId, [...fills]])),
@@ -3205,12 +3030,6 @@ function journalWriteCount(journal: EditJournal): number {
   }
   for (const sparkline of journal.sparklineAdds) {
     if (!isSheetRemoved(journal, sparkline.sheetId)) total += 1
-  }
-  for (const image of journal.cellImageAdds) {
-    if (!image.cleared && !isSheetRemoved(journal, image.sheetId)) total += 1
-  }
-  for (const [sheetId, removed] of journal.cellImageRemovals) {
-    if (!isSheetRemoved(journal, sheetId)) total += removed.size
   }
   for (const sheetId of journal.filterDirty) {
     if (!isSheetRemoved(journal, sheetId)) total += 1
@@ -3288,6 +3107,7 @@ export function toSaveEdits(
         writeValue: entry.hasValue,
         value: entry.value,
         ...(entry.formula === undefined ? {} : { formula: entry.formula }),
+        ...(entry.picture === undefined ? {} : savedPicture(entry.picture)),
         ...(style === undefined ? {} : { style }),
         ...(entry.rich === undefined ? {} : { rich: [...entry.rich] }),
         ...(entry.styleReset ? { styleReset: true } : {}),
@@ -3295,6 +3115,11 @@ export function toSaveEdits(
     }
   }
   return edits
+}
+
+function savedPicture(picture: string): Pick<WorkbookCellEdit, 'value' | 'formula'> {
+  if (picture.startsWith('=')) return { value: null, formula: picture }
+  return { value: embeddedImageType(picture) ? null : pictureCellValue(Number(picture)) }
 }
 
 function withShownHorizontal(entry: JournalEntry, shown: unknown): WorkbookStyleEdit | undefined {

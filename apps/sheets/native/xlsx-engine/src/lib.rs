@@ -325,9 +325,7 @@ impl WorkbookSessions {
             short_date_format,
         )?;
         let custom_table_styles = read_custom_table_styles(&mut archive, &dxf_styles);
-        let rich_value_images = richdata::read_rich_value_images(&mut archive);
-        let wps_cell_images = read_wps_cell_images(&mut archive);
-        let mut cell_image_count = 0usize;
+        let cell_pictures = Arc::new(CellPictures::read(&mut archive));
         let mut note_image_count = 0usize;
         let mut sheets = Vec::with_capacity(declarations.len());
         let mut runtimes = Vec::with_capacity(declarations.len());
@@ -340,8 +338,7 @@ impl WorkbookSessions {
         // images depend on the eager visual metadata path.
         let progressive = progressive
             && THREADS
-            && rich_value_images.is_empty()
-            && wps_cell_images.is_empty()
+            && cell_pictures.is_empty()
             && !archive.file_names().filter_map(Result::ok).any(|name| {
                 name.starts_with("xl/drawings/")
                     || name.starts_with("xl/charts/")
@@ -461,13 +458,7 @@ impl WorkbookSessions {
                     visuals::read_ole_objects(&mut archive, &xml, worksheet_path)?,
                 )
             };
-            let cell_images = read_sheet_cell_images(
-                &mut archive,
-                worksheet_path,
-                &rich_value_images,
-                &wps_cell_images,
-                &mut cell_image_count,
-            )?;
+            let cell_images = read_sheet_cell_images(&mut archive, worksheet_path, &cell_pictures)?;
             let pivot_infos = visuals::read_pivot_tables(&mut archive, worksheet_path)?;
             let pivot_ranges = pivot_infos
                 .iter()
@@ -625,6 +616,7 @@ impl WorkbookSessions {
             shared_strings,
             styled_xfs,
             color_context,
+            cell_pictures: Arc::clone(&cell_pictures),
             cancelled: session_cancelled,
             dependencies: (THREADS && progressive)
                 .then(|| DependencyCatalog::new(&sheets, &defined_names)),
@@ -646,6 +638,7 @@ impl WorkbookSessions {
         let mut session = WorkbookSession {
             path: sources.path.clone(),
             sheets: sheets.clone(),
+            cell_pictures,
             runtimes: runtimes.into_iter().map(|(_, state)| state).collect(),
             filter_columns: Default::default(),
             visuals: visual_objects.clone(),
@@ -856,11 +849,9 @@ impl WorkbookSessions {
             })
             .or_else(|| {
                 session
-                    .sheets
-                    .iter()
-                    .flat_map(|sheet| sheet.cell_images.iter())
-                    .find(|image| image.id == visual_id)
-                    .map(|image| image.media_path.as_str())
+                    .cell_pictures
+                    .media_path(visual_id)
+                    .map(String::as_str)
             })
             .or_else(|| {
                 // A picture inside a note is reachable the same way, under the
@@ -956,6 +947,7 @@ impl Drop for WorkbookSessions {
 struct WorkbookSession {
     path: PathBuf,
     sheets: Vec<SheetMetadata>,
+    cell_pictures: Arc<CellPictures>,
     runtimes: Vec<IndexState>,
     filter_columns: filter::ColumnCache,
     visuals: Vec<VisualObject>,
@@ -970,6 +962,7 @@ struct IndexSources {
     shared_strings: SharedStrings,
     styled_xfs: Arc<Vec<bool>>,
     color_context: ColorContext,
+    cell_pictures: Arc<CellPictures>,
     cancelled: Arc<AtomicBool>,
     dependencies: Option<DependencyCatalog>,
 }
@@ -1004,8 +997,8 @@ impl IndexSources {
         let index_state = Arc::clone(&state);
         let path = worksheet_path.to_owned();
         let progressive = sheet.progressive;
-        // Only cells that received a rich-value picture lose their cached error.
-        let rich_image_cells = sheet
+        // Only cells that show their picture lose their cached error.
+        let shown_pictures = sheet
             .cell_images
             .iter()
             .map(|image| (image.row, image.column))
@@ -1026,7 +1019,8 @@ impl IndexSources {
                 &sources.shared_strings,
                 &sources.styled_xfs,
                 &sources.color_context,
-                &rich_image_cells,
+                &sources.cell_pictures,
+                &shown_pictures,
                 progressive,
                 &index_state,
                 &sources.cancelled,

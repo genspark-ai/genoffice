@@ -651,10 +651,8 @@ import {
 import { VisualDialog, type SizeDialogResult } from './VisualDialogs'
 
 import {
-  cellImageAddAt,
   cellsWithin,
   createEditJournal,
-  fileCellImageAt,
   isSheetRemoved,
   hyperlinkEditAt,
   journalHasEdits,
@@ -712,8 +710,9 @@ import {
   type EngineCellPaste,
   type EngineFilePaste,
 } from './picture-paste'
-import { installCellImageClear } from './cell-image-clear'
-import { cellHoldsPicture } from './cell-image-float'
+import { cellPicture } from './cell-picture'
+import { installCellPictures } from './cell-picture-commands'
+import { cellPictureDataUrl } from './cell-image-float'
 import { installCellImageEditGuard, installCellImagePreview } from './cell-image-preview'
 import { installWheelZoomSteps } from './wheel-zoom'
 import { ScreenshotDialog } from './ScreenshotDialog'
@@ -749,7 +748,6 @@ import {
 import { commonSize, type FormatSummary, summarizeFormat } from './format-summary'
 import { TimelineFieldPicker, TimelinePanels, type TimelineUiState } from './TimelinePanel'
 import type { DefinedNameAction, DefinedNameFailure, DefinedNameRow } from './NameManagerDialog'
-import { workbookMediaDataUrl } from './workbook-media'
 import {
   clearVisualSelection,
   convertibleType,
@@ -1360,7 +1358,6 @@ export function App({
       pivotContext,
       queueDemoVisualInstall,
       refreshLazyVisuals,
-      refreshCellImages,
     }
   }
 
@@ -1552,7 +1549,6 @@ export function App({
       setPendingEdits,
       openDialog: (kind, visualId) => setVisualDialog({ kind, visualId }),
       resyncChart: (state, editKey) => queueChartRefResync(visualSyncContext(), state, editKey),
-      refreshCellImages,
       viewImage: setViewImage,
       openPicturePane: setPicturePaneId,
     }
@@ -2845,13 +2841,7 @@ export function App({
     const pinyinSortCompareDisposable = installPinyinSortCompare(runtime)
     // Undoing a deletion gives heights and hidden rows back to the right rows.
     const deletedLineInfoDisposable = installDeletedLineInfo(runtime)
-    const cellImageClearDisposable = installCellImageClear(runtime, {
-      state: () => lazyWorkbookRef.current,
-      changed: (state) => {
-        setPendingEdits(journalSize(state.editJournal))
-        refreshCellImages()
-      },
-    })
+    const cellPicturesDisposable = installCellPictures(runtime, refreshCellImages)
     // Excel-compatible TSV plain text (TRUE/FALSE, quoted newlines).
     const tsvClipboardDisposable = installTsvClipboardFix(runtime)
     // Formula view: swap formula cells to their formula text per sheet.
@@ -3905,6 +3895,7 @@ export function App({
             )
           })
           refreshLazyVisuals(state)
+          refreshCellImages()
           // Allow-edit ranges are kept in screen space; the page-break
           // overlay's boundaries moved with the rows/columns too.
           const protectedRanges = state.sheetProtectedRanges.get(structuralSheetId)
@@ -4464,62 +4455,28 @@ export function App({
       runtime.univer.__getInjector().get(IDocClipboardService) as unknown as EngineCellPaste,
       (file) => handleInsertPictureFile(visualContext(), file),
     )
+    const pictureAt = (row: number, column: number): string | undefined =>
+      cellPicture(
+        runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheet().getCellRaw(row, column),
+      )
     // Double-click on a cell picture opens the viewer instead of the editor.
     const openCellImagePreview = (row: number, column: number): boolean => {
       const state = lazyWorkbookRef.current
-      const worksheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-      if (!state || !worksheet) return false
-      const sheetId = worksheet.getSheetId()
-      const session = cellImageAddAt(state.editJournal, sheetId, row, column)
-      if (session) {
-        setViewImage(session.dataUrl)
-        return true
-      }
-      const fileImage = fileCellImageAt(
-        state.editJournal,
-        sheetId,
-        state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? [],
-        row,
-        column,
-      )
-      if (!fileImage) return false
-      void window.desktopApi
-        .readWorkbookMedia({ sessionId: state.file.sessionId, visualId: fileImage.id })
-        .then(async (media) => {
-          const next = await workbookMediaDataUrl(media)
-          if (next) setViewImage(next)
-        })
-        .catch((reason: unknown) => {
-          console.warn(`cell picture preview unavailable (${fileImage.id})`, reason)
-        })
+      const picture = pictureAt(row, column)
+      if (!state || picture === undefined) return false
+      void cellPictureDataUrl(state, picture).then((url) => {
+        if (url) setViewImage(url)
+      })
       return true
     }
     setCellPictureProbe(() => {
-      const state = lazyWorkbookRef.current
       const active = runtime.univerAPI.getActiveWorkbook()?.getActiveCell()
-      const sheetId = active?.getSheetId()
-      return (
-        !!state &&
-        !!active &&
-        !!sheetId &&
-        cellHoldsPicture(state, sheetId, active.getRow(), active.getColumn())
-      )
+      return !!active && pictureAt(active.getRow(), active.getColumn()) !== undefined
     })
-    const cellImageEditGuard = installCellImageEditGuard(runtime, (row, column) => {
-      const state = lazyWorkbookRef.current
-      const sheetId = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId()
-      if (!state || !sheetId) return false
-      return (
-        cellImageAddAt(state.editJournal, sheetId, row, column) !== undefined ||
-        fileCellImageAt(
-          state.editJournal,
-          sheetId,
-          state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? [],
-          row,
-          column,
-        ) !== undefined
-      )
-    })
+    const cellImageEditGuard = installCellImageEditGuard(
+      runtime,
+      (row, column) => pictureAt(row, column) !== undefined,
+    )
     const disposeCellImagePreview = gridHost
       ? installCellImagePreview(gridHost, {
           isCellEditing: () => editingCellRef.current,
@@ -4720,7 +4677,7 @@ export function App({
       ruleMovesDisposable.dispose()
       pinyinSortCompareDisposable.dispose()
       deletedLineInfoDisposable.dispose()
-      cellImageClearDisposable.dispose()
+      cellPicturesDisposable.dispose()
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()

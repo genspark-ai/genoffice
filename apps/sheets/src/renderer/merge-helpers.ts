@@ -1,5 +1,7 @@
 /** Excel-parity merge action planning and cell-value discard checks. */
 
+import { cellPicture } from './cell-picture'
+
 export interface GridBounds {
   readonly startRow: number
   readonly endRow: number
@@ -23,6 +25,7 @@ export type RibbonMergePlan =
 export interface MergeableCellLike {
   readonly v?: unknown
   readonly f?: unknown
+  readonly custom?: unknown
   readonly p?: { readonly body?: { readonly dataStream?: string } | null } | null
 }
 
@@ -85,6 +88,7 @@ export function planRibbonMergeAction(input: {
 
 export function cellHasMergeableValue(cellData: MergeableCellLike | null | undefined): boolean {
   if (!cellData) return false
+  if (cellPicture(cellData) !== undefined) return true
   if (typeof cellData.f === 'string' && cellData.f.length > 0) return true
   if (cellData.v !== null && cellData.v !== undefined && cellData.v !== '') return true
   const stream = cellData.p?.body?.dataStream

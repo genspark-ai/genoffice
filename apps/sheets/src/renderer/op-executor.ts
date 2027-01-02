@@ -4,7 +4,7 @@
  * records. Extracted from App.tsx so ribbon actions can run the same ops the
  * AI proposes; every function receives its App-scope context explicitly.
  */
-import { IUndoRedoService } from '@univerjs/core'
+import { IUndoRedoService, type CustomData } from '@univerjs/core'
 import type { CellBounds } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import {
   columnIndex,
@@ -29,6 +29,7 @@ import type {
   StructuralChange,
 } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import { pushBulkFillUndo } from './bulk-fill-undo'
+import { cellPicture, customWithPicture } from './cell-picture'
 import {
   journalCellContentAt,
   plainCellValue,
@@ -283,6 +284,20 @@ export async function precheckStructuralDeletes(
     break
   }
   return null
+}
+
+/// The part of a cell write that brings a picture along; without one, the
+/// write replaces the picture the cell held by itself (cell-picture.ts).
+function placedPicture(
+  sheet: UniverWorksheet,
+  row: number,
+  column: number,
+  picture: string | undefined,
+): { custom?: CustomData | null } {
+  if (picture === undefined) return {}
+  return {
+    custom: customWithPicture(sheet.getSheet().getCellRaw(row, column)?.custom, picture),
+  }
 }
 
 /**
@@ -1108,6 +1123,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
       s: Record<string, unknown> | null
       display: string | number | boolean | null
       f: string | null
+      picture: string | undefined
     }
     // Styles resolve to objects up front: the edit journal ignores
     // style-pool id strings, so ids would save without their number
@@ -1140,6 +1156,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
           s: cell.s,
           display: cell.v,
           f: cell.f,
+          picture: cell.picture,
         }))
       }
     }
@@ -1173,6 +1190,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
                 s: style ? (style as Record<string, unknown>) : null,
                 display,
                 f: formulas[row - chunk.startRow]?.[column - chunk.startColumn] || null,
+                picture: cellPicture(raw),
               })
             }
             sourceCells[row - src.startRow] = rowCells
@@ -1279,6 +1297,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
           si: null
           t?: number
           s?: Record<string, unknown>
+          custom?: CustomData | null
         }[][] = []
         for (let row = chunk.startRow; row <= chunk.endRow; row += 1) {
           const matrixRow: (typeof matrix)[number] = []
@@ -1310,6 +1329,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
                 si: null,
                 ...(cell?.t != null ? { t: cell.t } : {}),
                 ...(cell?.s ? { s: cell.s } : {}),
+                ...placedPicture(targetSheet, row, column, cell?.picture),
               })
             }
           }
@@ -1471,6 +1491,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
       v: string | number | boolean | null
       t: number | null
       rich: boolean
+      picture?: string | undefined
     }
     const sortCells: SortCell[][] = Array.from({ length: sortHeight }, () =>
       Array.from({ length: sortWidth }, (): SortCell => ({ v: null, t: null, rich: false })),
@@ -1512,6 +1533,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
                 null,
               t: isRich ? null : (raw?.t ?? null),
               rich: isRich,
+              picture: cellPicture(raw),
             }
           }
         }
@@ -1546,6 +1568,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
                 si: null
                 t: number | null
                 p?: null
+                custom?: CustomData | null
               }
             >
           > = {}
@@ -1576,6 +1599,7 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
                 // or setValues merges and the old rich text keeps
                 // rendering
                 ...(targetCell.rich ? { p: null } : {}),
+                ...placedPicture(targetSheet, row, column, sourceCell.picture),
               }
               touched += 1
             }

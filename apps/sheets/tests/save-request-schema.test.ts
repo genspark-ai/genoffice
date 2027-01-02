@@ -57,14 +57,16 @@ describe('workbookSaveRequestSchema', () => {
     ).not.toThrow()
   })
 
-  it('accepts a save that only clears pictures in cells, however many', () => {
-    const cellImageRemovals = Array.from({ length: 2_000 }, (_, index) => ({
-      sheetId: `sheet-${Math.floor(index / 500)}`,
-      row: index % 500,
+  it('accepts a save with new pictures in cells, however many', () => {
+    const cellImageAdditions = Array.from({ length: 2_000 }, (_, row) => ({
+      sheetId: 'sheet-1',
+      row,
       column: 0,
+      mediaType: 'image/png',
+      base64: 'iVBORw0KGgo=',
     }))
     expect(() =>
-      workbookSaveRequestSchema.parse({ ...emptyRequest('save'), cellImageRemovals }),
+      workbookSaveRequestSchema.parse({ ...emptyRequest('save'), cellImageAdditions }),
     ).not.toThrow()
   })
 

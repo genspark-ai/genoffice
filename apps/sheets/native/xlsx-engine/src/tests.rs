@@ -980,7 +980,7 @@ fn resolves_in_cell_rich_value_pictures() {
     assert_eq!(images.len(), 1);
     assert_eq!(images[0].row, 1);
     assert_eq!(images[0].column, 1);
-    assert_eq!(images[0].media_path, "xl/media/image1.png");
+    assert_eq!(images[0].id, "1");
 
     // The media lookup accepts the cell-image id like a visual id.
     let media = sessions
@@ -1008,8 +1008,15 @@ fn resolves_in_cell_rich_value_pictures() {
     assert!(result.cells.iter().any(|cell| {
         cell.row == 1
             && cell.column == 2
+            && cell.picture.is_none()
             && matches!(&cell.value, Some(CellValue::String(text)) if text == "#DIV/0!")
     }));
+    // The unstyled cell holds nothing else, and still arrives with its picture.
+    assert!(
+        result.cells.iter().any(|cell| {
+            (cell.row, cell.column) == (1, 1) && cell.picture.as_deref() == Some("1")
+        })
+    );
 
     // The wire payload carries only the lookup fields.
     let json = serde_json::to_string(&metadata.sheets[0]).unwrap();
@@ -1058,9 +1065,10 @@ fn resolves_wps_cell_images_per_formula_cell_and_suppresses_cached_text() {
             .collect::<Vec<_>>(),
         [(1, 1), (1, 2), (3, 0)]
     );
-    assert_ne!(images[0].id, images[1].id);
+    // The id is the cell's own formula, so a cell moved elsewhere keeps it.
+    assert_eq!(images[0].id, r#"=_xlfn.DISPIMG("ID_photo",1)"#);
+    assert_eq!(images[1].id, r#"=DISPIMG("ID_photo",1)"#);
     for image in images {
-        assert_eq!(image.media_path, "xl/media/image1.png");
         let media = sessions
             .read_media(&metadata.session_id, &image.id)
             .unwrap();
@@ -1083,6 +1091,10 @@ fn resolves_wps_cell_images_per_formula_cell_and_suppresses_cached_text() {
             cell.row == image.row
                 && cell.column == image.column
                 && (cell.value.is_some() || cell.formula.is_some())
+        }));
+        assert!(result.cells.iter().any(|cell| {
+            (cell.row, cell.column) == (image.row, image.column)
+                && cell.picture.as_ref() == Some(&image.id)
         }));
     }
     assert!(result.cells.iter().any(|cell| {
@@ -1162,7 +1174,7 @@ fn caps_wps_pictures_without_hiding_unrendered_cells() {
     assert!(
         matches!(&result.cells[0].value, Some(CellValue::String(text)) if text == "image placeholder")
     );
-    assert!(result.cells[0].formula.is_some());
+    assert!(result.cells[0].formula.is_some() && result.cells[0].picture.is_none());
 }
 
 /// A valueMetadata bk may carry one rc per metadata type; XLRICHVALUE
@@ -1186,7 +1198,7 @@ fn resolves_rich_value_from_a_non_first_metadata_record() {
     let images = &metadata.sheets[0].cell_images;
     assert_eq!(images.len(), 1);
     assert_eq!((images[0].row, images[0].column), (1, 1));
-    assert_eq!(images[0].media_path, "xl/media/image1.png");
+    assert_eq!(images[0].id, "1");
 }
 
 /// Past the per-sheet overlay cap the cell keeps its cached error: a
@@ -1238,6 +1250,7 @@ fn over_cap_picture_cells_keep_the_cached_error() {
     );
     assert!(result.cells.iter().any(|cell| {
         cell.column == MAX_CELL_IMAGES
+            && cell.picture.as_deref() == Some("1")
             && matches!(&cell.value, Some(CellValue::String(text)) if text == "#VALUE!")
     }));
 }

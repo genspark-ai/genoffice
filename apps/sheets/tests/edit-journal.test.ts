@@ -38,6 +38,7 @@ import {
   recordVisualAdd,
   toNeutralStyle,
   toRecalcUserInput,
+  toSaveCellImageAdds,
   toSaveChartEdits,
   toSaveBulkConstantFills,
   toSaveEdits,
@@ -46,7 +47,6 @@ import {
   toSaveSheetOps,
   toSavePageSetupStates,
   toSaveStructuralOps,
-  recordCellImageAdd,
   shiftVisualForStructuralOp,
 } from '../src/renderer/edit-journal'
 import { workbookPageSetupStateSchema } from '../src/shared/desktop-api'
@@ -912,13 +912,8 @@ describe('recordStructuralOp', () => {
       const { journal, record } = setup()
       recordSetRangeValues(journal, 'sheet-1', { 5: { 0: { v: 'in' } }, 8: { 0: { v: 'below' } } })
       recordHyperlinkEdit(journal, 'sheet-1', 6, 1, 'https://example.com')
-      recordCellImageAdd(journal, {
-        sheetId: 'sheet-1',
-        row: 6,
-        column: 2,
-        mediaType: 'image/gif',
-        dataUrl: 'data:image/gif;base64,R0lGODlh',
-      })
+      const picture = { custom: { xlsxPicture: 'data:image/gif;base64,R0lGODlh' } }
+      recordSetRangeValues(journal, 'sheet-1', { 6: { 2: picture } })
       const page = { printArea: 'A1:C7', printTitles: '6:7', rowBreaks: [3, 6] }
       recordPageSetup(journal, 'sheet-1', page)
       const before = structuredClone(journal)
@@ -934,13 +929,13 @@ describe('recordStructuralOp', () => {
       record(removal(), range)
       expect(journal.cells.get('sheet-1')?.has('5:0')).toBe(false)
       expect(journal.hyperlinks.get('sheet-1')?.size).toBe(0)
-      expect(journal.cellImageAdds).toEqual([])
+      expect(toSaveCellImageAdds(journal)).toEqual([])
       expect(journal.pageSetup.get('sheet-1')).toMatchObject({ printTitles: null, rowBreaks: [3] })
 
       restoreRemoved(record(insert(), range).undone!)
       expect(journal.cells).toEqual(before.cells)
       expect(journal.hyperlinks).toEqual(before.hyperlinks)
-      expect(journal.cellImageAdds).toEqual(before.cellImageAdds)
+      expect(toSaveCellImageAdds(journal)).toMatchObject([{ row: 6, column: 2 }])
       expect(journal.pageSetup.get('sheet-1')).toEqual(page)
       const filled = (row: number): unknown => bulkConstantFillValueAt(journal, 'sheet-1', row, 3)
       const one = { found: true, value: 1 }
@@ -1811,45 +1806,5 @@ describe('right-to-left page-setup journal', () => {
       { sheetId: 'sheet-1', showGridlines: false, rightToLeft: true },
       { sheetId: 'sheet-2', rightToLeft: false },
     ])
-  })
-})
-
-describe('cell picture journal', () => {
-  const png = 'data:image/png;base64,iVBORw0KGgo='
-  it('counts an embedded picture as a pending edit unless its sheet is removed', () => {
-    const journal = createEditJournal()
-    recordCellImageAdd(journal, {
-      sheetId: 's1',
-      row: 1,
-      column: 1,
-      mediaType: 'image/png',
-      dataUrl: png,
-    })
-    recordCellImageAdd(journal, {
-      sheetId: 's2',
-      row: 1,
-      column: 1,
-      mediaType: 'image/png',
-      dataUrl: png,
-    })
-    expect(journalSize(journal)).toBe(2)
-    recordSheetRemove(journal, 's2')
-    expect(journalSize(journal)).toBe(2) // s1 picture + the sheet removal
-  })
-
-  it('a second picture in the same cell displaces the first', () => {
-    const journal = createEditJournal()
-    const first = {
-      sheetId: 's1',
-      row: 3,
-      column: 4,
-      mediaType: 'image/png' as const,
-      dataUrl: png,
-    }
-    expect(recordCellImageAdd(journal, first)).toBeUndefined()
-    expect(
-      recordCellImageAdd(journal, { ...first, dataUrl: 'data:image/gif;base64,R0lGODlh' }),
-    ).toEqual(first)
-    expect(journal.cellImageAdds).toHaveLength(1)
   })
 })

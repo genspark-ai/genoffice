@@ -20,7 +20,8 @@ pub(crate) fn index_worksheet(
     shared_strings: &SharedStrings,
     styled_xfs: &[bool],
     colors: &ColorContext,
-    rich_image_cells: &HashSet<(usize, usize)>,
+    cell_pictures: &CellPictures,
+    shown_pictures: &HashSet<(usize, usize)>,
     progressive: bool,
     state: &Arc<(Mutex<SheetIndex>, Condvar)>,
     cancelled: &AtomicBool,
@@ -37,7 +38,8 @@ pub(crate) fn index_worksheet(
         &mut shared_strings.reader()?,
         styled_xfs,
         colors,
-        rich_image_cells,
+        cell_pictures,
+        shown_pictures,
         progressive,
         false,
         hyperlinks,
@@ -74,6 +76,7 @@ pub(crate) fn read_worksheet_metadata(
         &mut SharedStringReader::Memory(&[]),
         &[],
         colors,
+        &CellPictures::default(),
         &HashSet::new(),
         true,
         true,
@@ -131,7 +134,8 @@ fn index_worksheet_xml<R: std::io::BufRead>(
     shared_strings: &mut SharedStringReader<'_>,
     styled_xfs: &[bool],
     colors: &ColorContext,
-    rich_image_cells: &HashSet<(usize, usize)>,
+    cell_pictures: &CellPictures,
+    shown_pictures: &HashSet<(usize, usize)>,
     progressive: bool,
     metadata_only: bool,
     link_targets: HashMap<String, String>,
@@ -326,8 +330,9 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                         || styled_columns
                             .iter()
                             .any(|(min, max)| (*min..=*max).contains(&builder.column));
+                    let picture = builder.picture(cell_pictures, shown_pictures);
                     if let Some(cell) =
-                        builder.finish(shared_strings, styled_xfs, rich_image_cells, under_default)?
+                        builder.finish(shared_strings, styled_xfs, picture, under_default)?
                     {
                         chunk.cells.push(cell);
                     }
@@ -529,8 +534,9 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                         || styled_columns
                             .iter()
                             .any(|(min, max)| (*min..=*max).contains(&builder.column));
+                    let picture = builder.picture(cell_pictures, shown_pictures);
                     if let Some(cell) =
-                        builder.finish(shared_strings, styled_xfs, rich_image_cells, under_default)?
+                        builder.finish(shared_strings, styled_xfs, picture, under_default)?
                     {
                         if let Some(formula) = cell.formula.as_deref().filter(|_| !shared_follower)
                         {
@@ -1532,6 +1538,7 @@ pub(crate) struct CellBuilder {
     column: usize,
     style_index: Option<usize>,
     has_style: bool,
+    vm: Option<u32>,
     cell_type: Option<String>,
     raw_value: String,
     formula: String,
@@ -1575,6 +1582,7 @@ impl CellBuilder {
                 .as_deref()
                 .and_then(|value| value.parse::<usize>().ok()),
             has_style: style.is_some(),
+            vm: attribute_value(reader, element, "vm")?.and_then(|value| value.parse().ok()),
             cell_type: attribute_value(reader, element, "t")?,
             raw_value: String::new(),
             formula: String::new(),
@@ -1586,24 +1594,37 @@ impl CellBuilder {
         })
     }
 
+    /// The cell's picture and whether it is drawn, which the overlay cap limits.
+    fn picture(
+        &self,
+        pictures: &CellPictures,
+        shown: &HashSet<(usize, usize)>,
+    ) -> (Option<String>, bool) {
+        (
+            pictures.id(self.vm, &self.formula),
+            shown.contains(&(self.row, self.column)),
+        )
+    }
+
     fn finish(
         self,
         shared_strings: &mut SharedStringReader<'_>,
         styled_xfs: &[bool],
-        rich_image_cells: &HashSet<(usize, usize)>,
+        (picture, shown): (Option<String>, bool),
         under_default: bool,
     ) -> Result<Option<CellRecord>, SidecarError> {
-        let picture = rich_image_cells.contains(&(self.row, self.column));
-        let formula = if picture || self.formula.is_empty() {
+        let formula = if shown || self.formula.is_empty() {
             None
         } else {
             Some(format!("={}", strip_future_function_markers(&self.formula)))
         };
+        // A DISPIMG cell past the cap goes on as the formula it is.
+        let picture = picture.filter(|_| formula.is_none());
         let mut rich = None;
         let value = match self.cell_type.as_deref() {
             // Resolved pictures replace cached text/errors and the renderer's
             // unsupported DISPIMG formula; the source XML remains untouched.
-            _ if picture => None,
+            _ if shown => None,
             // Empty <v/> or a stale index degrades to a valueless styled cell;
             // erroring here used to blank the whole sheet.
             Some("s") => {
@@ -1650,7 +1671,7 @@ impl CellBuilder {
         let styled = self
             .style_index
             .is_some_and(|index| styled_xfs.get(index).copied().unwrap_or(true));
-        if value.is_none() && formula.is_none() && !styled && !under_default {
+        if value.is_none() && formula.is_none() && picture.is_none() && !styled && !under_default {
             return Ok(None);
         }
         // A <c> without s= uses cellXfs[0] (the Normal xf), which may differ
@@ -1668,6 +1689,7 @@ impl CellBuilder {
             formula,
             style_index,
             rich,
+            picture,
         }))
     }
 }

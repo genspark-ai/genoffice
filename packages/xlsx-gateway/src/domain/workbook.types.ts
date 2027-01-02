@@ -21,6 +21,8 @@ export interface CellState {
    * interceptors rewrite dates/formatted numbers into strings); ops that must
    * not corrupt cell types read this when present */
   readonly rawValue?: CellScalar | undefined
+  /** the cell shows a picture, which neither value can stand for */
+  readonly picture?: boolean | undefined
 }
 
 /** resolved per-cell formatting; unlike CellFormatPatch, never holds nulls */

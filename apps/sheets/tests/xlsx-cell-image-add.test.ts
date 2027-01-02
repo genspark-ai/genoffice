@@ -1,3 +1,4 @@
+import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -6,13 +7,17 @@ import {
   createBufferEntrySource,
   planCellEditsToXlsx,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
-import type { SheetCellImageAddition } from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
+import type {
+  BulkConstantFill,
+  CellEdit,
+  SheetCellImageAddition,
+} from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
 import {
   applyCellImageAdditions,
-  applyCellImageRemovals,
   type CellImageAddition,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-cell-image-add'
 import type { MutablePackage } from '@genoffice/xlsx-gateway/gateway/xlsx-drawing-add'
+import { pictureCellValue } from '@genoffice/xlsx-gateway/domain/cell-picture'
 import { buildEditFixture } from './fixture-builder'
 
 /// 1×1 PNG; the save copies the bytes, so the payload only has to decode.
@@ -324,121 +329,133 @@ describe('cell image additions through the save plan', () => {
   })
 })
 
-describe('cell image removals', () => {
-  const sheetPath = 'xl/worksheets/sheet1.xml'
-  const sheet = (cells: string): string =>
-    `<worksheet><sheetData><row r="2">${cells}</row></sheetData></worksheet>`
-
-  async function remove(cells: string, row = 1, column = 1): Promise<string> {
-    const pkg = memoryPackage({ [sheetPath]: sheet(cells) })
-    await applyCellImageRemovals(pkg, [{ worksheetPath: sheetPath, row, column }], new Set())
-    return text(pkg, sheetPath)
+describe('edits to cells with a picture', () => {
+  async function plan(
+    buffer: Buffer,
+    edits: readonly CellEdit[],
+    additions: readonly SheetCellImageAddition[] = [],
+    fills: readonly BulkConstantFill[] = [],
+  ) {
+    return planCellEditsToXlsx(
+      await createBufferEntrySource(buffer),
+      edits,
+      [],
+      [],
+      undefined,
+      [],
+      [],
+      [],
+      [],
+      [],
+      null,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      null,
+      null,
+      [],
+      fills,
+      [],
+      [],
+      additions,
+    )
   }
-
-  it('drops the link and the cached placeholder, keeping the cell style', async () => {
-    expect(
-      await remove(
-        '<c r="A2"><v>1</v></c><c r="B2" s="4" t="e" vm="1"><v>#VALUE!</v></c><c r="C2" t="e" vm="2"><v>#VALUE!</v></c>',
-      ),
-    ).toBe(
-      sheet('<c r="A2"><v>1</v></c><c r="B2" s="4"/><c r="C2" t="e" vm="2"><v>#VALUE!</v></c>'),
-    )
-    expect(await remove('<c r="B2" t="e" vm="1"><v>#VALUE!</v></c>')).toBe(sheet(''))
+  const sheetName = imageAddition().sheetName
+  const edit = (row: number, column: number, cell: CellEdit['cell']): CellEdit => ({
+    sheetName,
+    row,
+    column,
+    writeValue: true,
+    cell,
   })
-
-  it('keeps a value written over the picture and only unlinks it', async () => {
-    expect(
-      await remove('<c r="B2" s="4" vm="1" t="inlineStr"><is><t>new vm="9"</t></is></c>'),
-    ).toBe(sheet('<c r="B2" s="4" t="inlineStr"><is><t>new vm="9"</t></is></c>'))
-  })
-
-  it('clears a WPS picture formula', async () => {
-    expect(
-      await remove(
-        '<c r="B2" s="2" t="str"><f>_xlfn.DISPIMG("ID_1",1)</f><v>=DISPIMG("ID_1",1)</v></c>',
-      ),
-    ).toBe(sheet('<c r="B2" s="2"/>'))
-  })
-
-  it('leaves a cell without a picture, and an untouched sheet, alone', async () => {
-    const cells = '<c r="B2" s="4"><f>SUM(A1:A2)</f><v>3</v></c>'
-    const pkg = memoryPackage({ [sheetPath]: sheet(cells) })
-    const touched = new Set<string>()
-    await applyCellImageRemovals(
-      pkg,
-      [
-        { worksheetPath: sheetPath, row: 1, column: 1 },
-        { worksheetPath: sheetPath, row: 7, column: 7 },
-      ],
-      touched,
-    )
-    expect(text(pkg, sheetPath)).toBe(sheet(cells))
-    expect(touched.size).toBe(0)
-  })
-
-  it('a new picture on a cleared cell gets its own link', async () => {
-    const pkg = await applyDirect([addition()])
-    expect(text(pkg, sheetPath)).toContain('<c r="B2" s="4" t="e" vm="1">')
-    const touched = new Set<string>()
-    await applyCellImageRemovals(pkg, [{ worksheetPath: sheetPath, row: 1, column: 1 }], touched)
-    expect(text(pkg, sheetPath)).toContain('<c r="B2" s="4"/>')
-    expect(touched).toEqual(new Set([sheetPath]))
-    await applyCellImageAdditions(pkg, [addition()], new Set())
-    expect(text(pkg, sheetPath)).toContain('<c r="B2" s="4" t="e" vm="2"><v>#VALUE!</v></c>')
-  })
-
-  it('runs through the save plan ahead of the additions', async () => {
-    const plan = async (
-      buffer: Buffer,
-      additions: readonly SheetCellImageAddition[],
-      removals: readonly { sheetName: string; row: number; column: number }[],
-    ) =>
-      planCellEditsToXlsx(
-        await createBufferEntrySource(buffer),
-        [],
-        [],
-        [],
-        undefined,
-        [],
-        [],
-        [],
-        [],
-        [],
-        null,
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        null,
-        null,
-        [],
-        [],
-        [],
-        [],
-        additions,
-        null,
-        null,
-        null,
-        removals,
-      )
+  /// B3 and C3 hold a picture each, vm 1 and 2.
+  async function withPictures(): Promise<Buffer> {
     const original = await buildEditFixture()
-    const picture = imageAddition({ row: 2, column: 1 })
-    const withPicture = (await assembleWithJsZip(original, await plan(original, [picture], [])))
-      .buffer
-    const removal = { sheetName: picture.sheetName, row: 2, column: 1 }
-
-    const cleared = await plan(withPicture, [], [removal])
-    expect(cleared.replaced.get('xl/worksheets/sheet1.xml')).not.toContain('vm=')
-
-    const replaced = await plan(withPicture, [picture], [removal])
-    expect(replaced.replaced.get('xl/worksheets/sheet1.xml')).toContain(
-      '<c r="B3" t="e" vm="2"><v>#VALUE!</v></c>',
+    const pictures = [imageAddition({ row: 2, column: 1 }), imageAddition({ row: 2, column: 2 })]
+    return (await assembleWithJsZip(original, await plan(original, [], pictures))).buffer
+  }
+  const cells = (xml: string | undefined): string[] =>
+    ['B3', 'C3', 'B9'].map(
+      (at) => new RegExp(`<c r="${at}".*?(?:/>|</c>)`).exec(xml ?? '')?.[0] ?? '',
     )
+
+  it('move a picture, and leave the parts behind it as they are', async () => {
+    const saved = await plan(await withPictures(), [
+      edit(2, 1, { value: pictureCellValue(2) }),
+      edit(2, 2, { value: null }),
+      edit(8, 1, { value: pictureCellValue(1) }),
+    ])
+    expect(cells(saved.replaced.get('xl/worksheets/sheet1.xml'))).toEqual([
+      '<c r="B3" t="e" vm="2"><v>#VALUE!</v></c>',
+      '',
+      '<c r="B9" t="e" vm="1"><v>#VALUE!</v></c>',
+    ])
+    expect(
+      [...saved.replaced.keys()].filter((path) => /metadata|richData|media/.test(path)),
+    ).toEqual([])
+  })
+
+  it('take the picture away with the content, whatever is written', async () => {
+    const buffer = await withPictures()
+    const typed = await plan(buffer, [
+      edit(2, 1, { value: 'text' }),
+      edit(2, 2, { value: null, formula: '=1+1' }),
+    ])
+    const xml = typed.replaced.get('xl/worksheets/sheet1.xml')
+    expect(xml).not.toContain('vm=')
+    expect(cells(xml)[0]).toContain('text')
+    const area = { sheetName, startRow: 2, endRow: 2, startColumn: 1, endColumn: 2 }
+    const filled = await plan(buffer, [], [], [{ ...area, value: 7 }])
+    expect(cells(filled.replaced.get('xl/worksheets/sheet1.xml')).slice(0, 2)).toEqual([
+      '<c r="B3"><v>7</v></c>',
+      '<c r="C3"><v>7</v></c>',
+    ])
+  })
+
+  it('give a new picture in the cell of an old one its own link', async () => {
+    const saved = await plan(
+      await withPictures(),
+      [edit(2, 1, { value: null })],
+      [imageAddition({ row: 2, column: 1 })],
+    )
+    expect(cells(saved.replaced.get('xl/worksheets/sheet1.xml')).slice(0, 2)).toEqual([
+      '<c r="B3" t="e" vm="3"><v>#VALUE!</v></c>',
+      '<c r="C3" t="e" vm="2"><v>#VALUE!</v></c>',
+    ])
+  })
+
+  it('leave a formula whose result is the picture written over it', async () => {
+    const zip = await JSZip.loadAsync(await withPictures())
+    const path = 'xl/worksheets/sheet1.xml'
+    const xml = await zip.file(path)!.async('string')
+    const formula = '<c r="B3" t="e" vm="1"><f>INDEX(C3:C4,1)</f>'
+    zip.file(path, xml.replace('<c r="B3" t="e" vm="1">', formula))
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' })
+    const undone = await plan(buffer, [
+      edit(2, 1, { value: pictureCellValue(1) }),
+      edit(8, 1, { value: pictureCellValue(1) }),
+    ])
+    const [kept, , copied] = cells(undone.replaced.get(path))
+    expect(kept).toBe(`${formula}<v>#VALUE!</v></c>`)
+    expect(copied).toBe('<c r="B9" t="e" vm="1"><v>#VALUE!</v></c>')
+    const other = await plan(buffer, [edit(2, 1, { value: pictureCellValue(2) })])
+    expect(cells(other.replaced.get(path))[0]).toBe('<c r="B3" t="e" vm="2"><v>#VALUE!</v></c>')
+  })
+
+  it('write a WPS picture formula as it was', async () => {
+    const saved = await plan(await withPictures(), [
+      edit(2, 1, { value: null, formula: '=DISPIMG("ID_1",1)' }),
+      edit(8, 1, { value: null, formula: '=_xlfn.DISPIMG("ID_1",1)' }),
+    ])
+    const [moved, , marked] = cells(saved.replaced.get('xl/worksheets/sheet1.xml'))
+    expect(moved).toContain('<f>DISPIMG("ID_1",1)</f>')
+    expect(marked).toContain('<f>_xlfn.DISPIMG("ID_1",1)</f>')
   })
 })

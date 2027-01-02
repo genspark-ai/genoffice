@@ -5237,11 +5237,6 @@ async function writeWorkbookTo(
     sheetName: resolveSheetName(sheetId),
     ...addition,
   }))
-  const cellImageRemovals = (request.cellImageRemovals ?? []).map(({ sheetId, row, column }) => ({
-    sheetName: resolveSheetName(sheetId),
-    row,
-    column,
-  }))
   const tableAdditions = request.tableAdditions.map((table) => ({
     sheetName: resolveSheetName(table.sheetId),
     area: table.area,
@@ -5374,7 +5369,6 @@ async function writeWorkbookTo(
       protectedRangeStates,
       visualAdditions,
       cellImageAdditions,
-      cellImageRemovals,
       pageSetupStates,
       noteStates,
       tableAdditions,
