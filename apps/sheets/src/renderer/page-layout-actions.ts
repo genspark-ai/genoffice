@@ -32,6 +32,7 @@ import { settleFormulas } from './formula-settle'
 import { startFullLoad, startSheetLoad } from './full-load'
 import { fitsFullLoad, workbookCellCounts } from './load-budget'
 import {
+  ensureConditionalRules,
   ensureSheetFileState,
   loadVisibleRange,
   runPayloadWrapMeasuresNow,
@@ -413,6 +414,7 @@ async function sheetPrintDocument(
   // the file's. Index it on demand; when that does not finish in time, the
   // defaults print as before.
   if (state) await ensureSheetFileState(state, sheetId, ctx.lazyWorkbookRef)
+  if (state) await ensureConditionalRules(state, worksheet, ctx.lazyWorkbookRef)
   const journal = { ...(state?.editJournal.pageSetup.get(sheetId) ?? {}), ...overrides }
   const fileSetup = state?.sheetFilePageSetups.get(sheetId) ?? null
   const fileSheet = state?.file.sheets.find((sheet) => sheet.id === sheetId)
@@ -430,6 +432,13 @@ async function sheetPrintDocument(
     ? await loadHeaderFooterPictures(state.file.sessionId, setup.headerFooterPictures)
     : new Map<string, HeaderFooterPictureImage>()
   const frames = withVisuals ? await settledVisualFrames(ctx, state, sheetId) : []
+  // Univer refreshes the highlights of conditional formats in batches of 100 ms after a cell
+  // or a rule changed. An export that follows the load closely read the cells before that and
+  // printed them without their fill. The batch's timer is already running here, so a longer one
+  // started now always ends after it, also on a busy computer.
+  if (worksheet.getConditionalFormattingRules().length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, CF_REFRESH_MS))
+  }
   return layoutSheetPrint(
     worksheet as unknown as PrintWorksheet,
     setup,
@@ -462,6 +471,9 @@ function printTextMeasure(): ((text: string, font: string) => number) | undefine
     return context.measureText(text).width * 0.75
   }
 }
+
+/// Longer than the 100 ms batch of Univer's ConditionalFormattingViewModel.markRuleDirty.
+const CF_REFRESH_MS = 120
 
 export type PrintRange = 'active' | 'workbook' | 'selection'
 

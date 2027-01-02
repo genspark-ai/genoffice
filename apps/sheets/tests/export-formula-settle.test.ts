@@ -42,6 +42,7 @@ function harness(pendingFormula = true) {
     getMaxRows: () => 10,
     getMaxColumns: () => 10,
     isSheetHidden: () => false,
+    getConditionalFormattingRules: () => [],
     getSheet: () => ({
       getRowVisible: () => true,
       getColVisible: () => true,
@@ -88,6 +89,7 @@ function harness(pendingFormula = true) {
     sheetProtections: new Map(),
     sheetProtectedRanges: new Map(),
     showFormulaSheets: new Set<string>(),
+    decorationsPendingSheets: new Set<string>(),
   } as unknown as LazyWorkbookState
   const refs = {
     univerRef: { current: runtime },

@@ -6969,9 +6969,39 @@ export async function ensureSheetFileState(
     return true
   }
   if (!lazySheetMeta(state, sheetId)) return true
+  const result = await readSheetMetadata(state, sheetId, lazyWorkbookRef)
+  if (!result) return false
+  captureSheetFileState(state, sheetId, result)
+  return true
+}
+
+/// The file's conditional formats of a sheet whose cells loaded before its index was ready: they
+/// wait in `decorationsPendingSheets` for the sheet to be looked at, which a print does not do.
+export async function ensureConditionalRules(
+  state: LazyWorkbookState,
+  worksheet: UniverWorksheet,
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+): Promise<void> {
+  const sheetId = worksheet.getSheetId()
+  const running = conditionalInstalls.get(state)?.get(sheetId)
+  if (running) return running
+  // installed in file coordinates, as everywhere: not once rows or columns have moved
+  const moved = () => (state.editJournal.structuralOps.get(sheetId) ?? []).length > 0
+  if (!state.decorationsPendingSheets.has(sheetId) || moved()) return
+  const result = await readSheetMetadata(state, sheetId, lazyWorkbookRef)
+  if (!result || moved() || lazyWorkbookRef.current !== state) return
+  await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
+}
+
+/// What the sidecar knows of a sheet besides its cells, once it has indexed it.
+async function readSheetMetadata(
+  state: LazyWorkbookState,
+  sheetId: string,
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+): Promise<WorkbookRangeResult | null> {
   const range = { startRow: 0, endRow: 0, startColumn: 0, endColumn: 0 }
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (lazyWorkbookRef.current !== state) return false
+    if (lazyWorkbookRef.current !== state) return null
     let result: WorkbookRangeResult
     try {
       result = await window.desktopApi.readWorkbookRange({
@@ -6980,15 +7010,12 @@ export async function ensureSheetFileState(
         range,
       })
     } catch {
-      return false
+      return null
     }
-    if (result.metadataReady ?? result.indexingComplete) {
-      captureSheetFileState(state, sheetId, result)
-      return true
-    }
+    if (result.metadataReady ?? result.indexingComplete) return result
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  return false
+  return null
 }
 
 function recordMetadataScanFailure(
@@ -7896,14 +7923,32 @@ export function dropShadowedPaintOnceRules(
   )
 }
 
-async function applyConditionalRules(
+/// Installs by sheet, so that one who finds a sheet marked applied can wait until it is.
+const conditionalInstalls = new WeakMap<LazyWorkbookState, Map<string, Promise<void>>>()
+
+function applyConditionalRules(
   worksheet: UniverWorksheet,
   state: LazyWorkbookState,
   sheetId: string,
   rules: WorkbookRangeResult['conditionalRules'],
 ): Promise<void> {
-  if (rules.length === 0 || state.appliedCfSheets.has(sheetId)) return
+  const installs = conditionalInstalls.get(state) ?? new Map<string, Promise<void>>()
+  conditionalInstalls.set(state, installs)
+  const running = installs.get(sheetId)
+  if (running) return running
+  if (rules.length === 0 || state.appliedCfSheets.has(sheetId)) return Promise.resolve()
   state.appliedCfSheets.add(sheetId)
+  const install = installConditionalRules(worksheet, state, sheetId, rules)
+  installs.set(sheetId, install)
+  return install
+}
+
+async function installConditionalRules(
+  worksheet: UniverWorksheet,
+  state: LazyWorkbookState,
+  sheetId: string,
+  rules: WorkbookRangeResult['conditionalRules'],
+): Promise<void> {
   // Lower xlsx priority number = higher precedence; Univer's addRule
   // unshifts, so the rule added LAST sits first and wins conflicts — add in
   // descending priority. Installing the file's own rules must not mark the
