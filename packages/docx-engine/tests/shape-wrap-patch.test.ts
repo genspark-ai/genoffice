@@ -95,6 +95,20 @@ describe('shape wrap/rank patching', () => {
     expect(applyShapeWrapAt(SHAPE_XML, { boxIndex: 5 }, 'behind')).toBe(SHAPE_XML)
     expect(applyShapeZOrderAt(SHAPE_XML, { boxIndex: 5 }, 3)).toBe(SHAPE_XML)
   })
+
+  it('keeps the boxIndex fallback for a stale drawingIndex on the existing shape APIs', () => {
+    const location = { boxIndex: 0, drawingIndex: 99 }
+    expect(applyShapeWrapAt(SHAPE_XML, location, 'behind')).toContain('behindDoc="1"')
+    expect(applyShapeZOrderAt(SHAPE_XML, location, -2)).toContain('relativeHeight="251658238"')
+    const moved = moveShapeAnchorAt(SHAPE_XML, location, {
+      dxEmu: 5,
+      dyEmu: 0,
+      page: { xEmu: 1000, yEmu: 2000 },
+    })
+    expect(moved).toContain(
+      '<wp:positionH relativeFrom="page"><wp:posOffset>1000</wp:posOffset></wp:positionH>',
+    )
+  })
 })
 
 describe('shape targeting by cNvPr id', () => {

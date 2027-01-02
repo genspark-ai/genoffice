@@ -361,7 +361,7 @@ import { PageGapNavExtension } from './page-gap-nav'
 import { PromptFocusExtension } from './prompt-focus'
 import { TrailingTableExitExtension } from './trailing-table-exit'
 import { TableJoinExtension } from './table-join'
-import { carriedBlock, carriedNoteRef } from './carried-nodes'
+import { carriedBlock, carriedNoteRef, type ImportedShape } from './carried-nodes'
 import {
   imgAsPngDataUrl,
   ownDrawingXml,
@@ -4906,6 +4906,12 @@ export const DocProtected = Node.create({
       genXml: { default: null as string | null, parseHTML: () => null },
       /** how a block brought in from another file looked on arrival: while it still does, genXml saves as it came */
       genPristine: { default: null as string | null, rendered: false },
+      /** Baseline for per-drawing edits on a shape brought in by Insert > File. */
+      importedShape: {
+        default: null as ImportedShape | null,
+        rendered: false,
+        parseHTML: () => null,
+      },
       /** new image awaiting embedding at save time */
       genImage: {
         default: null as { base64: string; mime: string; widthPx: number; heightPx: number } | null,

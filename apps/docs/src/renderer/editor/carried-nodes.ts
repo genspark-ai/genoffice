@@ -4,7 +4,27 @@
  * being parsed, the nodes the markup cannot describe are looked up here by
  * the key the markup does carry.
  */
+import type { Block } from '@genoffice/docx-engine'
+
 type Attrs = Record<string, unknown>
+
+/** Only the placement and boxes are snapshots. Field updates can still change genXml. */
+export type ImportedShape = Pick<
+  Block,
+  'textboxes' | 'imageOffsetXEmu' | 'imageOffsetYEmu' | 'imageWrap'
+>
+
+export function importedShapeOriginal(attrs: Attrs | undefined): Block | null {
+  const shape = attrs?.importedShape as ImportedShape | null
+  if (!shape || typeof attrs?.genXml !== 'string') return null
+  return {
+    ...shape,
+    id: 'imported-shape',
+    type: 'passthrough',
+    docxIndex: null,
+    originalXml: attrs.genXml,
+  }
+}
 
 export interface CarriedNodes {
   /** protected blocks by the index they had in their own document (`data-idx`) */

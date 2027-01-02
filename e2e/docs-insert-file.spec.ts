@@ -89,6 +89,20 @@ test('the body of another document is inserted at the caret and saved', async ()
     )
     expect(recents).not.toContain(otherPath)
 
+    // Resize the textless rectangle while it still belongs to the inserted fragment.
+    const box = page.locator('.doc-page .doc-textbox')
+    await box.click()
+    const grip = page.locator('.ProseMirror-selectednode .box-resize-handle')
+    await expect(grip).toBeVisible()
+    const at = (await grip.boundingBox())!
+    const x = at.x + at.width / 2
+    const y = at.y + at.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 220, y, { steps: 8 })
+    await page.mouse.up()
+    await expect(box).toHaveCSS('width', '300px')
+
     await saveFromMenu(app)
     await expect
       .poll(
@@ -109,6 +123,10 @@ test('the body of another document is inserted at the caret and saved', async ()
         { timeout: 30_000 },
       )
       .toEqual([true, true, true, true, true, true, 1, true])
+    const zip = await JSZip.loadAsync(readFileSync(docPath))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    expect(xml).toContain(`<wp:extent cx="${300 * 9525}"`)
+    expect(xml).toContain(`<a:ext cx="${300 * 9525}"`)
   } finally {
     await closeAndSaveVideo(launched, 'docs-insert-file')
     rmSync(dir, { recursive: true, force: true })

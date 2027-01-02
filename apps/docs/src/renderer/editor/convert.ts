@@ -103,7 +103,7 @@ import { defaultNoteNumFmt } from '../note-format'
 import { symbolFontCovers } from '../font-check'
 import { charScaleEm, textHasCjk, textHasComplexScript, wordKerns } from '../line-metrics'
 import { wordKernsFace } from '../text-layout/font-rules'
-import { blockFingerprint } from './carried-nodes'
+import { blockFingerprint, importedShapeOriginal } from './carried-nodes'
 import { textEditedInPlace, type RunIdentity } from './text-in-place'
 import type { SeqRenumber } from './field-results'
 import { inferredBidi } from './direction'
@@ -2735,18 +2735,19 @@ export function pmDocToSavePlan(
     }
     if (node.type === 'docProtected') {
       const idx = validDocxIndex(node.attrs, expectedEpoch)
-      const member = memberOriginal(node)
+      const detached =
+        memberOriginal(node) ?? (idx === null ? importedShapeOriginal(node.attrs) : null)
       const fromFile = idx !== null && originalByIndex.has(idx) && !usedIndexes.has(idx)
       const copied =
-        !member && !fromFile && idx !== null
+        !detached && !fromFile && idx !== null
           ? pictureCopySource(
               node,
               originalByIndex.get(idx),
               COPY_DOCPR_ID_BASE + saveBlocks.length,
             )
           : null
-      if (member || fromFile || copied) {
-        const fromFileBlock = member ?? copied ?? originalByIndex.get(idx!)!
+      if (detached || fromFile || copied) {
+        const fromFileBlock = detached ?? copied ?? originalByIndex.get(idx!)!
         // a link field of the block was locked, renamed or broken: its XML as it stands now
         const linkXml = typeof node.attrs?.linkXml === 'string' ? node.attrs.linkXml : null
         const baseXml = linkXml ?? fromFileBlock.originalXml
@@ -3021,6 +3022,11 @@ export function pmDocToSavePlan(
               },
               undefined,
               rank,
+              {
+                shapeId: firstBox?.shapeId,
+                boxIndex: 0,
+                drawingIndex: firstBox?.drawingIndex ?? original.textboxes?.[0]?.drawingIndex,
+              },
             )
           }
           pushBlock({ kind: 'xml', xml })
@@ -3053,7 +3059,7 @@ export function pmDocToSavePlan(
             kind: 'xml',
             xml: applyImageZOrder(stepBase, original.imageZOrder),
           })
-        } else if (member || copied || editedBase || resolvedBase !== null) {
+        } else if (detached || copied || editedBase || resolvedBase !== null) {
           changedCount++
           pushBlock({ kind: 'xml', xml: stepBase! })
         } else {
@@ -3172,7 +3178,7 @@ export function pmDocToSavePlan(
           // a moved shape rebuilds its position from the drag offsets; a pure
           // wrap change keeps the anchor's own position bytes
           xml = posOffset
-            ? applyImageWrap(xml, genWrap, posOffset)
+            ? applyImageWrap(xml, genWrap, posOffset, undefined, undefined, genShape)
             : applyShapeWrapAt(xml, genShape, genWrap)
         }
         const genZ = node.attrs?.imageZOrder != null ? Number(node.attrs.imageZOrder) : undefined
