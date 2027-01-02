@@ -90,6 +90,131 @@ const FONT_TABLE: Record<
       sample: 'क',
     },
   ],
+  // Linux distributions spread fonts over several directories (Debian/Ubuntu truetype/<pkg>,
+  // Arch/Manjaro TTF or noto, Fedora per-package dirs). Without entries here HarfBuzz shaping
+  // never loaded on Linux and Arabic word spacing drifted from Chromium's own rendering
+  // (genoffice#3520 item 9). Extra rows are fallbacks: the first existing file per slot wins.
+  linux: [
+    {
+      script: 'arabic',
+      file: '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+      family: 'Liberation Sans',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      file: '/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf',
+      family: 'Liberation Sans',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      file: '/usr/share/fonts/TTF/DejaVuSans.ttf',
+      family: 'DejaVu Sans',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      file: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      family: 'DejaVu Sans',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      file: '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
+      family: 'Noto Sans Arabic',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      serif: true,
+      file: '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf',
+      family: 'Liberation Serif',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      serif: true,
+      file: '/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf',
+      family: 'Liberation Serif',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      serif: true,
+      file: '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf',
+      family: 'DejaVu Serif',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      serif: true,
+      file: '/usr/share/fonts/TTF/DejaVuSerif.ttf',
+      family: 'DejaVu Serif',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      serif: true,
+      file: '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf',
+      family: 'Noto Naskh Arabic',
+      sample: 'ا',
+    },
+    {
+      script: 'hebrew',
+      file: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      family: 'DejaVu Sans',
+      sample: 'א',
+    },
+    {
+      script: 'hebrew',
+      file: '/usr/share/fonts/TTF/DejaVuSans.ttf',
+      family: 'DejaVu Sans',
+      sample: 'א',
+    },
+    {
+      script: 'hebrew',
+      file: '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+      family: 'Liberation Sans',
+      sample: 'א',
+    },
+    {
+      script: 'thai',
+      file: '/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf',
+      family: 'Noto Sans Thai',
+      sample: 'ก',
+    },
+    {
+      script: 'thai',
+      file: '/usr/share/fonts/truetype/tlwg/Garuda.ttf',
+      family: 'Garuda',
+      sample: 'ก',
+    },
+    {
+      script: 'thai',
+      file: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      family: 'DejaVu Sans',
+      sample: 'ก',
+    },
+    {
+      script: 'devanagari',
+      file: '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+      family: 'Noto Sans Devanagari',
+      sample: 'क',
+    },
+    {
+      script: 'devanagari',
+      file: '/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf',
+      family: 'Lohit Devanagari',
+      sample: 'क',
+    },
+    {
+      script: 'devanagari',
+      file: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      family: 'DejaVu Sans',
+      sample: 'क',
+    },
+  ],
   win32: [
     { script: 'arabic', file: 'C:\\Windows\\Fonts\\tahoma.ttf', family: 'Tahoma', sample: 'ا' },
     { script: 'hebrew', file: 'C:\\Windows\\Fonts\\tahoma.ttf', family: 'Tahoma', sample: 'א' },
@@ -106,6 +231,18 @@ const FONT_TABLE: Record<
       sample: 'क',
     },
   ],
+}
+
+/** Script fallback font candidates configured for a platform (tests inspect linux coverage). */
+export function shapedFontTable(platform: string = process.platform): Array<{
+  script: Script
+  file: string
+  family: string
+  sample: string
+  serif?: true
+  wider?: true
+}> {
+  return FONT_TABLE[platform] ?? []
 }
 
 interface HbModule {
