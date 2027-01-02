@@ -20,6 +20,9 @@ const LANE = { off: 28, apart: 20 }
 const NEAR = 10
 // the part of a gap its lines cross in when they carry labels: the rest is for those
 const ABOVE_LABELS = 0.4
+// the part they cross in when labels stand both above and below, and where those stand
+const BETWEEN_LABELS = 0.25
+const ASIDE = { above: 0.2, below: 0.71 }
 
 // how far a board can set a run aside (board.ts)
 const MAX_ASIDE = 20000
@@ -72,8 +75,11 @@ export function routeLines(
         Math.abs(line.x - x) < NEAR &&
         line.from <= last &&
         line.to >= first &&
-        line.edge.from !== edge.from &&
-        line.edge.to !== edge.to,
+        // lines of one start or end read as one that branches, but one of them would run
+        // through the label of the other
+        ((line.edge.from !== edge.from && line.edge.to !== edge.to) ||
+          line.edge.label ||
+          edge.label),
     )
   }
   const gaps = layers.map(() => [] as number[])
@@ -156,24 +162,34 @@ export function routeLines(
     // a label stands on the last run of an elbow, over the object the line leads to, where more
     // lines arrive on the run across. A level last run is as short as the gap and has no room
     // for the words beside its arrowhead, and a curve has no such run: theirs is halfway
-    const onLast = (index: number) =>
-      down && edges[index].label && !edges[index].curved && arriving(edges[index].to) === 1
-    // the lines that turn here do so before the labels: those on last runs, and those of lines
-    // straight through the gap, where the words beside the turn are short enough for it. Lines
-    // that join such a line at its object turn after its label, which they would else run through
     const straight = (index: number) =>
       Math.abs(middle(edges[index].from) - middle(edges[index].to)) < 1
-    const share = room * ABOVE_LABELS
+    const onLast = (index: number) =>
+      down &&
+      edges[index].label &&
+      !edges[index].curved &&
+      !straight(index) &&
+      arriving(edges[index].to) === 1
     const skips = (index: number) => rank.get(edges[index].to)! > rank.get(edges[index].from)! + 1
-    const fits = (index: number) =>
-      down || straight(index) || skips(index) || labelWidth(edges[index].label ?? '') < share
-    const through = lines.filter((index) => edges[index].label && straight(index))
-    const joined = through.some((index) =>
-      lines.some((other) => !straight(other) && edges[other].to === edges[index].to),
-    )
-    const early = lines.some(onLast) || (through.length > 0 && !joined)
-    const used = (early || joined) && lines.every(fits) ? share : room
-    const first = early ? 0 : room - used
+    // lines straight through the gap carry their label halfway. A line that leaves with one turns
+    // before its label and a line that joins one at its object after it, as it would else run
+    // through the words; in a level gap only where the words beside the turn are short enough
+    const through = lines.filter((index) => edges[index].label && straight(index) && !skips(index))
+    const turning = runs.flatMap((run) => run.own)
+    const joined = (index: number) => turning.some((other) => edges[other].to === edges[index].to)
+    const parted = (index: number) =>
+      turning.some((other) => edges[other].from === edges[index].from)
+    const share = room * ABOVE_LABELS
+    const fits =
+      down || turning.every((index) => skips(index) || labelWidth(edges[index].label ?? '') < share)
+    const late = through.some(joined)
+    const early = lines.some(onLast) || through.some(parted) || (through.length > 0 && !late)
+    // where both are needed the lines turn in the middle, and the labels make way instead
+    const between = down && early && late
+    const used = between ? room * BETWEEN_LABELS : fits && (early || late) ? share : room
+    const first = between ? (room - used) / 2 : early ? 0 : room - used
+    if (between)
+      for (const index of through) drawn[index].labelAt = joined(index) ? ASIDE.above : ASIDE.below
     for (const run of runs) {
       const turn = bottom[depth] + first + (used * (run.track + 1)) / (tracks + 1)
       for (const index of run.own) {

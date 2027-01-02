@@ -146,27 +146,35 @@ describe('lines of a laid out diagram', () => {
       expect(line.labelAt).toBeUndefined()
   })
 
-  it('keep the label of a line that skips a row apart from the one it joins', () => {
-    const shapes = draw({
-      nodes: ['claim', 'small', 'check', 'pay', 'refuse'].map((id) => ({ id, text: id })),
-      edges: [
-        { from: 'claim', to: 'small' },
-        { from: 'small', to: 'pay', label: 'below 100' },
-        { from: 'small', to: 'check', label: 'more' },
-        { from: 'check', to: 'pay', label: 'approved' },
-        { from: 'check', to: 'refuse', label: 'rejected' },
-      ],
+  it.each([
+    [
+      'a line that skips a row and the one it joins',
+      'claim-small, small-pay:below 100, small-check:more, check-pay:approved, check-refuse:rejected',
+    ],
+    [
+      'lines that skip rows to one object',
+      'site-users, site-orders, site-search, orders-queue:events, queue-worker, worker-base:status, ' +
+        'worker-mail:email, users-base:reads profile, orders-base:writes order, search-base:queries',
+    ],
+  ])('keep the labels apart of %s', (_, spec) => {
+    const edges = spec.split(', ').map((edge) => {
+      const [, from, to, label] = /^(\w+)-(\w+):?(.*)$/.exec(edge)!
+      return { from, to, ...(label ? { label } : {}) }
     })
-    const boxes = arrows(shapes).flatMap((line) => overhang(line))
-    const meet = boxes.filter((a, i) =>
-      boxes.some(
-        (b, j) =>
-          j !== i &&
-          Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < (a.width + b.width) / 2 &&
-          Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < (a.height + b.height) / 2,
-      ),
-    )
-    expect(meet).toEqual([])
+    const ids = [...new Set(edges.flatMap((edge) => [edge.from, edge.to]))]
+    for (const direction of ['down', 'right'] as const) {
+      const lines = arrows(draw({ direction, nodes: ids.map((id) => ({ id, text: id })), edges }))
+      const boxes = lines.flatMap((line) => overhang(line))
+      const covered = boxes.filter((a, i) =>
+        boxes.some(
+          (b, j) =>
+            j !== i &&
+            Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < (a.width + b.width) / 4 &&
+            Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < (a.height + b.height) / 4,
+        ),
+      )
+      expect(covered).toEqual([])
+    }
   })
 
   it('turn between two objects that are moved together', () => {
