@@ -494,6 +494,19 @@ export const textColumnEmu = (sect: SectionSettings | null | undefined): number 
     ? (sect.pageWidth - sect.marginLeft - sect.marginRight) * EMU_PER_TWIP
     : undefined
 
+/**
+ * The box is drawn as wide as its longest line (the stylesheet does it, no width is kept).
+ * One that was turned, given a height or put in front of the text has its saved width.
+ */
+export const boxFitsText = (box: TextboxDisplay): boolean =>
+  !!box.fitsText &&
+  !box.rotDeg &&
+  !box.vert &&
+  box.heightPx === undefined &&
+  !box.noWrap &&
+  !box.grouped &&
+  !(box.floating && box.wrapSides)
+
 /** what, besides the box's own offsets, decides how text makes room for it */
 export interface BoxWrap {
   /** wrapTopAndBottom; else square, tight or through */
@@ -533,7 +546,10 @@ export interface BoxWrap {
  */
 export function placeWrappedBox(box: TextboxDisplay, wrap: BoxWrap): void {
   const { topBottom, columnEmu, xEmu, widthEmu = 0, heightPx, besideXEmu } = wrap
+  // the saved width of a box that fits its text says nothing about the room beside it
+  const fits = boxFitsText(box)
   const spans =
+    !fits &&
     !topBottom &&
     columnEmu !== undefined &&
     widthEmu > 0 &&
@@ -555,7 +571,8 @@ export function placeWrappedBox(box: TextboxDisplay, wrap: BoxWrap): void {
   box.wrapSides = true
   const distL = wrap.distLEmu ?? DEFAULT_WRAP_DIST_EMU
   const distR = wrap.distREmu ?? DEFAULT_WRAP_DIST_EMU
-  if (box.floating) {
+  // the side of a box that fits its text is settled by its drawn width
+  if (box.floating || fits) {
     const d = (emu: number) => Math.round((emu / EMU_PER_PX) * 10) / 10
     box.wrapDistPx = {
       l: d(distL),
@@ -563,14 +580,14 @@ export function placeWrappedBox(box: TextboxDisplay, wrap: BoxWrap): void {
       t: d(wrap.distTEmu ?? 0),
       b: d(wrap.distBEmu ?? 0),
     }
-    return
   }
+  if (box.floating) return
   if (besideXEmu === undefined || columnEmu === undefined || widthEmu <= 0) return
   const rightEdge = columnEmu - besideXEmu - widthEmu
   const leftGap = besideXEmu - distL
   const rightGap = rightEdge - distR
-  const side = leftGap >= rightGap ? 'right' : 'left'
-  if (Math.max(leftGap, rightGap) < MIN_WRAP_SLIVER_EMU) return
+  const side = leftGap >= rightGap && !(fits && leftGap < MIN_WRAP_SLIVER_EMU) ? 'right' : 'left'
+  if (!fits && Math.max(leftGap, rightGap) < MIN_WRAP_SLIVER_EMU) return
   box.wrapSide = side
   box.wrapEdgePx = (side === 'right' ? rightEdge : besideXEmu) / EMU_PER_PX
   box.wrapGapPx = (side === 'right' ? distL : distR) / EMU_PER_PX

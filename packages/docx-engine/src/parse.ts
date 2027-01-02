@@ -204,6 +204,7 @@ import {
   LINE_PRSTS,
   LINE_PRSTS_RE,
   MIN_WRAP_SLIVER_EMU,
+  boxFitsText,
   placeWrappedBox,
   textColumnEmu,
   colorNodeHex,
@@ -3918,9 +3919,12 @@ function extractTextboxes(
       const colW = (s.pageWidth - s.marginLeft - s.marginRight) * EMU_PER_TWIP
       const bodyH = (s.pageHeight - s.marginTop - s.marginBottom) * EMU_PER_TWIP
       if (w !== undefined && w > 0 && h !== undefined && h > 0) {
+        // what a box that fits its text covers isn't known from its saved width
+        const fits = boxFitsText(box)
         const outsideBody =
-          y + h <= 0 || y >= bodyH || (s.columns <= 1 && (x + w <= 0 || x >= colW))
+          y + h <= 0 || y >= bodyH || (s.columns <= 1 && ((!fits && x + w <= 0) || x >= colW))
         const spans =
+          !fits &&
           s.columns <= 1 &&
           !grouped &&
           x < MIN_WRAP_SLIVER_EMU &&
@@ -4161,6 +4165,31 @@ function extractTextboxes(
       } else if (!nested) {
         box.drawingIndex = fragIndex
         if (meta.anchored && fragRelSize) box.sizeRel = fragRelSize
+        const body = findChild(shape, 'wps:bodyPr')
+        if (
+          attrsOf(body ?? {})['wrap'] === 'none' &&
+          findChild(body!, 'a:spAutoFit') &&
+          // a plain box alone in a paragraph of the body, placed from its left edge
+          opts?.section &&
+          frags.length === 1 &&
+          loneShape &&
+          !fragRelSize &&
+          !meta.alignH &&
+          box.txbxIndex !== undefined &&
+          !box.readOnly &&
+          !box.prst &&
+          !box.pathData &&
+          !/<w:ptab\b/.test(frag) &&
+          // its tab stops count only where a tab goes to them: pasted code lists them unused
+          !box.paras.some(
+            (para) =>
+              para.runs.some((run) => run.text.includes('\t')) &&
+              (para.tabStops?.length ||
+                (para.styleId ? ctx.styles.get(para.styleId) : ctx.defaultParaStyle)?.display
+                  ?.tabStops?.length),
+          )
+        )
+          box.fitsText = true
       }
       applyAnchor(box, meta, pagePos, ctm !== null)
       out.push(box)

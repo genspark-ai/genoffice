@@ -2764,6 +2764,11 @@ export interface TextboxDisplay {
   /** box width from wp:extent in CSS px (render fidelity) */
   widthPx?: number
   /**
+   * "Wrap text in shape" is off and "Resize shape to fit text" on: Word draws the box as
+   * wide as its longest line, whatever width is saved (see boxFitsText)
+   */
+  fitsText?: boolean
+  /**
    * fixed box height in CSS px. Only set when the shape's autofit is off,
    * i.e. Word renders the box at this exact height and clips overflow.
    */

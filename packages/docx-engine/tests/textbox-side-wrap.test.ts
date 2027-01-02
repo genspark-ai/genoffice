@@ -53,6 +53,31 @@ describe('in-column wrapSquare textbox: side wrap', () => {
     expect(box.wrapSide).toBeUndefined()
     expect(box.floating).toBe(true)
   })
+
+  // Word goes by the text then, so the room beside it isn't known from the file (#3547)
+  it('floats a column-spanning box on the left when it fits its text', async () => {
+    const fits = (o: { x: number; cx: number }) =>
+      callout(o).replace('wrap="square" anchor="t"><a:noAutofit/>', 'wrap="none"><a:spAutoFit/>')
+    for (const at of [
+      { x: 0, cx: 5600000 },
+      { x: 200000, cx: 6000000 },
+    ]) {
+      const doc = await parseDocx(await buildDocx({ bodyXml: fits(at) }))
+      const [box] = doc.blocks[0].textboxes!
+      expect(box).toMatchObject({ fitsText: true, wrapSide: 'left' })
+      expect(box.wrapEdgePx).toBeCloseTo(at.x / 9525, 1)
+      expect(box.floating).toBeUndefined()
+      // placed down the page it is one too: wide or clear of the text, by its saved width only
+      for (const x of [at.x, -at.cx]) {
+        const xml = fits({ ...at, x }).replace(
+          'V relativeFrom="paragraph"><wp:posOffset>-',
+          'V relativeFrom="margin"><wp:posOffset>',
+        )
+        const down = await parseDocx(await buildDocx({ bodyXml: xml }))
+        expect(down.blocks[0].textboxes![0].floating).toBeUndefined()
+      }
+    }
+  })
 })
 
 describe('anchor line of an empty paragraph holding side-wrapped boxes', () => {

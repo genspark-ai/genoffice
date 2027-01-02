@@ -228,6 +228,8 @@ interface StyleOpts {
   parent: CSSStyleDeclaration | null
   tag: string
   authoredWidth: boolean
+  /** sized by its text, in the page as on the canvas: another font may be wider */
+  fits?: boolean
   authoredHeight: boolean
   skipBorders: boolean
   positioned: boolean
@@ -306,7 +308,8 @@ function styleDecls(cs: CSSStyleDeclaration, o: StyleOpts): string[] {
     if (cs.filter && cs.filter !== 'none') out.push(`filter:${cs.filter}`)
   }
   if (o.tag !== 'img') {
-    if ((sized || o.authoredWidth) && cs.width && cs.width !== 'auto') out.push(`width:${cs.width}`)
+    if ((sized || o.authoredWidth) && cs.width && cs.width !== 'auto')
+      out.push(`width:${o.fits ? 'max-content' : cs.width}`)
     if ((o.tag === 'svg' || o.authoredHeight) && cs.height && cs.height !== 'auto') {
       out.push(`height:${cs.height}`)
     }
@@ -342,6 +345,7 @@ export interface HtmlExportOptions {
   columns?: { count: number; gapPx: number } | null
 }
 
+const HAND_BREAK = 'br:not(.ProseMirror-trailingBreak)'
 const SCREEN_ONLY_CLASSES = ['page-dark', 'show-marks', 'workspace-dark']
 
 /** what the canvas adds to a block to paint it into its column (editor/column-layout.ts) */
@@ -479,10 +483,13 @@ function serializeNode(
   }
   const tag = emitTag(el, cs)
   const positioned = cs.position === 'absolute' || cs.position === 'fixed'
+  const fitted = el.classList.contains('doc-textbox-fits')
   const decls = styleDecls(cs, {
     parent: parentCs,
     tag,
-    authoredWidth: !!el.style.width,
+    authoredWidth: !!el.style.width || fitted,
+    // a line broken by hand takes the whole column
+    fits: el.style.width === 'max-content' || (fitted && !el.querySelector(HAND_BREAK)),
     authoredHeight: !!el.style.height,
     skipBorders: el.classList.contains('has-ppr-change'),
     positioned,

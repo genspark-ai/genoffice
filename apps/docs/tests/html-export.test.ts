@@ -61,6 +61,19 @@ describe('buildStandaloneHtml', () => {
     root.remove()
   })
 
+  it('a text box that fits its text is as wide as that in the file too', () => {
+    const root = mount(
+      '<style>.doc-textbox-fits{width:max-content;max-width:100%}' +
+        '.doc-textbox-fits:has(br){width:620px}</style>' +
+        '<div class="doc-textbox doc-textbox-fits">one line</div>' +
+        '<div class="doc-textbox doc-textbox-fits">broken<br>by hand</div>',
+    )
+    const out = buildStandaloneHtml(root, { title: 'T' })
+    expect(out).toMatch(/width:max-content;max-width:100%[^>]*>one line/)
+    expect(out).toMatch(/width:620px[^>]*>broken/)
+    root.remove()
+  })
+
   it('sections of different page sizes without columns keep their blocks as they are', () => {
     const root = document.createElement('div')
     // such a block carries its section's width in the variable a column's width uses

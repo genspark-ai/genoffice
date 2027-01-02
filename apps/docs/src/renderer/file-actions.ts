@@ -127,6 +127,7 @@ import {
   allocateAnchorEpoch,
   anchorEpochOf,
   blocksToPmDoc,
+  keepChosenWidths,
   keepGroupMembersApart,
   pmDocOptions,
   pmDocToSavePlan,
@@ -2066,13 +2067,12 @@ async function saveOnce(
     const prevVisibleCount = doc.parsed.blocks.reduce((n, b) => n + (b.hidden ? 0 : 1), 0)
     const nextVisibleCount = reparsed.blocks.reduce((n, b) => n + (b.hidden ? 0 : 1), 0)
     const blocksShrank = nextVisibleCount < prevVisibleCount
-    const rebasedRaw = keepGroupMembersApart(
-      editor.getJSON() as PmNode,
-      blocksToPmDoc(reparsed.blocks, readSections(reparsed), {
-        ...pmDocOptions(reparsed),
-        anchorEpoch: previousEpoch,
-      }),
-    )
+    const shown = editor.getJSON() as PmNode
+    const read = blocksToPmDoc(reparsed.blocks, readSections(reparsed), {
+      ...pmDocOptions(reparsed),
+      anchorEpoch: previousEpoch,
+    })
+    const rebasedRaw = keepChosenWidths(shown, keepGroupMembersApart(shown, read))
     let unchanged = false
     let rebasedNode: ProseMirrorNode | null = null
     try {

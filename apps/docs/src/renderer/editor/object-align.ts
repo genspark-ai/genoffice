@@ -4,6 +4,7 @@ import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/st
 import type { EditorView } from '@tiptap/pm/view'
 import { imageDropPages } from './extensions'
 import type { TextboxDisplay } from '@genoffice/docx-engine'
+import { atDrawnPlace, drawnWidthPx } from './moved-box'
 import { SHAPE_INLINE_WRAP, shapeWrapOf } from './floating-z-order'
 import {
   drawingElement,
@@ -240,7 +241,8 @@ function shiftObjects(
       : target.left + target.width / 2 > area.left + area.width / 2
         ? 'right'
         : 'left'
-    tr.setNodeMarkup(pos, undefined, movedAttrs(node, dx, dy, side))
+    const from = dx ? atDrawnPlace(node, view.nodeDOM(pos)) : node
+    tr.setNodeMarkup(pos, undefined, movedAttrs(from, dx, dy, side))
   }
   if (!tr.docChanged) return follows
   view.dispatch(keepObjectSelection(tr, state))
@@ -343,7 +345,7 @@ function writePaperOffsets(
     const body = pageFrame(view, box, true, zoom)
     if (!paper || !body) continue
     // from the middle: a turned shape's corner is not the corner of what shows
-    const width = shown.widthPx ?? box.width / zoom
+    const width = drawnWidthPx(shown, view.nodeDOM(pos)) ?? box.width / zoom
     const height = shown.heightPx ?? box.height / zoom
     const x = (box.left + box.width / 2 - (h === 'margin' ? body : paper).left) / zoom - width / 2
     const y = (box.top + box.height / 2 - (v === 'margin' ? body : paper).top) / zoom - height / 2

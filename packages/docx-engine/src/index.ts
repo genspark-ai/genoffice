@@ -444,7 +444,12 @@ export {
   resolveThemeColor,
   type ThemeFormat,
 } from './theme'
-export { glowPresetColor, placeWrappedBox, textColumnEmu } from './parse-drawing-geometry'
+export {
+  boxFitsText,
+  glowPresetColor,
+  placeWrappedBox,
+  textColumnEmu,
+} from './parse-drawing-geometry'
 export { OFFICE_THEMES, OFFICE_THEME_COLORS, OFFICE_THEME_FONTS } from './office-themes-data'
 export {
   buildThmx,

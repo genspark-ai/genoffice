@@ -677,6 +677,8 @@ class TabLayoutView {
   private retries = 0
   private resizeObserver?: ResizeObserver
   private lastDomWidth = -1
+  /** a box that fits its text has reached the column: its lines wrap from here on */
+  private wasFull = true
   /** tab paragraph heights before the last decoration dispatch */
   private heightsBefore = new Map<number, number>()
   /** only what an edit inside one paragraph touched is measured, until a layout input changes */
@@ -718,6 +720,13 @@ class TabLayoutView {
         const w = this.view.dom.offsetWidth
         if (w === this.lastDomWidth) return
         this.lastDomWidth = w
+        const box = this.view.dom.closest<HTMLElement>('.doc-textbox-fits')
+        const full =
+          !box || box.offsetWidth >= (box.closest('.doc-protected')?.clientWidth ?? 0) - 1
+        // no line of it wraps before that, so its tabs stand where they did
+        const still = !full && !this.wasFull
+        this.wasFull = full
+        if (still) return
         this.invalidate()
         this.measure()
       })
@@ -1016,7 +1025,9 @@ class TabLayoutView {
     const paddingEnd = parseFloat(rtl ? cs.paddingLeft : cs.paddingRight) || 0
     const originX = rtl ? rect.right + marginStart * zoom : rect.left - marginStart * zoom
     // paragraph end content edge in tab-origin space
-    const paraW = marginStart + el.clientWidth - paddingEnd
+    // (a box that fits its text grows with its tabs: no edge to hold them back)
+    const room = el.closest('.doc-textbox-fits') ? 9999 : 0
+    const paraW = marginStart + el.clientWidth - paddingEnd + room
     // CSS tab-size origin: the paragraph content edge, offset from the column
     // edge by the full indent. Known limit: a hanging list marker that escapes
     // its hang box (--li-tab) shifts Chromium's real anchor by amounts that
@@ -1458,6 +1469,35 @@ export const TrailingSpaceFillExtension = Extension.create({
         }),
       ),
     ]
+  },
+})
+
+/**
+ * Marks the spaces that end a line, for a text box that fits its text: they take no width
+ * there, except in front of the caret, which would leave the box with them.
+ */
+export const LineEndSpaceExtension = Extension.create({
+  name: 'lineEndSpace',
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DecorationSet>('lineEndSpace')
+    const spec = textDecorationState(key, (node, pos, decos, parent, index) => {
+      const spaces = / +$/.exec(node.text ?? '')?.[0].length
+      if (!spaces || !parent || !endsItsLine(parent, index)) return
+      const end = pos + node.nodeSize
+      // inline-rules: allow — no glyph changes, the stylesheet takes the width away
+      decos.push(Decoration.inline(end - spaces, end, { class: 'doc-line-end-space' }))
+    })
+    const decorations = (state: EditorState) => {
+      const set = key.getState(state)!
+      const { $head, head } = state.selection
+      const before = / +$/.exec($head.parent.textBetween(0, $head.parentOffset, '', '-'))?.[0]
+        .length
+      const own = before ? set.find(head - before, head) : []
+      // inline-rules: allow — no glyph changes, the stylesheet gives these their width back
+      const shown = own.map((d) => Decoration.inline(d.from, d.to, { class: 'doc-caret-space' }))
+      return shown.length ? set.add(state.doc, shown) : set
+    }
+    return [new Plugin({ ...spec, props: { decorations } })]
   },
 })
 

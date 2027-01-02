@@ -6,6 +6,7 @@
  */
 import type { Node as PmNode } from '@tiptap/pm/model'
 import {
+  boxFitsText,
   placeWrappedBox,
   sideAtOffset,
   textColumnEmu,
@@ -13,6 +14,7 @@ import {
   type TextboxDisplay,
 } from '@genoffice/docx-engine'
 import { withWrapFields } from './floating-z-order'
+import { wrapperColumnBox } from './obstacle-plan'
 
 const EMU_PER_PX = 9525
 
@@ -28,6 +30,37 @@ export const setBoxSectionLookup = (next: SectionLookup | null): void => {
 export function boxSectionAt(doc: PmNode, pos: number): ReturnType<SectionLookup> {
   const $pos = doc.resolve(pos)
   return $pos.depth === 0 ? lookup($pos.index()) : null
+}
+
+/** How wide a box is drawn (px): one that fits its text by the stylesheet, whatever width is saved. */
+export function drawnWidthPx(box: TextboxDisplay, dom: Node | null): number | undefined {
+  const el = boxFitsText(box) && dom instanceof HTMLElement && dom.querySelector('.doc-textbox')
+  return (el && parseFloat(getComputedStyle(el).width)) || box.widthPx
+}
+
+/** Where a box that fits its text is drawn (px from the column): it is held on the paper. */
+export function drawnLeftPx(
+  box: TextboxDisplay,
+  dom: HTMLElement,
+  widthPx = drawnWidthPx(box, dom) ?? 0,
+  columnPx = dom.offsetWidth,
+): number {
+  const { marginLeft, marginRight } = wrapperColumnBox(dom, columnPx)
+  const x = (box.offsetXEmu ?? 0) / EMU_PER_PX
+  return Math.max(-marginLeft, Math.min(x, columnPx + marginRight - widthPx))
+}
+
+/** The node as a move across the page finds it: a box that fits its text starts from where it is drawn. */
+export function atDrawnPlace(node: PmNode, dom: Node | null): PmNode {
+  const boxes = node.attrs.textboxes as TextboxDisplay[] | null
+  const box = boxes?.length === 1 && boxFitsText(boxes[0]) ? boxes[0] : null
+  if (!box || !(dom instanceof HTMLElement)) return node
+  const by = Math.round(drawnLeftPx(box, dom) * EMU_PER_PX) - (box.offsetXEmu ?? 0)
+  return node.type.create({
+    ...node.attrs,
+    imageOffsetXEmu: Number(node.attrs.imageOffsetXEmu ?? box.offsetXEmu ?? 0) + by,
+    textboxes: [{ ...box, offsetXEmu: (box.offsetXEmu ?? 0) + by }],
+  })
 }
 
 /** the one box of a paragraph that text flows around, or that stands in the text's own line */
@@ -55,6 +88,8 @@ function shownBoxPlace(
   const y = (box.offsetYEmu ?? 0) / EMU_PER_PX
   const edge = box.wrapEdgePx ?? 0
   // a float cannot rise above its paragraph
+  if (boxFitsText(box) && (box.wrapSide || (box.floating && !box.pageRelX && !box.pageRelV)))
+    return { x: drawnLeftPx(box, dom), y: box.wrapSide ? Math.max(0, y) : y }
   if (box.wrapSide === 'left') return { x: edge, y: Math.max(0, y) }
   if (box.wrapSide === 'right' && column !== undefined)
     return { x: column / EMU_PER_PX - (box.widthPx ?? 0) - edge, y: Math.max(0, y) }
@@ -122,6 +157,7 @@ export function movedBoxAttrs(
   const xEmu = Math.round(x * EMU_PER_PX)
   const yEmu = Math.round(y * EMU_PER_PX)
   const kind = /^(?:topBottom|tight|through)/.exec(String(attrs.imageWrap ?? ''))?.[0] ?? 'square'
+  // the saved width: what reading the file goes by, drawn or not
   const widthPx = was.widthPx ?? Number(attrs.imageWidthPx ?? 0)
   const heightPx = was.heightPx ?? (attrs.imageHeightPx as number | null) ?? undefined
   const dist = (side: string) =>

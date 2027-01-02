@@ -88,6 +88,7 @@ import {
 } from './text-effects'
 import { t } from '../i18n/locale'
 import {
+  boxFitsText,
   effectiveCellBorders,
   effectiveCellFill,
   lumHex,
@@ -2426,15 +2427,20 @@ export function textboxFloatPlacement(box: TextboxDisplay, opts?: { inCell?: boo
   const geom = resolveAnchor(textboxAnchor(box), {}, TEXTBOX_CTX)
   // a vertical line's band straddles the stroke
   const rawLeftPx = ((geom.x ?? 0) - (box.lineVert ? (box.widthPx ?? 0) / 2 : 0)).toFixed(1)
+  const fits = boxFitsText(box)
+  const width = fits ? 'var(--doc-fit-w,0px)' : `${box.widthPx}px`
   const leftCss =
-    box.widthPx && !box.pagePinned && !box.pageRelX && !opts?.inCell
+    fits || (box.widthPx && !box.pagePinned && !box.pageRelX && !opts?.inCell)
       ? `clamp(calc(0px - var(--doc-margin-left,0px)), ${rawLeftPx}px, ` +
-        `calc(var(--doc-content-w,100%) - ${box.widthPx}px + var(--doc-margin-right,0px)))`
+        `calc(var(--doc-content-w,100%) - ${width} + var(--doc-margin-right,0px)))`
       : `${rawLeftPx}px`
   // and a level line's band, its y
   const topPx = (geom.y ?? 0) - (box.lineFlat ? (box.heightPx ?? 0) / 2 : 0)
-  return `position:absolute;left:${leftCss};top:${topPx.toFixed(1)}px`
+  return `position:absolute;left:${leftCss};top:${topPx.toFixed(1)}px${fits ? `;${FITTED_WIDTH_CSS}` : ''}`
 }
+
+/** what holds a box that fits its text: as wide as that, at most the column */
+export const FITTED_WIDTH_CSS = 'width:max-content;max-width:100%'
 
 /** two opposite insets, scaled down together when they exceed the box's extent */
 export function fitInsets(start: number, end: number, extent?: number): [number, number] {
@@ -2597,7 +2603,7 @@ export function textboxBoxStyle(
     // w:color still override it through the run spans (+ dark-page twin)
     box.textColor ? `color:#${box.textColor};${dkColor(box.textColor)}` : '',
     floatPos,
-    box.widthPx ? `width:${box.widthPx}px` : '',
+    box.widthPx && !boxFitsText(box) ? `width:${box.widthPx}px` : '',
     // Word clips fixed-height (noAutofit) boxes instead of growing them
     box.heightPx ? `height:${box.heightPx}px` : '',
     `padding:${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px`,
@@ -2926,6 +2932,11 @@ export function renderTextboxSpec(
   }
   if (box.vert) boxAttrs.class += ` doc-textbox-vert doc-textbox-${box.vert.toLowerCase()}`
   if (style) boxAttrs.style = style
+  if (boxFitsText(box)) {
+    boxAttrs.class += ' doc-textbox-fits'
+    // for a copy in another program: on the page the live box has its own style
+    boxAttrs.style += `;${FITTED_WIDTH_CSS}`
+  }
   // page-absolute V rendered from the anchor: syncFloatShifts re-pins it
   if (box.floating && box.pageRelV) {
     boxAttrs['data-page-rel-v'] = '1'
