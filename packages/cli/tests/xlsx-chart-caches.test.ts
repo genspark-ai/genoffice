@@ -117,6 +117,13 @@ describe('refreshChartCaches', () => {
     expect(points(all)).toEqual(['0=7', '2=#N/A', '3=9'])
   })
 
+  it('writes no error but #N/A among the numbers, which Excel does not open', async () => {
+    const rows = ['#DIV/0!', '#VALUE!', '#N/A', 9].map((value) => [cell(value)])
+    const broken = { ...grid, rows, hiddenRows: new Set<number>() }
+    const shown = await refreshChartCaches(chart(1), touched(1), async () => broken)
+    expect(points(shown)).toEqual(['0=0', '1=0', '2=#N/A', '3=9'])
+  })
+
   it('turns number labels into text labels once one of them is text', async () => {
     const labels =
       `<c:ser><c:cat><c:numRef><c:f>S!$A$1:$A$2</c:f><c:numCache><c:formatCode>0</c:formatCode>` +

@@ -179,9 +179,12 @@ function visible(grid: ChartGrid, range: RangeBounds): (ChartCell | undefined)[]
     .map((row) => row.filter((_, index) => !grid.hiddenColumns.has(range.startColumn + index)))
 }
 
-/** What a chart plots for a cell: text, the empty text of a formula too, counts as 0. */
+/**
+ * What a chart plots for a cell: text, the empty text of a formula too, counts as 0. So does an
+ * error, as in Excel, which does not open a file with any other than #N/A among the numbers.
+ */
 function plotted(value: ChartCell['value']): string {
-  if (typeof value === 'string') return ERRORS.has(value) ? value : '0'
+  if (typeof value === 'string') return value === '#N/A' ? value : '0'
   return String(Number(value))
 }
 
