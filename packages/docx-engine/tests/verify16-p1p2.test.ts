@@ -8,13 +8,7 @@
 
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import {
-  buildChartWorkbookXlsxBase64,
-  patchChartWorkbookXlsxBase64,
-  parseDocx,
-  saveDocx,
-  stripPPrChange,
-} from '../src/index'
+import { buildChartWorkbookXlsxBase64, parseDocx, saveDocx, stripPPrChange } from '../src/index'
 import type { GeneratedBlock } from '../src/types'
 import { buildDocx } from './helpers/build-docx'
 
@@ -97,18 +91,6 @@ describe('T1: chart embedded workbook', () => {
     const sheet = await wbZip.file('xl/worksheets/sheet1.xml')!.async('string')
     expect(sheet).toContain('<sheetData')
     expect(sheet).toContain('>10<')
-  })
-
-  it('patchChartWorkbookXlsxBase64 updates the values', async () => {
-    const b64 = await buildChartWorkbookXlsxBase64(CHART_CATEGORIES, CHART_SERIES)
-    const newSeries = [{ name: 'S1', values: [99, 88, 77] as (number | null)[] }]
-    const patched = await patchChartWorkbookXlsxBase64(b64, CHART_CATEGORIES, newSeries)
-    expect(patched).not.toBeNull()
-    const zip = await JSZip.loadAsync(Buffer.from(patched!, 'base64'))
-    const sheet = await zip.file('xl/worksheets/sheet1.xml')!.async('string')
-    expect(sheet).toContain('>99<')
-    expect(sheet).toContain('>88<')
-    expect(sheet).not.toContain('>10<') // old value gone
   })
 })
 

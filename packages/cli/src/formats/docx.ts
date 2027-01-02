@@ -2,6 +2,7 @@ import { clipText } from '../preview'
 import type { Editor } from '@tiptap/core'
 import JSZip from 'jszip'
 import {
+  chartPartEdits,
   applyTrackedChangesXml,
   BLANK_BULLET_NUM_ID,
   BLANK_ORDERED_NUM_ID,
@@ -9,16 +10,11 @@ import {
   cleanMoveRangeMarkers,
   compareDocuments,
   countTrackedChangesXml,
-  findChartWorkbookPath,
   nextNoteId,
-  parseChartPartXml,
   parseDocx,
   parsePropertyChanges,
-  patchChartPartXml,
-  patchChartWorkbookXlsxBase64,
   pendingHeadingLevel,
   planRemoveParts,
-  readDocxPartBase64,
   readSections,
   removePartsRefusalMessage,
   removePartsRefusalMessageFor,
@@ -311,7 +307,12 @@ export async function saveDocument(doc: OpenDocument): Promise<Uint8Array> {
     properties: side.properties,
     removeParts: side.removeParts,
     contentControls: side.contentControls,
-    ...(await chartPartPatches(doc, plan.chartPatches)),
+    // edit_chart changes live in the chart's own part and its embedded workbook, not in the body XML
+    ...(await chartPartEdits(
+      doc.parsed.internal.originalBytes,
+      doc.parsed.extras.chartParts,
+      plan.chartPatches,
+    )),
   }
   for (const path of side.revisionPartsDirty) {
     options.partXml = { ...options.partXml, [path]: side.revisionParts!.get(path)! }
@@ -521,40 +522,6 @@ async function applyRevisionOp(
     )
   return {
     output: `${verb} ${parts.join(' and ')}. ${still.length ? `${still.join(' ')}.` : 'No tracked changes remain.'}`,
-  }
-}
-
-/** edit_chart changes live in the chart's own part and its embedded workbook, not in the body XML */
-async function chartPartPatches(
-  doc: OpenDocument,
-  patches: ReturnType<Modules['convert']['pmDocToSavePlan']>['chartPatches'],
-): Promise<Pick<SaveOptions, 'partXml' | 'partBinary'>> {
-  const partXml: Record<string, string> = {}
-  const partBinary: Record<string, string> = {}
-  const original = doc.parsed.internal.originalBytes
-  for (const { partPath, patch } of patches) {
-    const part = doc.parsed.extras.chartParts[partPath]
-    if (!part) continue
-    const patched = patchChartPartXml(part, patch)
-    partXml[partPath] = patched
-    const wbPath = await findChartWorkbookPath(original, partPath)
-    const wb = wbPath ? await readDocxPartBase64(original, wbPath) : null
-    const display = wb ? parseChartPartXml(patched, partPath) : null
-    if (wbPath && wb && display) {
-      const updated = await patchChartWorkbookXlsxBase64(
-        wb,
-        display.categories,
-        display.series.map((s, i) => ({
-          name: s.name ?? `Series${i + 1}`,
-          values: s.values as (number | null)[],
-        })),
-      )
-      if (updated) partBinary[wbPath] = updated
-    }
-  }
-  return {
-    ...(Object.keys(partXml).length ? { partXml } : {}),
-    ...(Object.keys(partBinary).length ? { partBinary } : {}),
   }
 }
 

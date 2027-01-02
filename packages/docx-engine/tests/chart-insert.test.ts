@@ -7,7 +7,6 @@ import {
   parseDocx,
   findChartWorkbookPath,
   patchChartPartXml,
-  patchChartWorkbookXlsxBase64,
   saveDocx,
 } from '../src/index'
 import { buildDocx } from './helpers/build-docx'
@@ -183,26 +182,6 @@ describe('chart embedded workbook', () => {
     // Content types must register the workbook
     const ct = await zip.file('[Content_Types].xml')!.async('string')
     expect(ct).toContain('spreadsheetml.sheet')
-  })
-
-  it('patchChartWorkbookXlsxBase64 updates cell values', async () => {
-    const original = await buildChartWorkbookXlsxBase64(
-      ['Q1', 'Q2'],
-      [{ name: '华东', values: [100, 200] }],
-    )
-    const patched = await patchChartWorkbookXlsxBase64(
-      original,
-      ['A', 'B'],
-      [{ name: '华东', values: [999, 888] }],
-    )
-    expect(patched).toBeTruthy()
-    const binaryStr = atob(patched!)
-    const bytes = new Uint8Array(binaryStr.length)
-    for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i)
-    const xlsx = await JSZip.loadAsync(bytes)
-    const sheet = await xlsx.file('xl/worksheets/sheet1.xml')!.async('string')
-    expect(sheet).toContain('999')
-    expect(sheet).toContain('888')
   })
 })
 

@@ -21,6 +21,7 @@ import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { suggestFileName } from '@genoffice/ui'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
 import {
+  chartPartEdits,
   applyPageNumType,
   applySectionSettings,
   applyTitlePg,
@@ -30,15 +31,7 @@ import {
   buildBlankDocx,
   docxAsTemplate,
   paperSizeForLocale,
-  findChartWorkbookPath,
-  parseChartPartXml,
   parseDocx,
-  patchChartPartXml,
-  rebuildChartPart,
-  scatterXValues,
-  buildChartWorkbookXlsxBase64,
-  patchChartWorkbookXlsxBase64,
-  readDocxPartBase64,
   readPageColor,
   readSections,
   readSectionSettings,
@@ -1335,49 +1328,11 @@ async function buildDoc(
     anchorEpochOf(doc.parsed.blocks),
   )
   // chart data edits patch the chart's own zip part, not the body XML
-  const partXml: Record<string, string> = {}
-  const partBinary: Record<string, string> = {}
-  for (const { partPath, patch, rebuild } of plan.chartPatches) {
-    const originalPart = doc.parsed.extras.chartParts[partPath]
-    if (originalPart && rebuild) {
-      const read = parseChartPartXml(originalPart, partPath)
-      const built = read && rebuildChartPart(originalPart, read, rebuild)
-      if (!built) throw new Error(`chart part ${partPath} cannot be rebuilt`)
-      partXml[partPath] = built.xml
-      const wbPath = await findChartWorkbookPath(doc.parsed.internal.originalBytes, partPath)
-      if (wbPath) {
-        const { kind, categories, series } = built.chart
-        partBinary[wbPath] = await buildChartWorkbookXlsxBase64(
-          categories,
-          series,
-          kind === 'scatter' ? scatterXValues(categories) : undefined,
-        )
-      }
-    } else if (originalPart) {
-      const patchedXml = patchChartPartXml(originalPart, patch)
-      partXml[partPath] = patchedXml
-      // Also update the embedded workbook so Word's "Edit Data" shows correct data
-      const wbPath = await findChartWorkbookPath(doc.parsed.internal.originalBytes, partPath)
-      if (wbPath) {
-        const existingBase64 = await readDocxPartBase64(doc.parsed.internal.originalBytes, wbPath)
-        if (existingBase64) {
-          const display = parseChartPartXml(patchedXml, partPath)
-          if (display) {
-            const namedSeries = display.series.map((s, i) => ({
-              name: s.name ?? `Series${i + 1}`,
-              values: s.values as (number | null)[],
-            }))
-            const updated = await patchChartWorkbookXlsxBase64(
-              existingBase64,
-              display.categories,
-              namedSeries,
-            )
-            if (updated) partBinary[wbPath] = updated
-          }
-        }
-      }
-    }
-  }
+  const { partXml, partBinary } = await chartPartEdits(
+    doc.parsed.internal.originalBytes,
+    doc.parsed.extras.chartParts,
+    plan.chartPatches,
+  )
   // Ink must be passed whenever any annotation exists (not only when
   // dirty): a regenerated anchor paragraph loses its ink run, and the
   // engine re-injects the full layer from this list.

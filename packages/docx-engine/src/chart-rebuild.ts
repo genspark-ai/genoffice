@@ -1,5 +1,14 @@
-import { buildChartPartXml } from './chart'
+import {
+  buildChartPartXml,
+  buildChartWorkbookXlsxBase64,
+  parseChartPartXml,
+  patchChartPartXml,
+  scatterXValues,
+  type ChartPatch,
+} from './chart'
+import { patchChartWorkbook } from './chart-sheet'
 import { buildChartexPartXml } from './chartex-build'
+import { findChartWorkbookPath, readDocxPartBase64, type SaveOptions } from './patch'
 import type { ChartDisplay, NewChart } from './types'
 
 /** the relationship a chart part of ours names its workbook by */
@@ -51,4 +60,47 @@ export function rebuildChartPart(
 ): { xml: string; chart: NewChart } | null {
   const chart = sourceOf(partXml, read) && specOf(next)
   return chart ? { xml: partXmlOf(chart), chart } : null
+}
+
+/**
+ * The package parts an edit of chart data changes: the chart part, and the workbook in it
+ * so that Word's "Edit Data" shows the same. `chartParts` holds the parts as they were
+ * read. With `rebuild` the part is one of ours and is written anew from that model.
+ */
+export async function chartPartEdits(
+  docxBytes: Uint8Array,
+  chartParts: Record<string, string>,
+  edits: Array<{ partPath: string; patch: ChartPatch; rebuild?: ChartDisplay }>,
+): Promise<Required<Pick<SaveOptions, 'partXml' | 'partBinary'>>> {
+  const partXml: Record<string, string> = {}
+  const partBinary: Record<string, string> = {}
+  for (const { partPath, patch, rebuild } of edits) {
+    const part = chartParts[partPath]
+    if (!part) continue
+    const workbookPath = await findChartWorkbookPath(docxBytes, partPath)
+    if (rebuild) {
+      const read = parseChartPartXml(part, partPath)
+      const built = read && rebuildChartPart(part, read, rebuild)
+      if (!built) throw new Error(`chart part ${partPath} cannot be rebuilt`)
+      partXml[partPath] = built.xml
+      const { kind, categories, series } = built.chart
+      if (workbookPath)
+        partBinary[workbookPath] = await buildChartWorkbookXlsxBase64(
+          categories,
+          series,
+          kind === 'scatter' ? scatterXValues(categories) : undefined,
+        )
+      continue
+    }
+    partXml[partPath] = patchChartPartXml(part, patch)
+    // two charts may share a workbook: the second edit goes on top of the first
+    const workbook =
+      workbookPath &&
+      (partBinary[workbookPath] ?? (await readDocxPartBase64(docxBytes, workbookPath)))
+    if (!workbook) continue
+    // a workbook that can't be read stays as it is
+    const updated = await patchChartWorkbook(workbook, part, patch).catch(() => null)
+    if (updated) partBinary[workbookPath] = updated
+  }
+  return { partXml, partBinary }
 }
