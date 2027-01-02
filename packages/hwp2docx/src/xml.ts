@@ -61,6 +61,7 @@ export function children(node: XNode): XNode[] {
 export function textOf(node: XNode): string | null {
   const cdata = node['#cdata']
   if (typeof cdata === 'string') return cdata
+  if (Array.isArray(cdata)) return (cdata as XNode[]).map((child) => textOf(child) ?? '').join('')
   const text = node['#text']
   return typeof text === 'string' ? text : null
 }

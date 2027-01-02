@@ -289,4 +289,16 @@ describe('what is not converted is named', () => {
     const same = await convert(p(header('BOTH', '공고') + header('BOTH', '공고') + t('본문')))
     expect(same.dropped).toEqual({})
   })
+
+  it('preserves text inside CDATA sections without counting inline-markers drops', async () => {
+    const { doc, lines, dropped, runs } = await convert(
+      p(t('before <![CDATA[<data>& value]]> after')) +
+        p(dutmal('<![CDATA[main]]>', '<![CDATA[sub]]>')),
+    )
+    expect(lines).toEqual(['before &lt;data&gt;&amp; value after', 'main'])
+    expect(runs.map((run) => run.text)).toContain('before <data>& value after')
+    expect(doc).toContain('<w:rt>')
+    expect(doc).toContain('>sub<')
+    expect(dropped).toEqual({})
+  })
 })
