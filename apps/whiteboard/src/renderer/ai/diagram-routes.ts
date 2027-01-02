@@ -88,6 +88,8 @@ export function routeLines(
       if (column) {
         columns.push({ x: column.x, from: first + 1, to: last - 1, edge })
         gaps[column.gap].push(index)
+        // a curve takes no `shift`, and the objects it passes may be moved: it goes round them
+        drawn[index].avoid = true
       } else beside.push(index)
     } else beside.push(index)
   })

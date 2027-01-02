@@ -120,6 +120,16 @@ describe('lines of a laid out diagram', () => {
     }
   })
 
+  it('go round the objects of a row they skip when they are curved', () => {
+    const pairs = ['start work', 'start note', 'work check', 'check done', 'work done']
+    const shapes = draw({
+      nodes: ['start', 'work', 'note', 'check', 'done'].map((id) => ({ id, text: id })),
+      edges: pairs.map((pair) => ({ from: pair.split(' ')[0], to: pair.split(' ')[1] })),
+    })
+    const curved = shapes.map((s) => (s.type === 'arrow' ? { ...s, route: 'curved' } : s))
+    expect(behind(followConnectors(curved as Shape[]))).toEqual([])
+  })
+
   it('turn between two objects that are moved together', () => {
     const fork = draw({
       nodes: loop.nodes,

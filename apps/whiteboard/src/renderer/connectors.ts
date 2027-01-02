@@ -753,12 +753,14 @@ export function withRunAt(
   // set across for an upright run and up or down for a level one: it is that run's alone
   const way = run.upright ? 'x' : 'y'
   const { shift: _, ...rest } = arrow
-  const halfway = elbowRun(rest, byId)
+  // measured on the line as it lies by itself: halfway, it may be led round an object
+  const { avoid: __, ...plain } = rest
+  const halfway = elbowRun(plain, byId)
   if (!halfway) return arrow
   const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, point[way] - halfway.a[way]))
   if (Math.abs(by) < slack) return rest
   // kept as far as it is drawn: the run stays between the faces of its objects
-  const drawn = elbowRun({ ...rest, shift: { [way]: by } }, byId)
+  const drawn = elbowRun({ ...plain, shift: { [way]: by } }, byId)
   return { ...rest, shift: { [way]: drawn ? drawn.a[way] - halfway.a[way] : by } }
 }
 
