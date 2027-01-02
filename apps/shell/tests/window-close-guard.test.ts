@@ -13,6 +13,7 @@ const requestDocsClose = vi.fn(() => Promise.resolve(true))
 const requestSheetsClose = vi.fn(() => Promise.resolve(true))
 const resetSheetsShuttingDown = vi.fn()
 const requestSlidesClose = vi.fn(() => Promise.resolve(true))
+const slidesCloseCancelled = vi.fn()
 const requestPdfClose = vi.fn(() => Promise.resolve(true))
 const requestMarkdownClose = vi.fn(() => Promise.resolve(true))
 const requestHtmlClose = vi.fn(() => Promise.resolve(true))
@@ -29,6 +30,7 @@ vi.mock('../../sheets/src/main/sheets-main', () => ({
 
 vi.mock('../../slides/src/main/slides-main', () => ({
   requestSlidesClose: (...args: unknown[]) => requestSlidesClose(...(args as [])),
+  slidesCloseCancelled: (id: number) => slidesCloseCancelled(id),
 }))
 
 vi.mock('../../pdf/src/main/pdf-main', () => ({
@@ -198,6 +200,21 @@ describe('dirty close', () => {
     // has to prompt again on the next close
     expect(resetSheetsShuttingDown).toHaveBeenCalled()
     expect(win.destroyed).toBe(false)
+  })
+
+  it('takes back the decks it let go when a later prompt is cancelled', async () => {
+    docsQueryDirty.mockResolvedValueOnce(true)
+    requestDocsClose.mockResolvedValueOnce(false)
+    const win = new FakeWindow()
+    const manager = fakeManager({
+      slides: [{ id: 's', webContents: { id: 4 } }],
+      docs: [{ id: 'd', webContents: { id: 5 } }],
+    })
+    install(win as never, manager as never, fakeQuit())
+    expect(win.requestClose()).toBe(true)
+    await flush()
+    expect(win.destroyed).toBe(false)
+    expect(slidesCloseCancelled.mock.calls).toEqual([[4]])
   })
 
   it('closes the window once every dirty family has confirmed', async () => {
