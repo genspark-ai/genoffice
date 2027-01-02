@@ -12,6 +12,7 @@ import type {
   WorkbookSnapshot,
   WorksheetState,
 } from '../domain/workbook.types'
+import { cellValuePicture, pictureCellValue } from '../domain/cell-picture'
 import type {
   WorkbookChartEdit,
   WorkbookRichRun,
@@ -3512,6 +3513,10 @@ function serializeStyledCell(
     // A cleared cell keeps its formatting only if it keeps a style index.
     return styleIndex === undefined ? '' : `<c r="${address}"${style}/>`
   }
+  const picture = cellValuePicture(cell.value)
+  if (picture !== undefined) {
+    return `<c r="${address}"${style} t="e" vm="${picture}"><v>#VALUE!</v></c>`
+  }
   if (typeof cell.value === 'string') {
     if (rich && rich.length > 0) {
       const runs = rich
@@ -3670,6 +3675,11 @@ function parseWorksheetCells(
       continue
     }
     const type = readXmlAttribute(attributes, 't')
+    const picture = type === 'e' && readXmlAttribute(attributes, 'vm')
+    if (picture && /^\d{1,9}$/.test(picture) && body.includes('>#VALUE!<')) {
+      cells[address] = { value: pictureCellValue(Number(picture)) }
+      continue
+    }
     if (type === 'inlineStr') {
       const text = [...body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)]
         .map((textMatch) => decodeCellText(textMatch[1] ?? ''))

@@ -49,6 +49,7 @@ import {
   shiftSpecForOp,
   type ShiftSpec,
 } from './formula-shift'
+import { visibleCellValue } from './cell-picture'
 import type {
   CellChange,
   CellFormatState,
@@ -179,7 +180,9 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
         // static values (the snapshot only knows written values, not what
         // formulas evaluate to — same values-only contract as the lazy path).
         const sourceRows = filteredCopySourceRows(operation, (row, column) =>
-          matchableCellText(sourceSheet.cells[formatAddress(row, column)]?.value ?? null),
+          matchableCellText(
+            visibleCellValue(sourceSheet.cells[formatAddress(row, column)]?.value ?? null),
+          ),
         )
         if (sourceRows === null) {
           throw new WorkbookConflictError(
@@ -279,7 +282,10 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
       const sheet = findSheet(working, operation.sheetId)
       const before = sheet.cells[operation.address] ?? { value: null }
       if (operation.op === 'set_cell' && operation.expectedValue !== undefined) {
-        if (before.value !== operation.expectedValue) {
+        if (
+          before.value !== operation.expectedValue &&
+          visibleCellValue(before.value) !== operation.expectedValue
+        ) {
           throw new WorkbookConflictError(
             `${sheet.name}!${operation.address} no longer has the expected value.`,
           )
@@ -825,7 +831,7 @@ function gridFromRange(sheet: WorksheetState, range: string): ChartGridValue[][]
   for (let row = bounds.startRow; row <= bounds.endRow; row += 1) {
     const line: ChartGridValue[] = []
     for (let column = bounds.startColumn; column <= bounds.endColumn; column += 1) {
-      line.push(sheet.cells[formatAddress(row, column)]?.value ?? null)
+      line.push(visibleCellValue(sheet.cells[formatAddress(row, column)]?.value ?? null))
     }
     grid.push(line)
   }

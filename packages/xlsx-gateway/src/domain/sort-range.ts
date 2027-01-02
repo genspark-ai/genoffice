@@ -1,4 +1,5 @@
 import { columnIndex, formatAddress, parseRange } from './cell-address'
+import { visibleCellValue } from './cell-picture'
 import { compareSortTextAsc } from './text-compare'
 import type { CellScalar, CellState } from './workbook.types'
 
@@ -106,7 +107,8 @@ export function computeSortChanges(
   }
 
   const order = computeSortedRowOrder(
-    rows.map((row) => row.cells),
+    // Pictures tie, like the placeholder they show: their number is no order.
+    rows.map((row) => row.cells.map(visibleCellValue)),
     keyColumn - bounds.startColumn,
     spec.ascending,
   )
