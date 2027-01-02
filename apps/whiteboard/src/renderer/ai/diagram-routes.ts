@@ -23,6 +23,9 @@ const NEAR = 10
 // the part of a gap its lines cross in when they carry labels: the rest is for those
 const ABOVE_LABELS = 0.4
 
+// how far a board can set a run aside (board.ts)
+const MAX_ASIDE = 20000
+
 const round = (value: number) => Math.round(value * 100) / 100
 
 // about how wide a label is drawn, with its padding
@@ -150,9 +153,11 @@ export function routeLines(
       placed.push(run)
     }
     const tracks = Math.max(0, ...runs.map((run) => run.track + 1))
-    const labelled = lines.some((index) => edges[index].label)
-    const used = room * (labelled ? ABOVE_LABELS : 1)
     const arriving = (to: string) => lines.filter((index) => edges[index].to === to).length
+    // a label stands on the last run, over the object the line leads to; where more lines
+    // arrive there, on the run across
+    const onLast = (index: number) => edges[index].label && arriving(edges[index].to) === 1
+    const used = room * (lines.some(onLast) ? ABOVE_LABELS : 1)
     for (const run of runs) {
       const turn = bottom[depth] + (used * (run.track + 1)) / (tracks + 1)
       for (const index of run.own) {
@@ -160,9 +165,7 @@ export function routeLines(
         const shift = round(turn - (y1 + y2) / 2)
         const line = drawn[index]
         if (Math.abs(shift) >= 0.5) line.shift = down ? { y: shift } : { x: shift }
-        // a label stands on the last run, over the object the line leads to; where more lines
-        // arrive there, on the run across
-        if (!edges[index].label || arriving(edges[index].to) > 1) continue
+        if (!onLast(index)) continue
         const across = Math.abs(x2 - x1)
         const last = Math.min(y2 - turn, room - used)
         line.labelAt = round(1 - last / 2 / (y2 - y1 + across))
@@ -228,8 +231,9 @@ export function routeLines(
       const order = up ? reach - 1e6 : 1e6 - reach
       sides.set(key, [...(sides.get(key) ?? []), { index, end, order }])
     }
-    // where a sibling stands beside an end, the line goes round it
-    if (blocked) drawn[index].avoid = true
+    // it goes round what stands in its way: a sibling beside an end, or something put there or
+    // moved there later. With nothing there it runs on its lane
+    drawn[index].avoid = true
   }
   for (const [key, ends] of sides) {
     const far = key.endsWith('true')
@@ -257,19 +261,25 @@ export function routeLines(
       drawn[index].labelAt = round((first + lane / 2) / all)
     }
   }
-  return drawn
+  // further out than a board stores, which then could not be saved: joined directly
+  return drawn.map((line) =>
+    Math.max(Math.abs(line.shift?.x ?? line.shift?.y ?? 0), line.detour?.offset ?? 0) > MAX_ASIDE
+      ? { axis, avoid: true }
+      : line,
+  )
 }
 
 /**
  * Whether the ends of a line are the ones `routeLines` gives a line beside the diagram: both on the
- * same side, its lane set by `shift`. Any others were put there by hand.
+ * same side, its lane set by `shift` out to that side. Any others were put there by hand.
  */
 export function sidePorts(arrow: ArrowShape): boolean {
   const across = arrow.axis === 'vertical' ? 'x' : 'y'
   const side = arrow.fromAt?.[across]
+  const lane = arrow.shift?.[across] ?? 0
   return (
-    Boolean(arrow.axis && arrow.shift) &&
-    (side === 0 || side === 1) &&
+    Boolean(arrow.axis) &&
+    (side === 1 ? lane > 0 : side === 0 && lane < 0) &&
     arrow.toAt?.[across] === side
   )
 }

@@ -896,8 +896,11 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
   const made = new Map(
     spec.nodes.map((node) => {
       const usual = nodeShape(node.shape, id(), node.text)
-      // a given size is the size; a table row's shape grows by its lines below
-      const drawn = node.size || node.key ? { ...usual, ...node.size } : roomForWords(usual)
+      const def = libraryEntry(node.shape)
+      // a given size is the size; a table row's shape grows by its lines below, and a symbol has
+      // its words under it
+      const sized = node.size || node.key || (def && 'glyph' in def)
+      const drawn = sized ? { ...usual, ...node.size } : roomForWords(usual)
       // a table row's lines under its name all show
       const more = node.key ? Math.max(0, node.text.split('\n').length - 2) * LINE_ROOM : 0
       const shape = keyed({ ...drawn, height: drawn.height + more }, node.key)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ArrowShape, Shape } from '../src/shared/board'
 import { diagramShapes, relayout } from '../src/renderer/ai/diagram-layout'
+import { followConnectors } from '../src/renderer/connectors'
 
 const none: ReadonlySet<string> = new Set()
 const words = ['a', 'Check the order', 'A longer text that takes several rows in its box to fit']
@@ -97,6 +98,32 @@ describe('lines of a laid out diagram', () => {
       none,
     )
     expect(after.find((s) => s.id === line.id)).toMatchObject(placed)
+  })
+
+  it('go round an object that is moved into their way', () => {
+    const shapes = draw({ ...loop, edges: [...loop.edges.slice(0, 2), { from: 'c', to: 'a' }] })
+    const moved = shapes.map((s) => ('text' in s && s.text === 'b' ? { ...s, x: s.x + 60 } : s))
+    expect(behind(followConnectors(moved as Shape[]))).toEqual([])
+  })
+
+  it('keep both ends someone put on the other side when the diagram is tidied', () => {
+    const shapes = draw(loop)
+    const back = arrows(shapes)[2]
+    const placed = { fromAt: { x: 0, y: 0.5 }, toAt: { x: 0, y: 0.5 } }
+    const edited = shapes.map((s) => (s.id === back.id ? { ...s, ...placed } : s)) as Shape[]
+    expect(relayout(edited, none).find((s) => s.id === back.id)).toMatchObject(placed)
+  })
+
+  it('stay within what a board stores in a very wide diagram', () => {
+    const ids = Array.from({ length: 200 }, (_, i) => `${i}`)
+    const lines = arrows(
+      draw({
+        nodes: ['top', ...ids].map((id) => ({ id, text: id })),
+        edges: [...ids.map((to) => ({ from: 'top', to })), { from: '100', to: 'top' }],
+      }),
+    )
+    for (const line of lines)
+      expect(Math.abs(line.shift?.x ?? line.detour?.offset ?? 0)).toBeLessThanOrEqual(20000)
   })
 
   it('give a loop new ends when the diagram is tidied in the other direction', () => {
